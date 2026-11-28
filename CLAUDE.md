@@ -47,3 +47,14 @@ Notion 문서, PR·이슈 본문, 저장소 안 문서를 쓰거나 고칠 때 �
 - 작업 목록·명세서(기준 문서, 노션 원본): `docs/wbs/`
 - 그룹 import 공통 절차: `docs/guides/import-procedure.md`
 - 조사·결정·import 기록: `docs/records/`
+
+## 협업 규칙
+
+브랜치·이슈·PR·리뷰는 engineering-playbook을 따른다.
+- 공통: conventions/issue-pr.md, conventions/git.md, conventions/code-review.md
+- 이 저장소의 차이: conventions/repos.md의 product-infra 행
+- 이슈 생성: engineering-playbook 저장소의 tools/new-issue.sh(playbook을 클론해 실행, 필수 6값), PR은 Closes 1개
+- AI 도구 사용: conventions/ai-usage.md
+이 저장소 고유 규칙(여기에만 둠):
+- 커밋: `type: 설명 (#이슈번호)`, 훅 있음(`commit-msg`, `pre-commit`. `git config core.hooksPath .githooks`)
+- PR 저장소별 확인: 자기 그룹 파일만 수정, plan의 교체·삭제 0건, 보호 자원 `prevent_destroy`, 시크릿·계정 ID 없음, 계정·자원 ID는 `docs/records/`에만
