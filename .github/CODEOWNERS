@@ -1,7 +1,12 @@
-# product-infra 예외: 워크플로·CODEOWNERS·plan 게이트 스크립트는 현 기수 엔지니어 팀 승인 필수
-# plan 게이트 룰셋(우회 없음)이 code owner 리뷰를 요구하므로 master도 이 팀 구성원의 승인을 받아야 함
+# product-infra 예외: 문서를 뺀 모든 파일은 현 기수 엔지니어 팀 승인 필수
+# plan 게이트 룰셋(우회 없음)이 code owner 리뷰를 요구하므로 master도 이 팀의 다른 구성원 승인을 받아야 함
+# 이유: Terraform 코드(data "external" 등)와 scripts·tests·설정 파일 변경으로도 Apply Ready를 무력화할 수 있음
 # 기수 이관 때 필수로 팀 이름을 바꿈: 26&27기 2nd-infra → 27&28기 3rd-engineer → 28&29기 4th-engineer → 이후 번호 1씩 증가(engineering-playbook org/handover.md "부여와 회수 절차" 5-1)
+* @BOAZ-website/2nd-infra
+
+# 문서는 code owner 없음(리뷰 룰셋만 적용, master 우회 가능)
+/docs/
+*.md
+
+# .github 아래는 md 파일(템플릿)도 포함해 다시 보호
 /.github/ @BOAZ-website/2nd-infra
-/scripts/plan_gate.py @BOAZ-website/2nd-infra
-/scripts/plan_summary.py @BOAZ-website/2nd-infra
-/scripts/apply-group.sh @BOAZ-website/2nd-infra
