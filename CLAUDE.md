@@ -35,7 +35,7 @@ AI 도구(Claude Code, Kiro 등)가 이 저장소에서 작업할 때 따르는 
 
 ## GitHub Milestone·이슈 생성 규칙
 
-- 승인 없이 Milestone·이슈를 만들지 않는다(AI 도구 포함). 만드는 방법과 시점은 playbook `conventions/issue-pr.md` \"마일스톤\"을 따른다.
+- 승인 없이 Milestone·이슈를 만들지 않는다(AI 도구 포함). 만드는 방법과 시점은 playbook `conventions/issue-pr.md` "마일스톤"을 따른다.
 - Phase 구분과 티켓 목록: `docs/wbs/01-schedule.md`. 규칙 원문: README.md "Milestone / 이슈 생성"
 
 ## 이 저장소 고유 문서 규칙
