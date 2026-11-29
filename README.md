@@ -95,9 +95,8 @@ BOAZ 공통 규약을 따릅니다.
 - base가 `main`이면 워크플로우가 경고 코멘트를 남깁니다. (`hotfix/*`, `release/*`, `dev` → `main`은 예외)
 
 ### 머지·리뷰
-- `dev`는 브랜치 보호가 걸려 있습니다. 일반 기여자는 직접 push가 아니라 **PR로만** 머지하고, 필수 검사 `Apply Ready`가 통과해야 머지됩니다. 강제 push·브랜치 삭제는 별도 설정으로 막혀 있습니다.
+- `dev`는 브랜치 보호가 걸려 있습니다. 관리자를 포함해 모든 변경(문서 포함)은 직접 push가 아니라 **PR로만** 머지하고, 필수 검사 `Apply Ready`가 통과해야 머지됩니다. 강제 push·브랜치 삭제는 별도 설정으로 막혀 있습니다.
 - 룰셋에 우회 주체가 없습니다(조직 Owner도 우회하지 않음). 급한 복구는 콘솔·런북으로 먼저 처리하고 24시간 안에 사후 PR을 올립니다. 운영 절차(hotfix, 동결 기간, drift 점검, state 잠금·복구)는 [docs/guides/operations.md](docs/guides/operations.md)를 따릅니다.
-- 예외: **문서만 바꾸는 변경**(`docs/`, `README.md` 등 Terraform 코드·변수·스크립트·워크플로를 건드리지 않는 변경)은 관리자가 `dev`에 직접 push할 수 있습니다(2026-11-24부터). push 전에 `scripts/check-sensitive.sh`를 통과해야 하고, 강제 push 없이 `origin/dev` 위에 이어지는 커밋만 올립니다.
 - 룰셋이 승인 1명을 요구합니다. import·보호 자원 변경 PR은 리뷰를 받은 뒤 머지합니다.
 - `apply`는 관리자(Admin 그룹)만 실행합니다. 읽기 전용 팀원은 재조사·plan·PR까지 하고, 머지·apply는 관리자에게 요청합니다.
 
