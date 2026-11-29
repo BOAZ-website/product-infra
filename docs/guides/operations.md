@@ -17,8 +17,8 @@
 | --- | --- | --- | --- |
 | dev 리뷰 | dev | PR 필수, 승인 1명, 새 커밋 시 승인 무효화, code owner 리뷰, 대화 해결, merge commit만, 필수 검사 `repo-rule-keeper`, 강제 push·삭제 금지 | `master` 팀(PR 머지 때만) |
 | main 리뷰 | main | 위와 같음, 필수 검사 `repo-rule-keeper (main)` | `master` 팀(PR 머지 때만) |
-| dev plan 게이트 | dev | 필수 검사 `Apply Ready`(출처 GitHub Actions), strict(최신 브랜치 요구) 켬, 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
-| main plan 게이트 | main | 필수 검사 `Apply Ready`, strict 끔(apply 직전 재plan·게이트가 대신함), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
+| dev plan 게이트 | dev | 필수 검사 `Apply Ready`(출처 GitHub Actions), strict(최신 브랜치 요구) 켬, code owner 리뷰 필수(승인 수 0, code owner만), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
+| main plan 게이트 | main | 필수 검사 `Apply Ready`, strict 끔(apply 직전 재plan·게이트가 대신함), code owner 리뷰 필수(승인 수 0, code owner만), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
 
 - 동작: 팀원은 승인 1명 + `Apply Ready` 통과가 필요함. `master`는 승인 없이 머지할 수 있으나 `Apply Ready`는 반드시 통과해야 함. CI 장애로 `Apply Ready`가 돌지 못하면 누구도 머지할 수 없음
 
@@ -29,7 +29,7 @@
   1. plan 게이트 룰셋 우회 주체 없음
   2. `Apply Ready` 미통과 PR은 `master`도 머지 불가
   3. strict는 dev에만 걸려 있음
-- 게이트 변경 운영 규칙: `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있음. `.github/**`, `scripts/plan_gate.py`, `scripts/plan_summary.py`, `scripts/apply-group.sh`를 바꾸는 PR은 `master`도 우회하지 않고 승인 1명을 받음. 머지 뒤 감사 로그를 확인함
+- 게이트 변경 운영 규칙: `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있음. `.github/**`, `scripts/plan_gate.py`, `scripts/plan_summary.py`, `scripts/apply-group.sh`의 code owner는 현 기수 엔지니어 팀(26&27기 `2nd-infra`, 27&28기부터 `nth-engineer`)이고, plan 게이트 룰셋의 code owner 리뷰 필수로 GitHub가 강제함. 이 파일을 바꾸는 PR은 `master`도 그 팀 구성원의 승인 없이는 머지할 수 없음. 작성자 본인 승인은 인정되지 않아 서비스운영팀장이 올린 PR도 다른 구성원의 승인이 필요함. 일반 PR은 영향 없음. 이 저장소만 `master`가 아닌 엔지니어 팀이 code owner인 예외임. 머지 뒤 감사 로그를 확인해도 됨
 - 우회 머지 규칙: `master`가 승인 없이 머지하면 PR에 `우회 사유:` 댓글을 남기고 영업일 2일 안에 사후 리뷰를 받음
 - 비상 절차: 서비스운영팀장 부재 시 다른 Owner는 리뷰 룰셋만 잠시 고칠 수 있고 plan 게이트 룰셋은 고치지 않음
 - 후속 과제(시즌 뒤)
