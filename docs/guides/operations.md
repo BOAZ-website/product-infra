@@ -30,6 +30,7 @@
   2. `Apply Ready` 미통과 PR은 `master`도 머지 불가
   3. strict는 dev에만 걸려 있음
 - 게이트 변경 운영 규칙: `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있음. `.github/**`, `scripts/plan_gate.py`, `scripts/plan_summary.py`, `scripts/apply-group.sh`의 code owner는 현 기수 엔지니어 팀(26&27기 `2nd-infra`, 27&28기부터 `nth-engineer`)이고, plan 게이트 룰셋의 code owner 리뷰 필수로 GitHub가 강제함. 이 파일을 바꾸는 PR은 `master`도 그 팀 구성원의 승인 없이는 머지할 수 없음. 작성자 본인 승인은 인정되지 않아 서비스운영팀장이 올린 PR도 다른 구성원의 승인이 필요함. 일반 PR은 영향 없음. 이 저장소만 `master`가 아닌 엔지니어 팀이 code owner인 예외임. 머지 뒤 감사 로그를 확인해도 됨
+- 기수 이관 필수 절차: 게이트 파일 code owner 팀 이름을 새 기수 엔지니어 팀으로 바꿈(26&27기 `2nd-infra` → 27&28기 `3rd-engineer` → 28&29기 `4th-engineer` → 이후 번호 1씩 증가). `.github/CODEOWNERS`를 고치는 PR로 하며, 새 팀에 이 저장소 쓰기 권한을 먼저 줌(engineering-playbook `org/handover.md` "부여와 회수 절차" 5-1)
 - 우회 머지 규칙: `master`가 승인 없이 머지하면 PR에 `우회 사유:` 댓글을 남기고 영업일 2일 안에 사후 리뷰를 받음
 - 비상 절차: 서비스운영팀장 부재 시 다른 Owner는 리뷰 룰셋만 잠시 고칠 수 있고 plan 게이트 룰셋은 고치지 않음
 - 후속 과제(시즌 뒤)
