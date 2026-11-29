@@ -19,6 +19,7 @@
 ## 0. 사전 조건
 
 - 전환 중 backend `main` 머지와 수동 배포 금지. `cd.yml`이 `main` CI 완료 시 자동 배포하므로, 전환 중 새 배포가 끼면 3단계 게이트가 실패함. 금지 방법은 백엔드 리드와 확정해야 함. [결정 기록](../records/decisions.md)의 「EC2-B 기동·재배포 연동」 참조
+- 전환 전 이 런북과 `docs/guides/operations.md`가 현재 코드·설정과 맞는지 확인함. 어긋나면 전환 전에 문서만 담은 PR로 고침(README "문서 반영 시점")
 - **전환 중 `envs/prod` apply 금지**(SEA-02-04). 1~3단계 동안 Terraform 목표값은 `season_capacity = off`임. compute 그룹 import 뒤에 이 사이 apply를 하면 EC2-B `app` 태그가 지워지고 EC2-B가 다시 중지됨
 - 설정 값 불러오기. `/boaz/infra/*`는 String 파라미터라 복호화하지 않음(`season-up.sh` 0단계와 같음)
 

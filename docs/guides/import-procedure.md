@@ -640,12 +640,12 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 - `apply 중`인 동안 다른 PR은 머지하지 않음
 - `dev` 브랜치 보호 적용일: [확인 필요: 적용일]. 적용 전까지 `Apply Ready` 통과·`apply 중` 동안 머지 금지는 GitHub가 강제하지 않으며 사람이 지키는 규칙임
 - 기다리는 사람은 plan만 실행하며 코드를 맞춤. plan도 state 잠금을 잡으므로 `-lock-timeout=5m`을 붙임. `-lock=false`는 쓰지 않음
-- 잠금이 오래 풀리지 않으면 잠금을 잡은 사람에게 먼저 확인함. 강제 해제·state 복구는 관리자만 아래 순서로 수행함
+- 잠금이 오래 풀리지 않으면 잠금을 잡은 사람에게 먼저 확인함. 강제 해제·state 복구의 운영 기준은 `operations.md`(5·6절)이며, 아래는 import 작업 중 요약임
   1. 오류 메시지의 Lock ID·Who·Created 확인
   2. 잠금을 잡은 사람에게 연락해 terraform 프로세스 종료 확인
   3. `import-log.md`에 해제 사유·Lock ID·시각 기록
   4. `terraform -chdir=envs/prod force-unlock <Lock ID>`
-  5. 바로 `terraform -chdir=envs/prod plan -input=false`로 state 확인. 이상하면 state 버킷의 이전 버전으로 복구하고 리뷰 요청
+  5. 바로 `terraform -chdir=envs/prod plan -input=false`로 state 확인. plan에 이상이 있으면 state를 되돌리지 않고 `operations.md` 6절(state 복구) 절차를 따름
 
 ## 3. 작업 순서
 
