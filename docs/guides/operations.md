@@ -1,0 +1,104 @@
+# 운영 절차
+
+기준일 2026-11-29, 결정: PM(2026-11-29), 관련 티켓: STA-11-03, STA-12
+
+## 이 문서의 범위
+
+- `envs/prod` 운영 중 룰셋·머지 게이트, hotfix, 동결 기간 hotfix, drift 점검, state 잠금 고착 해제, state 복구의 기준 절차를 정함
+- 이 문서가 운영 기준임. 아래 문서와 내용이 다르면 이 문서를 따름
+  - `import-procedure.md` "2. apply 순서 규칙": import 그룹 작업 중 머지·apply 순서와 잠금 요약. 잠금 해제·state 복구는 이 문서 5·6절이 기준
+  - `season-runbook.md`: 시즌 전환(season-up/down) 실행 단계. 동결 기간 규칙은 이 문서 3절이 기준
+- 실행 주체: apply 권한자(Admin 그룹 운영진 중 apply를 맡은 사람). apply 권한자는 2명이며 실행과 확인은 서로 다른 사람이 맡음
+- 계정 ID·자원 ID·ARN·IP는 `docs/records/` 밖에 적지 않음
+
+## 1. 룰셋과 머지 게이트
+
+| 항목 | dev 룰셋 | main 룰셋 |
+| --- | --- | --- |
+| PR | 필수, 승인 1명, 새 커밋 시 승인 무효화, 대화 해결, code owner 리뷰 | 같음 |
+| 필수 검사 | `repo-rule-keeper`, `Apply Ready`(출처 GitHub Actions) | `repo-rule-keeper (main)`, `Apply Ready` |
+| strict(최신 브랜치 요구) | 켬 | 끔(apply 직전 재plan·게이트가 대신함) |
+| 우회 | 없음(`master` 포함 누구도 우회하지 않음. 조직 Owner도 우회하지 않음) | 없음 |
+| 강제 push·삭제 | 금지 | 금지 |
+
+- `Apply Ready`는 `ci.yml`의 `apply-ready` 잡. `pull_request`(base dev·main)에서만 실행되고, sensitive·gitleaks·fmt·validate·tflint·python-tests·plan이 모두 성공해야 통과함. plan 잡의 안전 게이트가 보호 자원(RDS, S3, CloudFront) 삭제·교체를 막음. `terraform apply`는 실행하지 않으며 apply는 관리자가 따로 실행함
+- `ci.yml`에서 `Apply Ready`를 조건부로 건너뛰게 바꾸지 않음(건너뛴 필수 검사는 통과로 처리됨)
+- 승인 수는 0명에서 1명으로 늘어남
+- 룰셋을 켜고 클래식 보호를 지우기 전 확인할 3가지
+  1. 두 브랜치의 우회 주체가 비어 있음
+  2. `Apply Ready`를 통과하지 못한 PR이 머지되지 않음
+  3. strict가 dev에만 걸려 있음
+
+## 2. hotfix 경로
+
+| 상황 | 처리 |
+| --- | --- |
+| hotfix(`hotfix/*` → `main`) | `Apply Ready` 통과 뒤 머지 → main을 dev로 역머지 → dev에서 apply(apply 직전 재plan·`plan_gate.py`, 저장 plan 적용) |
+| `Apply Ready`가 코드 문제로 실패 | 코드를 고침 |
+| CI가 돌 수 없는 장애 | 우회하지 않음. CI를 고치거나 재실행(`workflow_dispatch`)함. 급한 복구는 콘솔·런북으로 먼저 하고 24시간 안 사후 PR |
+
+- apply 기준 브랜치는 dev(`scripts/apply-group.sh`). 머지 뒤 관리자가 dev에서 apply함
+- apply 직전 재plan과 `plan_gate.py`가 필수이며 저장한 plan만 적용함
+- 보호 자원 delete·replace가 plan에 나오면 승인 없이 apply하지 않음
+
+## 3. 동결 기간 인프라 hotfix (A)
+
+- 동결 기간: season-up 둘째 주부터 season-down 후 3일까지(이번 시즌 2026-12-07부터). `envs/prod` 일반 apply·import·설정 변경 금지
+- 동결 중 허용: 장애 복구, season-up/down 런북, 코드·PR 준비
+- 대상: 심각도 높음 또는 지원·접수 기능 중단. 불명확하면 한 단계 높게 봄
+- 승인: PM 1명 + apply 권한자 1명(실행자와 다른 사람). 콘솔 선조치는 PM에게 알린 뒤 진행하고 승인은 사후 기록함. 미충족이면 동결 해제 뒤로 미루고 PR만 준비함
+- 경로 선택: 복구가 분 단위로 급하고 되돌릴 수 있으면 콘솔·런북 선조치, 아니면 코드 경로
+- 코드 경로: `hotfix/*` → main `[Hotfix]` PR → `Apply Ready` 통과 후 머지 → main을 dev로 역머지 → dev·origin/dev 일치 상태에서 `apply-group.sh` → 재plan·게이트 → 저장 plan 적용
+- dev에 대기 중인 다른 변경: 재plan에서 hotfix 외 diff가 0인지 확인함. 0이 아니면 대기 변경을 dev에서 분리해 되돌림(PM 상의)
+- `-target`: 원칙 금지. 예외 시 대상·사유·승인자를 기록하고 직후 전체 plan이 "No changes"인지 확인함
+- 보호 자원 delete·replace가 보이면 승인 없이 apply하지 않음
+- 사후
+  - 콘솔 선조치는 24시간 안 사후 PR로 drift를 해소함(기존 문서의 "동결 종료 후 3일"을 24시간으로 맞춤)
+  - 사후 PR 뒤와 동결 종료 때 plan "No changes" 확인
+  - `decisions.md`·`import-log.md`에 시각·근거·승인자·명령·plan 해시 기록
+  - 사후 분석 수행
+
+## 4. drift 점검 (B)
+
+- 주기: 주 1회(월요일) + 시즌 시작 전·종료 후 각 1회. STA-12의 "24시간마다"를 4인 팀 규모로 완화함(`docs/wbs/11-sta.md` 반영)
+- 기준 고정: 마지막으로 운영에 apply한 커밋(apply 기록의 SHA)과 운영 변수·백엔드로 실행함. 작업 트리의 미배포 코드나 dev 대기 변경으로 실행하지 않음
+- drift 판정: `terraform plan -refresh-only -detailed-exitcode`로 원격 자원과 state의 차이만 봄(종료 코드 2 = drift). 일반 plan(같은 고정 커밋)의 변경은 "미배포 구성 변경"으로 따로 보고하고 drift로 세지 않음
+- 방식: 별도 워크플로(schedule + workflow_dispatch). plan 잡과 같은 OIDC 읽기 전용 역할·백엔드·`-lock-timeout=5m`을 쓰고 concurrency 그룹 `terraform-plan-envs-prod`를 공유함. 결과는 `plan_summary.py` 마스킹 요약만 이슈로 올림(라벨로 중복 방지). 구현 전까지는 당번이 같은 기준(고정 커밋, refresh-only)으로 주 1회 수동 점검함
+- drift 처리: 당번 엔지니어가 영업일 2일 안에 판정하고 5일 안에 종결함. 콘솔 선조치 건은 사후 PR로 코드에 반영함. 원인 불명이면 CloudTrail 확인 후 코드 수용 또는 콘솔 되돌림(일반 PR → `Apply Ready` → 재plan·게이트 → apply). 보호 자원 delete·replace는 PM + apply 권한자 2인 승인 전 apply 금지
+
+## 5. state 잠금 고착 해제 (C)
+
+- 잠금 방식: S3 native lockfile(`use_lockfile = true`), DynamoDB 없음
+- 고착 판단(모두 만족)
+  - Actions에 진행·대기 중인 plan·apply 없음
+  - 팀 메신저로 로컬 실행 없음 확인
+  - 잠금 정보(Lock ID·Who·Created)가 위 확인 결과와 맞음
+  - `-lock-timeout=5m` 대기 후에도 안 풀림
+  - 승인 대기 중인 apply 없음
+- 권한: apply 권한자 2명 중 1명이 실행, 다른 1명이 독립 확인, PM 사전 통보
+- 절차: Lock ID·Who·Created 확인 → 보유자에게 종료 확인 → 기록 → `terraform -chdir=envs/prod force-unlock <Lock ID>` → 즉시 plan으로 결과 확인
+- plan에 이상이 있으면 state를 되돌리지 않고 6절(state 복구)로 넘김. 잠금 해제 절차 안에서 state를 복구하지 않음
+- 기록: 이슈 또는 `import-log.md`에 사유·Lock ID·시각·실행자·확인자·plan 요약(계정·자원 ID 제외)
+- 금지
+  - 진행·승인 대기 apply가 있을 때 해제
+  - 보유자 확인 없는 해제
+  - Lock ID 추측
+  - 해제 뒤 plan 없이 apply
+  - 한 사람이 확인과 실행 겸임
+  - 잠금 오류 원문 공개
+  - state·`.tflock` 직접 수정·삭제
+
+## 6. state 복구 (D, 잠금 해제와 별도)
+
+- 시작 조건: 중단된 apply 등으로 state와 실제 인프라가 어긋났다고 판단될 때. 심각도 높음으로 장애 절차를 따름
+- 순서
+  1. 쓰기 중지: 팀 메신저에 공지하고 apply·import·로컬 쓰기를 멈춤. CI plan은 읽기만 하므로 계속 돌아도 되나 apply 경로는 막음
+  2. 현재 state 버전 보존: S3 버전 목록에서 현재 버전을 기록함(복구 후 되돌릴 기준)
+  3. 복구 후보 검증: 후보 버전과 현재 버전의 lineage·serial·자원 목록을 비교하고, 중단된 apply가 실제로 만든 자원이 있는지 콘솔·CLI(읽기)로 대조함. 현재 state에만 있는 자원이 실제로 존재하면 복구 대신 `import`·`state rm` 같은 개별 정정을 검토함
+  4. 독립 승인: apply 권한자 2명 중 실행자가 아닌 1명과 PM이 승인함
+  5. 복구 실행 후 전체 plan 검토: 교체·삭제가 0건이고 실제 인프라와 맞는지 확인함
+  6. 쓰기 재개를 공지하고 사후 분석과 기록(이전·이후 버전, 근거, 승인자)을 남김
+- 금지
+  - plan 이상만 보고 바로 이전 버전으로 되돌림
+  - 현재 버전을 보존하지 않고 복구
+  - 쓰기를 멈추지 않고 복구
