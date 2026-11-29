@@ -4,7 +4,7 @@
 조사 계정: `156312218841` (조사자 IAM 사용자명은 공개 저장소이므로 기재하지 않음)
 조사 시점(UTC): 2026-09-23
 조사 방식: read-only (describe/list/get). secret 값·RDS password·SSM SecureString 복호화 미실행.
-현행 상태: `season_mode=off`와 일치 (ALB·listener 없음, EC2-B stopped·`app` 태그 없음, Target Group 등록 대상은 EC2-A뿐, CloudFront api origin EC2-A:8080, RDS Multi-AZ false).
+현행 상태: 평시(`season_capacity = "off"`, `api_origin = "ec2"`)와 일치 (ALB·listener 없음, EC2-B stopped·`app` 태그 없음, Target Group 등록 대상은 EC2-A뿐, CloudFront api origin EC2-A:8080, RDS Multi-AZ false).
 
 ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) / `excluded`(관리 제외) / `unconfirmed`(추가 확인 필요)
 
@@ -31,8 +31,24 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 | Route Table (public) | `rtb-09c3c941b458da9fb` | public subnet 2개 연결, `0.0.0.0/0`→IGW | managed |
 | Route Table (private) | `rtb-02a4df14844468ea8` | private subnet 2개 연결, local만 (NAT 없음) | managed |
 | Internet Gateway | `igw-0c71eb6adda55dbaf` | VPC attached, available | managed |
-| Network ACL | `acl-07ffd275e736d47f0` | default NACL 1개, subnet 4개 연결, 사용자 정의 NACL 없음 | unconfirmed (`aws_default_network_acl` 관리 여부) |
+| Network ACL | `acl-07ffd275e736d47f0` | default NACL 1개, subnet 4개 연결, 사용자 정의 NACL 없음 | managed (`aws_default_network_acl`, decisions.md "Network ACL 관리 방식") |
 | NAT Gateway | 없음 | private subnet은 외부 아웃바운드 경로 없음 | data_source |
+
+- 2026-10-26 재조사(NET-01 착수 후): 위 표와 같음. 추가 확인 값은 아래와 같음
+  - VPC: DNS 지원(`enableDnsSupport`)·DNS 호스트 이름(`enableDnsHostnames`) 켜짐, 네트워크 주소 사용량 지표 꺼짐, tenancy `default`, IPv6 없음, 태그 `Name`만. 계정에 default VPC 없음
+  - 서브넷 4개: 태그 `Name`만, IPv6 없음, 리소스 이름 DNS 레코드 꺼짐(hostname type `ip-name`)
+  - 라우트 테이블 태그: public·private는 `Name`(`boaz-rtb-public`·`boaz-rtb-private`), main은 태그 없음. 라우트는 각 테이블의 local과 public의 `0.0.0.0/0`→IGW 1개뿐
+  - 인터넷 게이트웨이 태그: `Name`(`boaz-igw`)
+  - Network ACL 규칙: ingress·egress 모두 100번 전체 허용, 32767번 기본 거부. 태그 없음
+  - EC2-A는 public subnet 2a, EC2-B는 public subnet 2c에 있음(compute 그룹은 `public_subnet_ids` 사용)
+
+| 라우트 테이블 연결 | 연결 ID | 대상 |
+|---|---|---|
+| main | `rtbassoc-0407c9d8d9766a933` | main 연결(서브넷 없음) |
+| public ↔ public subnet 2a | `rtbassoc-09c2a2719feac263a` | `subnet-092734d1357224a25` |
+| public ↔ public subnet 2c | `rtbassoc-0b2d01dc8648a9d46` | `subnet-02fd34391da42563b` |
+| private ↔ private subnet 2a | `rtbassoc-0f480ae5a1729cff4` | `subnet-000d98c349b771ee1` |
+| private ↔ private subnet 2c | `rtbassoc-028dbfe54a9bbe3c0` | `subnet-04cc7bdb725c4f5a6` |
 
 ## 3. 보안그룹
 
@@ -45,12 +61,39 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 | CloudFront→EC2 SG | `sg-0f687731f48f23809` | `prod-cf-to-ec2-sg`, TCP 8080 ← prefix list `pl-22a6434b` | all → `0.0.0.0/0` | managed |
 | RDS SG | `sg-031dfbcef8f27664b` | `prod-rds-sg`, TCP 3306 ← EC2→RDS SG | all → `0.0.0.0/0` | managed |
 | EC2→RDS SG | `sg-0b85c4efb533a1fe4` | `prod-ec2-to-rds-sg`, 없음 | TCP 3306 → RDS SG만 (기본 egress 제거됨) | managed |
-| SSH SG | `sg-05b499bad8d9637d1` | `prod-ssh-sg`, TCP 22 ← 개인 IP `/32` 2개 | all → `0.0.0.0/0` | managed |
+| SSH SG | `sg-05b499bad8d9637d1` | `prod-ssh-sg`, TCP 22 ← 개인 IP `/32` 1개(2026-10-26 재조사, 2개에서 1개로 줄어듦) | all → `0.0.0.0/0` | managed |
 | default SG | `sg-07142d09e8f0ba4f1` | VPC default, self-ref | all → `0.0.0.0/0` | excluded (기본 SG) |
 | CloudFront prefix list | `pl-22a6434b` | AWS 관리형 `com.amazonaws.global.cloudfront.origin-facing` | - | data_source |
 
 - 기본 egress(`all → 0.0.0.0/0`)도 코드에 명시해야 함. 명시하지 않으면 plan이 egress 삭제를 제안할 수 있음
-- SSH ingress는 `/32` 2개로 제한되어 있음. EC2 role에 `AmazonSSMManagedInstanceCore`가 있으므로 Session Manager 대체 여부를 decisions에 기록함
+- SSH ingress는 `/32`로 제한되어 있음. EC2 role에 `AmazonSSMManagedInstanceCore`가 있으므로 Session Manager 대체 여부를 decisions에 기록함
+- 2026-10-26 재조사(NET-01 착수 후): SSH ingress가 `/32` 2개에서 1개로 줄어듦. 네트워크 담당이 외부 접속용으로 추가했던 임시 규칙을 콘솔에서 삭제함. 남은 규칙은 백엔드 PM 개인 IP임. 같은 날 규칙 설명(description)의 개인 식별 표기를 역할 표기 `backend-pm-home`으로 바꿈(포트·허용 대상·규칙 ID 변경 없음, #49 코멘트)
+- 2026-10-26 재조사: 보안 그룹 설명·태그는 아래와 같음. 규칙에는 SSH 인바운드 규칙 설명(`backend-pm-home`) 외 설명·태그 없음
+
+| 보안 그룹 | 설명(description) | 태그 |
+|---|---|---|
+| `boaz-alb-sg` | `for prod alb` | 없음 |
+| `prod-alb-to-ec2-sg` | `for alb to ec2` | 없음 |
+| `prod-cf-to-ec2-sg` | `cloudfront to ec2` | `Name` = 그룹 이름 |
+| `prod-rds-sg` | `sg for rds` | `Name` = 그룹 이름 |
+| `prod-ec2-to-rds-sg` | `ec2 to rds` | `Name` = 그룹 이름 |
+| `prod-ssh-sg` | `ec2 ssh` | `Name` = 그룹 이름 |
+
+규칙 ID(2026-10-26 재조사, NET-01-01). default SG 규칙은 관리 제외라 제외함
+
+| 보안 그룹 | 규칙 ID | 방향 | 프로토콜·포트 | 출발지·목적지 |
+|---|---|---|---|---|
+| `boaz-alb-sg` | `sgr-08cd179c6f3982e5b` | ingress | TCP 80 | prefix list `pl-22a6434b` |
+| `boaz-alb-sg` | `sgr-0056c43a05df279a0` | egress | all | `0.0.0.0/0` |
+| `prod-alb-to-ec2-sg` | `sgr-023b8f6d6329a4210` | ingress | TCP 8080 | `boaz-alb-sg` |
+| `prod-alb-to-ec2-sg` | `sgr-085f2abccb05f3c65` | egress | all | `0.0.0.0/0` |
+| `prod-cf-to-ec2-sg` | `sgr-02619855024459ff5` | ingress | TCP 8080 | prefix list `pl-22a6434b` |
+| `prod-cf-to-ec2-sg` | `sgr-019d7d199a405a17f` | egress | all | `0.0.0.0/0` |
+| `prod-rds-sg` | `sgr-087edd2b95c5401c9` | ingress | TCP 3306 | `prod-ec2-to-rds-sg` |
+| `prod-rds-sg` | `sgr-0a33dc805a1f4af49` | egress | all | `0.0.0.0/0` |
+| `prod-ec2-to-rds-sg` | `sgr-0a1bdd6d861a8157c` | egress | TCP 3306 | `prod-rds-sg` |
+| `prod-ssh-sg` | `sgr-095a471b2b78cbed7` | ingress | TCP 22 | 개인 IP `/32`(값 미기재) |
+| `prod-ssh-sg` | `sgr-0f533664843421d49` | egress | all | `0.0.0.0/0` |
 
 ## 4. 컴퓨팅 (EC2)
 
@@ -65,6 +108,16 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 - EC2-A/B는 4개 SG를 공유한다: `prod-ec2-to-rds-sg`, `prod-ssh-sg`, `prod-cf-to-ec2-sg`, `prod-alb-to-ec2-sg`.
 - EC2-A에는 EIP가 연결되어 있음. api CloudFront origin(EC2 퍼블릭 DNS)은 EIP에서 파생된 주소이므로 stop/start 후에도 바뀌지 않음
 - EC2-A/B의 AMI가 서로 다름. drift 여부는 compute 코드 편입 시 확인함
+- 2026-11-17 재조사(CMP-01 착수 후, 05:18 UTC): 위 표의 식별자·상태·타입·서브넷·사설 IP·AMI·key pair·보안 그룹 4개·인스턴스 프로파일·EIP 연결이 모두 같음. Launch Template·ASG 0개. 추가 확인 값은 아래와 같음
+  - 태그: EC2-A는 `Name`·`app=boaz-api`·`Environment=prod`, EC2-B는 `Name`·`Environment=prod`(`app` 없음). 위 표에 없던 `Environment=prod` 태그가 두 인스턴스에 있음. 코드에 넣지 않으면 plan에 태그 삭제가 나옴
+  - AMI: EC2-A `ami-0fc2b553b2bbfaee0`은 Canonical 공개 이미지(`ubuntu/images/hvm-ssd-gp3/ubuntu-resolute-26.04-amd64-server-20260421`, 소유자 Canonical). EC2-B `ami-071edff9d93c43c82`은 이 계정 소유 이미지(`boaz-api-prod-img`, 2026-05-24 생성)
+  - 공통 설정(EC2-A/B 같음): CPU 크레딧 `unlimited`, 종료 방지(`disableApiTermination`) 꺼짐, 중지 방지(`disableApiStop`) 꺼짐, OS 종료 시 동작 `stop`, 상세 모니터링 꺼짐, EBS 최적화 켜짐, 원본·대상 확인(source/dest check) 켜짐, CPU 1코어·코어당 2스레드, 최대 절전 꺼짐, Nitro Enclaves 꺼짐, tenancy `default`
+  - 메타데이터: IMDSv2 필수(`HttpTokens=required`), 엔드포인트 켜짐, 홉 제한 2, IPv6 엔드포인트 꺼짐, 인스턴스 태그 메타데이터 노출 꺼짐
+  - 호스트 이름: `ip-name`, 리소스 이름 DNS A·AAAA 레코드 꺼짐. 유지 관리 옵션 자동 복구·재부팅 마이그레이션 모두 `default`
+  - 루트 볼륨(`/dev/sda1`, EC2-A/B 같음): gp3 20GB, IOPS 3000, 처리량 125, **암호화 안 됨**, 인스턴스 종료 시 삭제 켜짐, 태그 없음. 추가 볼륨 없음
+  - 네트워크 인터페이스: EC2-A `eni-06b2c8487552453a9`(EIP 연결됨), EC2-B `eni-0211b139f57147dfc`(공인 IP 없음, stopped)
+  - Elastic IP: domain `vpc`, 주소 풀 `amazon`, 네트워크 경계 그룹 `ap-northeast-2`, 태그 없음. 연결 대상은 EC2-A 인스턴스(위 ENI)
+  - `user_data`는 조회하지 않음(시크릿 포함 가능성. 코드에서는 `ignore_changes` 대상, CMP-01-03)
 
 ## 5. 데이터베이스 (RDS)
 
@@ -79,7 +132,11 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 | Option Group | `default:mysql-8-4` | AWS 기본 | data_source |
 | RDS SG | `sg-031dfbcef8f27664b` | (보안그룹 참조) | managed |
 
-- `storage_encrypted`와 `kms_key_id`는 코드 값이 다르면 replace를 유발함. 코드에는 위 ARN을 복사하지 않고, 작업 직전 직접 조회한 값을 data source 참조나 저장소에 올리지 않는 변수 파일(`*.tfvars`)로 전달함
+- `storage_encrypted`와 `kms_key_id`는 코드 값이 다르면 replace를 유발함
+  - 코드에는 위 ARN을 복사하지 않음
+  - 작업 직전에 직접 조회한 값을 아래 둘 중 한 방식으로 전달함
+    - data source 참조: AWS 관리형 기본 키는 `data "aws_kms_alias"`의 `alias/aws/rds`
+    - SSM 그룹 값: `docs/guides/import-procedure.md` 1-1절
 - password는 조회하지 않았으며, Terraform에서 값을 관리하지 않음
 
 ## 6. 로드밸런싱
@@ -88,7 +145,13 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 |---|---|---|---|
 | Target Group | `arn:aws:elasticloadbalancing:ap-northeast-2:156312218841:targetgroup/boaz-api-tg/d42747d4f4ff49e6` | `boaz-api-tg`, HTTP 8080, HC `/actuator/health`, target type instance | managed |
 | TG 등록 대상 | `i-08bb34407c19504cf:8080` | EC2-A만 등록, 상태 `unused` (LB 없음) | managed (`aws_lb_target_group_attachment`) |
-| ALB / Listener | 없음 | season_mode=on에서만 생성 | managed (조건부) |
+| ALB / Listener | 없음 | `season_capacity = "on"`에서만 생성 | managed (조건부) |
+
+- 2026-11-17 재조사(CMP-01 착수 후, 05:18 UTC): Target Group 1개, 등록 대상은 EC2-A:8080 하나(상태 `unused`, 사유 `Target.NotInUse`), 연결된 로드 밸런서 없음, 계정에 ALB 0개. 위 표와 같음. 추가 확인 값은 아래와 같음
+  - 프로토콜 `HTTP`, 프로토콜 버전 `HTTP1`, IP 주소 유형 `ipv4`, VPC `vpc-0767ac83c72b3cf40`
+  - 상태 확인: 켜짐, `HTTP`, 포트 `traffic-port`, 경로 `/actuator/health`, 간격 30초, 제한 시간 5초, 정상 임계 2, 비정상 임계 3, 성공 코드 `200`
+  - 속성: 등록 해제 지연 300초, 고정 세션(stickiness) 꺼짐(`lb_cookie`, 86400초), 느린 시작 0초, 알고리즘 `round_robin`, 이상 완화 꺼짐, 교차 영역 `use_load_balancer_configuration`, 대상 그룹 상태 기반 DNS 장애 조치·비정상 라우팅 최소 정상 대상 수 1·비율 off(기본값)
+  - 태그: `app=boaz-api`, `Environment=prod`. 코드에 넣지 않으면 plan에 태그 삭제가 나옴
 
 ## 7. CDN (CloudFront)
 
@@ -138,13 +201,15 @@ ap-northeast-2에는 인증서가 없음
 
 - 대상 지정은 `ec2TagFilters`(null)가 아니라 `ec2TagSet`에 설정되어 있으며, 계획서의 `app=boaz-api` 태그 타겟과 일치함
 - deploy 모듈은 `ec2_tag_filter`가 아니라 `ec2_tag_set` 블록으로 작성해야 plan diff가 생기지 않음
+- 2026-10-20 재조사(DEP-01 착수 전): 위 표와 같음. 추가 확인 값은 앱 compute platform `Server`, outdated instances strategy `UPDATE`, termination hook 꺼짐, 로드밸런서·알람·트리거·ASG 없음, 앱·배포 그룹 태그 없음. 번들 버킷은 배포 그룹 설정에 없음(backend `cd.yml`이 배포마다 지정)
 
 ## 11. IAM
 
 | 자원 | 식별자 | 현재 설정 | ownership |
 |---|---|---|---|
 | Role backend deploy | `arn:aws:iam::156312218841:role/role-prod-github-actions` | - | managed |
-| Role frontend deploy | `arn:aws:iam::156312218841:role/role-prod-github-actions-frontend` | - | managed |
+| Role frontend deploy | `arn:aws:iam::156312218841:role/role-prod-github-actions-frontend` | 신뢰: `repo:BOAZ-website/frontend:*`(중복 2건, IAM-02 plan "No changes" 확인 뒤 별도 PR에서 제거). 연결 정책 `boaz-prod-frontend-deploy`(www·dev 버킷 쓰기, CloudFront 무효화 2건) | managed |
+| Role frontend_admin deploy | `arn:aws:iam::156312218841:role/role-prod-github-actions-frontend-admin` | IAM-01에서 신규 생성(2026-10-13). 신뢰: `repo:BOAZ-website@258640138/frontend_admin@1351152812:ref:refs/heads/main`(immutable, 와일드카드 없음), `aud=sts.amazonaws.com`. 연결 정책 `boaz-prod-frontend-admin-deploy`(admin 버킷 `boaz-prod-frontend-admin` 쓰기·삭제·목록 조회, admin CloudFront `E2GM63NBDWPND0` 무효화). 최대 세션 시간(max session) 3600초 | managed |
 | Role CodeDeploy | `arn:aws:iam::156312218841:role/role-prod-codedeploy` | - | managed |
 | Role EC2 | `arn:aws:iam::156312218841:role/role-prod-ec2` | instance profile 연결. 관리형 정책 5개(`AmazonS3ReadOnlyAccess`, `AmazonSSMManagedInstanceCore`, `CloudWatchAgentServerPolicy`, `boaz-ec2-s3-archiving-policy`, `boaz-ec2-s3-recruitment-policy`), 인라인 정책 3개(`boaz-codedeploy-read`, `boaz-ssm-read`, `cloudwatch-list-metric`) | managed |
 | GitHub OIDC provider | `arn:aws:iam::156312218841:oidc-provider/token.actions.githubusercontent.com` | - | managed |
@@ -155,6 +220,9 @@ ap-northeast-2에는 인증서가 없음
 ## 12. 파라미터 (SSM)
 
 `/boaz/infra/*`는 12개 (값 미조회, 이름·type·KMS만). `describe-parameters`의 결과가 페이지로 나뉘어 반환되므로(10개 + 2개) 개수는 전체 페이지를 합산해 확인함
+
+- 2026-10-15 재조사(IAM-03, 값 미조회): 12개 이름·type 변동 없음. 12개 모두 tier `Standard`, data type `text`, description·allowed pattern 없음, 태그 0개. params 모듈은 이 속성을 코드에 적지 않음
+- 계정 전체 파라미터는 27개 = `/boaz/infra/*` 12개 + 앱 파라미터 14개 + 그룹 값 `/boaz/terraform/group-vars` 1개(String, Terraform 그룹 값 저장용, 2026-10-13 추가)
 
 | 이름 | Type | KMS |
 |---|---|---|
@@ -171,12 +239,14 @@ ap-northeast-2에는 인증서가 없음
 | `/boaz/infra/TARGET_GROUP_ARN` | String | 없음 |
 | `/boaz/infra/S3_BUCKET` | String | 없음 |
 
-앱 파라미터 14개는 루트 네임스페이스(`/boaz/app/*` 아님)에 있음. Terraform에서 값을 관리하지 않음
+앱 파라미터 14개는 루트 네임스페이스(`/boaz/app/*` 아님)에 있음. Terraform에서 값을 관리하지 않음. 2026-10-15 재조사에서 이름·type·KMS 변동 없음. 2026-11-08 `DB_URL`, `DB_USERNAME`을 SecureString으로 전환했고(backend#219), 2026-11-23 재조사(값 미조회, 이름·type·KMS·버전만)에서 SecureString 8개, String 6개를 확인함
 
 | Type | 이름 | KMS |
 |---|---|---|
-| SecureString | `DB_PASSWORD`, `JWT_SECRET`, `GOOGLE_CLIENT_SECRET`, `KAKAO_CLIENT_SECRET`, `NAVER_CLIENT_SECRET`, `SWAGGER_PASSWORD` | `alias/aws/ssm` |
-| String | `DB_URL`, `DB_USERNAME`, `GOOGLE_CLIENT_ID`, `KAKAO_CLIENT_ID`, `NAVER_CLIENT_ID`, `SWAGGER_USER`, `S3_ARCHIVING_BUCKET_NAME`, `S3_RECRUITMENT_BUCKET_NAME` | 없음 |
+| SecureString | `DB_PASSWORD`, `DB_URL`, `DB_USERNAME`, `JWT_SECRET`, `GOOGLE_CLIENT_SECRET`, `KAKAO_CLIENT_SECRET`, `NAVER_CLIENT_SECRET`, `SWAGGER_PASSWORD` | `alias/aws/ssm` |
+| String | `GOOGLE_CLIENT_ID`, `KAKAO_CLIENT_ID`, `NAVER_CLIENT_ID`, `SWAGGER_USER`, `S3_ARCHIVING_BUCKET_NAME`, `S3_RECRUITMENT_BUCKET_NAME` | 없음 |
+
+- `DB_URL`, `DB_USERNAME`은 콘솔에서 삭제한 뒤 SecureString으로 다시 만들어 버전이 1이고 이전 String 버전 기록이 없음. 삭제로 없어진 태그(`Project`, `Environment`)는 다시 붙임
 
 ## 13. 스토리지 (S3)
 
@@ -198,6 +268,10 @@ ap-northeast-2에는 인증서가 없음
 - `boaz-recruitment`의 lifecycle을 코드에 적지 않으면 삭제되어 데이터 보존 동작이 바뀜
 - `boaz-prod-frontend`는 실제로 공개되어 있지 않지만 PAB가 꺼져 있어 방어 계층이 하나 빠져 있음. admin 버킷과 같이 PAB를 켜는 것을 권고함(변경이므로 승인 필요)
 - 기존 Terraform state 후보 버킷은 11개 버킷 중에 없음
+- 관리 대상 5개 버킷 모두 기본 암호화에 S3 버킷 키가 켜져 있음(`BucketKeyEnabled = true`, 2026-11-15 재조사)
+- 버킷 태그는 `boaz-prod-frontend`에만 있음(`Environment = prod`). 나머지 4개는 태그 없음(2026-11-15 재조사)
+- 버킷 정책 조건: `boaz-prod-frontend`는 `StringEquals`, `boaz-prod-frontend-admin`은 `ArnLike`(`AWS:SourceArn`). `boaz-archiving` 공개 읽기 정책 Sid는 `Statement1`
+- 2026-11-15 storage 그룹 import 완료(STO-01, #94)
 
 ### Terraform으로 새로 만든 버킷 (조사 이후)
 
@@ -207,6 +281,39 @@ ap-northeast-2에는 인증서가 없음
 
 - state 키: `bootstrap/terraform.tfstate`(bootstrap), `envs/prod/terraform.tfstate`(STA-04에서 연결)
 - bootstrap을 다시 실행할 때 `bootstrap/terraform.tfvars`·`bootstrap/backend.hcl`(gitignore 대상)에 이 버킷 이름과 계정 ID를 넣음
+
+## 14. 모니터링 (CloudWatch·SNS)
+
+조사 시점 2026-11-15. 서울 자원은 2026-05~06 콘솔 생성이며 2026-11-15 obs 그룹으로 import함(OBS-01, #95)
+
+| 자원 | 리전 | 식별자·현재 설정 | ownership |
+|---|---|---|---|
+| SNS 주제 | ap-northeast-2 | `boaz-alerts`(표시 이름 같음, 기본 정책). 이메일 구독 3개(2026-11-15 1개 추가). 2026-11-24 팀 공용 그룹 주소 구독 1개로 정리(개인 주소 구독 3개 삭제), 승인됨 | managed |
+| SNS 주제 | us-east-1 | `boaz-prod-alerts-us-east-1`(2026-11-15 Terraform 생성). 이메일 구독 3개. 2026-11-24 팀 공용 그룹 주소 구독 1개로 정리, 승인됨. 같은 날 만든 개인 주소 구독 2개는 승인 대기 상태라 삭제 API로 지울 수 없어 Terraform state에서만 빠짐(관리 대상 아님). 승인하지 않으면 생성 3일 뒤 AWS가 자동 삭제함 | managed |
+| 로그 그룹 | ap-northeast-2 | `/boaz/api/application`, 보관 30일, 2026-05-16 생성 | managed |
+| 로그 그룹 | ap-northeast-2 | `/aws/rds/instance/boaz-prod-db/error`(RDS log export) | unconfirmed (obs 그룹에서 import 예정, `docs/wbs/20-obs.md` OBS-01-07. database 코드에는 넣지 않음) |
+| CloudWatch Agent | - | EC2에서 동작 중. 사용자 지정 네임스페이스 `BOAZ/Backend`(`mem_used_percent`, `disk_used_percent`) | 해당 없음(EC2 안 설정) |
+
+경보(모두 `boaz-alerts`로 알림, 회복 알림은 RDS 저장 공간·여유 메모리만)
+
+| 경보 이름 | 지표 | 조건 |
+|---|---|---|
+| `EC2-A-StatusCheckFailed` | AWS/EC2 StatusCheckFailed | 평균 ≥ 1, 300초 1회 |
+| `EC2 - B -  StatusCheckFailed` | AWS/EC2 StatusCheckFailed | 평균 ≥ 1, 300초 1회 |
+| `EC2-A-CPU 과부하` | AWS/EC2 CPUUtilization | 평균 ≥ 80, 300초 1회 |
+| `EC2 - B - CPU 과부하` | AWS/EC2 CPUUtilization | 평균 ≥ 80, 600초 1회 |
+| `EC2-A-Memory-80 초과` | BOAZ/Backend mem_used_percent | 평균 ≥ 80, 600초 1회 |
+| `EC2-B-메모리 과부하` | BOAZ/Backend mem_used_percent | 평균 > 80, 600초 1회 |
+| `EC2-A-디스크 과부하` | BOAZ/Backend disk_used_percent(`/`) | 평균 > 80, 600초 1회 |
+| `EC2-B-디스크 과부하` | BOAZ/Backend disk_used_percent(`/`) | 평균 > 80, 600초 1회 |
+| `boaz-prod-db-High-CPUUtilization` | AWS/RDS CPUUtilization | 평균 > 80, 300초 1회 |
+| `boaz-prod-db-High-DatabaseConnections` | AWS/RDS DatabaseConnections | 평균 > 50, 300초 1회 |
+| `boaz-prod-db-Low-FreeStorageSpace` | AWS/RDS FreeStorageSpace | 최소 < 4GiB, 300초 1회, 데이터 없음은 정상 |
+| `boaz-prod-db-Low-FreeableMemory` | AWS/RDS FreeableMemory | 평균 < 80MB, 300초 3회 연속, 데이터 없음은 정상. decisions.md 결정값 50MB와 다름("RDS 여유 메모리 경보 임계값 차이" 행) |
+| `boaz-prod-cloudfront-api-5xx-rate-high`(us-east-1, 2026-11-15 생성) | AWS/CloudFront 5xxErrorRate(api 배포) | 평균 > 10%, 300초 2회, 데이터 없음은 정상 |
+
+- 경보 이름의 공백·한글은 콘솔 생성 그대로임. 이름이 import id라 바꾸면 교체가 됨
+- 수신 이메일 주소는 SSM 그룹 값 `obs.alert_emails`에만 둠(이 문서에 적지 않음)
 
 ## 계획서와의 차이 (요약)
 

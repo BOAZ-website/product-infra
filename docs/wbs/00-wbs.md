@@ -115,6 +115,7 @@
 - STA-05(PR CI)·STA-06·STA-07(안전 게이트)은 Phase 2 첫 PR 전에 끝나 있어야 함. 없으면 팀원 PR에서 plan 결과 자동 확인과 교체·삭제 차단이 동작하지 않음
 - SEA-01(시즌 변수 최소 구현)은 컴퓨팅·DB 그룹이 쓰므로 Phase 2 준비에서 인프라 리드가 끝냄. STA-08·09는 모든 그룹 완료 후에 필요함
 - 배정 단위는 노션 명세서(파트) 1개 = 팀원 1명, 작업 단위는 티켓 1개 = GitHub 이슈 1개(= 노션 엔지니어링 작업 1개)
+- 예외: CDN은 규모(4~5주)가 커서 정·부 2명이 나눔. 이슈 담당자는 정, 부는 맡은 티켓 담당·PR 리뷰어. 나누는 방식은 `26-cdn.md` CDN-02 참조
 
 ## import 그룹 배정표
 
@@ -123,21 +124,22 @@
 
 | 순서 | 계획서 그룹 | 명세서 | 티켓 | 수정 파일(`envs/prod/`) | 선행 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 모니터링·경보 | OBS | OBS-01 | 신규 자원(그룹 import 아님) | STA-01 |
+| 1 | 모니터링·경보 | OBS | OBS-01 | `obs.tf`(신규 자원, import 블록 없음) | STA-01 |
 | 1 | 네트워크 | NET | NET-01 | `network.tf` | STA-07 |
 | 2 | IAM | IAM | IAM-01, IAM-02 | `iam.tf` | STA-07 |
 | 2 | SSM 파라미터 | IAM | IAM-03, IAM-04 | `params.tf` | IAM-01 |
 | 3 | 스토리지 | STO | STO-01, STO-02 | `storage.tf` | STA-07 |
-| 4 | 컴퓨팅(EC2·EIP) | CMP | CMP-01 | `compute.tf` | SEA-01, IAM-02 |
+| 4 | 컴퓨팅(EC2·EIP) | CMP | CMP-01 | `compute.tf` | SEA-01, IAM-02, NET-01 |
 | 5 | DB | RDB | RDB-01 | `database.tf` | SEA-01, NET-01 |
 | 6 | 로드밸런싱(Target Group·ALB) | CMP | CMP-02, CMP-03 | `compute.tf`(CMP-01 담당이 이어서) | CMP-01 |
-| 7 | CDN·DNS·인증서 | CDN | CDN-01, CDN-02, CDN-03 | `cdn.tf` | CMP-02 |
-| 8 | 배포(CodeDeploy) | DEP | DEP-01, DEP-02 | `deploy.tf` | IAM-02, STO-01 |
+| 7 | CDN·DNS·인증서 | CDN | CDN-01, CDN-02, CDN-03 | `cdn.tf` | STO-01(api 배포는 CMP-02) |
+| 8 | 배포(CodeDeploy) | DEP | DEP-01, DEP-02 | `deploy.tf` | IAM-02(번들 버킷 output만 STO-01) |
 
 - **8개 파트(OBS·NET·IAM·STO·CMP·RDB·CDN·DEP)는 Phase 2 1차 시작 시 동시에 배정·착수함.** 순서 열은 착수 순서가 아니라 머지·apply 순서
-- 1~3(Phase 2 1차)은 서로 선행 관계가 없어 바로 import까지 진행함. IAM만 IAM-01(권한 변경 후 재조사)을 먼저 끝냄
+- 1~3(Phase 2 1차)은 서로 선행 관계가 없어 바로 import까지 진행함. IAM만 IAM-01(전용 Role 신설 후 재조사)을 먼저 끝냄
 - 4~8(Phase 2 2차) 파트는 착수 직후 재조사·명세서 확인·모듈 초안(로컬 `generate-config-out`)·앞 그룹에 필요한 output 요청까지 진행하고, 선행 그룹이 `dev`에 머지되면 plan 맞추기와 PR을 진행함. 그룹 간 값은 output으로만 받으므로 선행 그룹 머지 전에는 plan "No changes"를 맞출 수 없음
 - 인원이 8명보다 적으면 선행 관계로 이어진 파트를 한 사람에게 묶음(예: CMP+DEP, NET+RDB)
+- 2026-10-02 확정. 참여 인원 5명, 묶음 OBS+STO, NET+CDN(정), RDB+CDN(부), IAM+DEP, CMP 단독. 담당자 이름은 노션 배정 문서에 둠
 - EC2 인스턴스 프로파일은 IAM 그룹이 관리하고 컴퓨팅 그룹은 참조만 함
 
 ---
@@ -170,34 +172,34 @@ Phase별 일정(기간·담당·목표·완료 기준)과 Phase별 티켓 순서
 | STA-02 | 버전·provider 규칙 | STA | 하루이틀 | STA-01 | 없음 | Phase 1 | 예 | 완료(#24) |
 | STA-03 | state 버킷 구현 | STA | 한 주 | STA-02 | state 버킷·키 | Phase 1 | 예 | 완료(#25) |
 | STA-04 | envs/prod backend 초기화 | STA | 하루이틀 | STA-03 | state 버킷·키 | Phase 1 | 예 | 완료(#26) |
-| STA-05 | PR CI(fmt·validate·plan) | STA | 한 주 | STA-02 | 없음 | Phase 2 준비 | 예 | 일부 완료(fmt·validate·tflint) |
-| STA-06 | property 테스트 실행 환경 | STA | 한 주 | STA-01 | 없음 | Phase 2 준비 | 예 | 대기 |
-| STA-07 | 안전 게이트 + P1·P6 | STA | 2~3주 | STA-04, STA-06 | 없음 | Phase 2 준비 | 예 | 대기 |
+| STA-05 | PR CI(fmt·validate·plan) | STA | 한 주 | STA-02 | 없음 | Phase 2 준비 | 예 | 완료(#31, 2026-10-02 bootstrap apply·secret 등록, 샘플 PR #45 확인) |
+| STA-06 | property 테스트 실행 환경 | STA | 한 주 | STA-01 | 없음 | Phase 2 준비 | 예 | 완료(#32) |
+| STA-07 | 안전 게이트 + P1·P6 | STA | 2~3주 | STA-04, STA-06 | 없음 | Phase 2 준비 | 예 | 완료(#33, 2026-10-03 G4 추가, PR CI 실제 plan 연동 확인) |
 | STA-08 | 그룹 간 연결 점검 | STA | 하루이틀 | CMP-03, RDB-01, CDN-03, DEP-02 | 없음 | Phase 2 마무리 | 예 | 대기 |
 | STA-09 | 최종 일치 확인 + P2 | STA | 한 주 | STA-08 | 없음 | Phase 2 마무리 | 예 | 대기 |
 | STA-10 | 배포 workflow 계약 검사 + P8 | STA | 하루이틀 | STA-08, DEP-02 | 없음 | Phase 3 | 아니오 | 대기 |
 | STA-11 | 승인 후 apply | STA | 한 주 | STA-10 | apply 승인자 | Phase 3 | 아니오 | 대기 |
 | STA-12 | drift 감지 CI + P9 | STA | 하루이틀 | STA-11 | 없음 | Phase 3 | 아니오 | 대기 |
 | STA-13 | 정적·통합 검증 구성 | STA | 한 주 | SEA-02, SEA-03, STA-12 | 없음 | Phase 4 | 아니오 | 일부 완료(fmt·validate·tflint) |
-| OBS-01 | 경보 자원 신규 생성 | OBS | 한 주 | STA-01 | 없음 | Phase 2 1차 | 예 | 대기 |
+| OBS-01 | 경보 자원 신규 생성 | OBS | 한 주 | STA-01 | 없음 | Phase 2 1차 | 예 | 진행 중(#95, 2026-11-15 apply. 기존 자원 import 16건·CloudFront 경보 등 생성 4건. 2026-11-15 RDS 여유 메모리 경보(OBS-01-02)·CloudFront 5xx 경보(OBS-01-04) 수신 확인. 남은 일: Discord 알림 Lambda(OBS-01-06), us-east-1 구독 2개 확인) |
 | OBS-02 | 접근 로그·대시보드 | OBS | 하루이틀 | OBS-01, CDN-02 | 없음 | Phase 3 | 아니오 | 대기 |
-| NET-01 | network 그룹 import | NET | 2~3주 | STA-07 | Network ACL 관리 방식 | Phase 2 1차 | 예 | 대기 |
-| IAM-01 | 배포 Role 권한 콘솔 적용 + 재조사 | IAM | 한 주 | STA-07 | 없음 | Phase 2 1차 | 예 | 대기 |
-| IAM-02 | IAM 롤·정책 그룹 import | IAM | 한 주 | IAM-01 | 없음 | Phase 2 1차 | 예 | 대기 |
-| IAM-03 | SSM 파라미터 그룹 import + P7 | IAM | 한 주 | IAM-01 | 앱 시크릿 SecureString 범위 | Phase 2 1차 | 예 | 대기 |
-| IAM-04 | 앱 시크릿 잔여 항목 결정·적용 | IAM | 하루이틀 | IAM-03 | 앱 시크릿 SecureString 범위 | Phase 2 1차 | 예 | 대기 |
-| STO-01 | storage 그룹 import | STO | 한 주 | STA-07 | 관리 대상 버킷·레코드 | Phase 2 1차 | 예 | 대기 |
-| STO-02 | 관리 대상 외 버킷 확정 | STO | 하루이틀 | STO-01 | 관리 대상 버킷·레코드 | Phase 2 1차 | 예 | 대기 |
-| CMP-01 | EC2·EIP 그룹 import | CMP | 2~3주 | SEA-01, IAM-02 | EC2-A EIP 처리, EC2-B 제어 방식 | Phase 2 2차 | 예 | 대기 |
+| NET-01 | network 그룹 import | NET | 2~3주 | STA-07 | Network ACL 관리 방식 | Phase 2 1차 | 예 | 완료(#49·#88, 2026-10-27 apply. import 32건, 다시 plan No changes) |
+| IAM-01 | 관리자 콘솔 배포 Role 신설 + 재조사 | IAM | 한 주 | STA-07 | 없음 | Phase 2 1차 | 예 | 완료(#50, 2026-10-13 관리자 콘솔 배포 롤·정책 신설, IAM 재조사 반영) |
+| IAM-02 | IAM 롤·정책 그룹 import | IAM | 한 주 | IAM-01 | 없음 | Phase 2 1차 | 예 | 완료(#51·#69, 2026-10-19 apply. import 23건, 다시 plan No changes) |
+| IAM-03 | SSM 파라미터 그룹 import + P7 | IAM | 한 주 | IAM-01 | 앱 시크릿 SecureString 범위 | Phase 2 1차 | 예 | 완료(#52·#72, 2026-10-19 apply. import 12건, 다시 plan No changes. P7 테스트는 STA-08) |
+| IAM-04 | 앱 시크릿 잔여 항목 결정·적용 | IAM | 하루이틀 | IAM-03 | 앱 시크릿 SecureString 범위 | Phase 2 1차 | 예 | 완료(#53, 2026-10-14 잔여 2개 현행 유지 확정, 후속 backend#219) |
+| STO-01 | storage 그룹 import | STO | 한 주 | STA-07 | 관리 대상 버킷·레코드 | Phase 2 1차 | 예 | 완료(#94, 2026-11-15 apply. import 19건, 다시 plan No changes) |
+| STO-02 | 관리 대상 외 버킷 확정 | STO | 하루이틀 | STO-01 | 관리 대상 버킷·레코드 | Phase 2 1차 | 예 | 완료(#55·#85, 2026-10-23 확정. 관리 제외 6개, decisions.md "관리 제외 버킷별 사유") |
+| CMP-01 | EC2·EIP 그룹 import | CMP | 2~3주 | SEA-01, IAM-02, NET-01 | EC2-A EIP 처리, EC2-B 제어 방식 | Phase 2 2차 | 예 | 대기 |
 | CMP-02 | Target Group·ALB 그룹 import | CMP | 한 주 | CMP-01 | 없음 | Phase 2 2차 | 예 | 대기 |
 | CMP-03 | EC2-B 재배포 순서 게이트 | CMP | 하루이틀 | CMP-02, DEP-02 | 없음 | Phase 2 2차 | 예 | 대기 |
-| RDB-01 | RDS 그룹 import | RDB | 한 주 | SEA-01, NET-01 | 없음 | Phase 2 2차 | 예 | 대기 |
-| CDN-01 | cdn 모듈 작성 | CDN | 한 주 | CMP-02 | 없음(admin 포함 여부 해소) | Phase 2 2차 | 예 | 대기 |
-| CDN-02 | CloudFront·Route53·ACM import | CDN | 2~3주 | CDN-01, CMP-02 | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 대기 |
-| CDN-03 | 관리자 CloudFront 보안·SPA 설정 | CDN | 한 주 | CDN-02 | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 대기 |
-| DEP-01 | deploy 모듈 작성 | DEP | 하루이틀 | IAM-02, STO-01 | CodeDeploy 태그 방식(거의 해소) | Phase 2 2차 | 예 | 대기 |
-| DEP-02 | CodeDeploy import | DEP | 한 주 | DEP-01 | CodeDeploy 태그 방식(거의 해소) | Phase 2 2차 | 예 | 대기 |
-| SEA-01 | 시즌 변수 모델 최소 구현 | SEA | 한 주 | STA-04 | 없음 | Phase 2 준비 | 예 | 대기 |
+| RDB-01 | RDS 그룹 import | RDB | 2~3주 | SEA-01, NET-01 | 없음 | Phase 2 2차 | 예 | 대기 |
+| CDN-01 | cdn 모듈 작성 | CDN | 한 주 | STO-01 | 없음(admin 포함 여부 해소) | Phase 2 2차 | 예 | 대기 |
+| CDN-02 | CloudFront·Route53·ACM import | CDN | 2~3주 | CDN-01, STO-01(1단계), CMP-02(2단계) | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 대기 |
+| CDN-03 | 관리자 CloudFront 보안·SPA 설정 | CDN | 한 주 | CDN-02 1단계 | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 대기 |
+| DEP-01 | deploy 모듈 작성 | DEP | 하루이틀 | IAM-02(번들 버킷 output만 STO-01) | CodeDeploy 태그 방식(거의 해소) | Phase 2 2차 | 예 | 완료(#63·#81, 모듈 작성) |
+| DEP-02 | CodeDeploy import | DEP | 한 주 | DEP-01 | CodeDeploy 태그 방식(거의 해소) | Phase 2 2차 | 예 | 완료(#64·#82, 2026-10-23 apply. import 2건, 다시 plan No changes) |
+| SEA-01 | 시즌 변수 모델 최소 구현 | SEA | 한 주 | STA-04 | 없음 | Phase 2 준비 | 예 | 완료(#34) |
 | SEA-02 | 시즌 시작(on) 순서 제어 + P4 | SEA | 한 주 | CMP-02, CDN-02, STA-09, STA-11 | 없음 | Phase 4 | 아니오 | 대기 |
 | SEA-03 | 시즌 종료(off) 2단계 apply + P5 | SEA | 한 주 | SEA-02 | 없음 | Phase 4 | 아니오 | 대기 |
 | SEA-04 | 시즌 상태 매핑 테스트 P3 | SEA | 하루이틀 | SEA-01 | 없음 | Phase 4 | 아니오 | 대기 |

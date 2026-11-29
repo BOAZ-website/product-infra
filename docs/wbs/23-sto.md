@@ -23,13 +23,16 @@
 
 > 공통 절차 적용 → 공통 절차(`docs/guides/import-procedure.md`) 참조
 > 수정 파일: `modules/storage/`, `envs/prod/storage.tf`, `envs/prod/imports_storage.tf`
+> 그룹 값 키·테스트: 코드에 못 적는 값은 `docs/guides/import-procedure.md` 1-1-1절의 키 규칙·키 표를 따름. 새 키와 import 블록을 쓰는 PR에서 `envs/prod/tests/season.tftest.hcl`의 자기 그룹 가짜 값과 import 대상 `override_resource`를 같은 PR에서 추가함(1-2절)
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
-| STO-01-01 | 버킷마다 버전 관리·암호화·퍼블릭 차단·수명 주기·정책을 별도 리소스로 정의 | 코드에서 5종 리소스 분리 확인 |
+| STO-01-01 | 버전 관리·암호화·퍼블릭 차단·수명 주기·정책을 `aws_s3_bucket`과 분리된 별도 리소스로 정의함. 실제로 설정이 있는 것만 씀. 없는 설정을 쓰면 plan에 create가 생김 | 코드에 인라인 인자 없음, plan "No changes" |
 | STO-01-02 | 지원서 버킷의 30일 만료 수명 주기를 코드에 그대로 반영 | plan에 수명 주기 삭제 없음 |
 | STO-01-03 | 아카이빙 버킷의 공개 읽기 정책은 의도 확인 후 그대로 반영, 변경은 별도 PR | decisions.md에 유지 결정 기록, plan에 정책 변경 없음 |
 | STO-01-04 | 프론트엔드 버킷 퍼블릭 차단 적용은 이번 PR에서 하지 않고 별도 승인 대상으로 분리 | decisions.md에 "승인 대기" 기록, plan에 해당 변경 없음 |
+| STO-01-05 | 프론트엔드 버킷 2개(www·admin)의 정책에 들어가는 CloudFront 배포 ARN은 cdn 그룹 output을 쓰지 않고 data source(`aws_cloudfront_distribution`)로 조회함. cdn 그룹이 storage output을 참조하므로 반대 방향 참조는 순환 참조가 됨. 이 data source는 배포 ID로만 조회됨. 배포 ID는 코드에 적지 않고 SSM 그룹 값(`local.group_vars.storage.<키>`, import-procedure.md 1-1절)으로 받음 | 코드에 cdn 모듈 output 참조 없음, plan에 정책 변경 없음 |
+| STO-01-06 | WAF 로그 버킷 `aws-waf-logs-boaz-prod-api`(서울)를 새로 만듦(2026-11-25 추가, 이슈 #120). api 웹 ACL(us-east-1)의 로그를 받음. 이름은 WAF 규칙상 `aws-waf-logs-`로 시작함. 퍼블릭 차단, SSE-S3, 객체 소유권 버킷 소유자 강제, 90일 뒤 삭제, 로그 전달 서비스(`delivery.logs.amazonaws.com`)만 이 계정 로그를 쓰도록 버킷 정책을 둠. 관리 대상 버킷 5개와 따로 정의함(`modules/storage/waf_logs.tf`). 웹 ACL 로깅 설정(`Authorization`·`Cookie` 헤더와 쿼리 문자열 가리기, 모든 요청 기록)은 웹 ACL이 Terraform 밖이라 콘솔로 하고 decisions.md에 기록함(`docs/wbs/20-obs.md` "WAF 로그 설정") | apply 뒤 다시 plan "No changes". 로깅은 정액 요금제 플랜 제한으로 켜지 않고 버킷만 유지함(decisions.md "api WAF 로그 S3 전송 보류", 2026-11-26). 로깅을 켜게 되면 버킷에 로그가 쌓이고(경로 `WAFLogs/us-east-1/`), 로그 한 건에서 두 헤더와 쿼리 문자열이 `REDACTED`로 남는지 확인함 |
 
 ## STO-02 관리 대상 외 버킷 확정
 
@@ -48,5 +51,5 @@
 
 ## 확인 필요 사항
 
-- 레거시 버킷 소유자·사용 여부 [확인 필요: 운영진]
-- 아카이빙 버킷 버전 관리 활성화 여부 [추정: 검토 권장]
+- 관리 대상 5개: 운영 프론트·관리자 프론트·지원서·배포 번들·아카이빙 버킷만 현행 그대로 import. 레거시·dev·구 홈페이지·설문 버킷은 관리 제외(삭제 아님). 공개 읽기 정책·30일 수명 주기는 현행 유지로 반영. 프론트 버킷 퍼블릭 차단은 이번 import에서 적용 안 함. 모두 2026-10-02 확정(decisions.md)
+- 레거시·설문 버킷의 소유자·사용 여부, 아카이빙 버킷 버전 관리 적용은 설정 변경이라 import 범위 밖. 삭제·정리·설정 변경은 운영진 확인 후 별도 PR

@@ -5,3 +5,32 @@
 # - module "storage" 호출과 그룹 전용 variable·locals만 둠. resource·data는 modules/storage/에 작성
 # - import 블록은 imports_storage.tf에 작성
 # - 작업 절차: docs/guides/import-procedure.md
+
+# 관리 대상 버킷 5개(decisions.md "관리 대상 버킷·레코드"). 그 밖의 버킷은 관리 제외(STO-02)
+# - 버킷 이름은 공개 가능한 값이라 그룹 값 키 없이 적음. import id 조립에도 씀(imports_storage.tf)
+# - tags는 현행 값(get-bucket-tagging, 2026-11-15). 태그가 있는 버킷은 www뿐임
+# - block_public_access는 현행 값(inventory.md 13절). www를 true로 바꾸는 것은 별도 승인·별도 PR(STO-01-04)
+locals {
+  storage_buckets = {
+    www         = { name = "boaz-prod-frontend", block_public_access = false, tags = { Environment = "prod" } }
+    admin       = { name = "boaz-prod-frontend-admin", block_public_access = true }
+    recruitment = { name = "boaz-recruitment", block_public_access = true }
+    bundle      = { name = "boaz-codedeploy-bucket", block_public_access = true }
+    archiving   = { name = "boaz-archiving", block_public_access = false }
+  }
+
+  # 정책이 있는 버킷 키(modules/storage/policies.tf의 aws_s3_bucket_policy 키와 같음)
+  storage_policy_keys = ["www", "admin", "archiving"]
+}
+
+module "storage" {
+  source = "../../modules/storage"
+
+  buckets    = local.storage_buckets
+  group_vars = local.group_vars.storage
+
+  # api 웹 ACL의 WAF 로그 버킷(STO-01-06, 서울). 로깅 설정은 콘솔(20-obs.md "WAF 로그 설정")
+  waf_log_bucket_name    = "aws-waf-logs-boaz-prod-api"
+  waf_log_retention_days = 90
+  waf_log_bucket_tags    = { Environment = "prod" } # www 버킷과 같은 태그
+}

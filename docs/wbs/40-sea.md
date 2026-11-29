@@ -28,6 +28,8 @@
 | SEA-01-02 | `season_capacity` off·on 각각의 ALB·EC2-B 상태·기능 태그·대상 목록·api origin·Multi-AZ를 locals로 정의 | `locals.tf`에 두 상태가 표 형태로 대응 |
 | SEA-01-03 | 시크릿·추정 ID를 기본값으로 넣지 않음 | `terraform.tfvars.example`에 실제 값 없음 |
 
+> 진행: 완료(#34). 변수는 `envs/prod/variables.tf`(기본값 없음, `off`+`alb`는 variable validation에서 plan 전 실패), 상태 모델은 `envs/prod/locals.tf`의 `local.season`(대상은 역할 키 `ec2_a`·`ec2_b`·`alb`), 현재 값은 커밋되는 `envs/prod/season.auto.tfvars`(평시 `off`·`ec2`). 검사는 `envs/prod/tests/season.tftest.hcl`(mock provider, AWS 요청 없음)로 CI validate 작업에서 실행
+
 ## SEA-02 시즌 시작(on) 순서 제어 + P4
 
 **목적:** 시즌 시작 시 ALB가 준비되고 대상이 정상이 된 뒤에만 origin을 바꿈
@@ -41,6 +43,7 @@
 | SEA-02-01 | EC2-B 기동·재배포 → `season_capacity = on` apply(ALB·listener·Target Group 등록) → 대상 정상 확인 → `api_origin = alb` apply 순서를 런북과 사전 조건으로 표현 | 런북 순서와 사전 조건(`api_origin = alb`는 `season_capacity = on`에서만) 확인 |
 | SEA-02-02 | `describe-target-health`를 15초마다 확인해 최대 900초(60회) 대기. 모든 대상이 healthy가 되지 않으면 origin 교체 중단(`aws elbv2 wait target-in-service` 기본값은 약 600초라 그대로 쓰지 않음) | 비정상 상태를 만들면 900초 뒤 중단되고 origin이 바뀌지 않음 |
 | SEA-02-03 | P4 테스트: 시즌 시작 순서와 대기 조건 | `pytest tests/integration/test_season_on_gate.py` 통과 |
+| SEA-02-04 | 런북 1단계(CLI로 EC2-B에 `app=boaz-api` 태그 부착·기동·재배포)와 2단계(`season_capacity = on` apply)를 분리하고, 1단계 동안 Terraform 목표값이 `off`임을 명시. 그 사이 `season_capacity = off` apply 시 태그 제거·EC2-B 중지로 되돌아가므로 전환 중 apply 금지를 런북 경고로 둠 | 런북에 1·2단계 분리와 전환 중 apply 금지 경고 존재 |
 
 ## SEA-03 시즌 종료(off) 2단계 apply + P5
 
@@ -54,7 +57,8 @@
 | --- | --- | --- |
 | SEA-03-01 | 1단계 apply(origin을 EC2-A로 복귀)와 2단계 apply(CloudFront `Deployed` 확인 후 ALB 삭제) 분리 | `Deployed` 전에 2단계를 시도하면 차단 |
 | SEA-03-02 | 최종 off 상태: EC2-B stopped·기능 태그 없음, EC2-A만 대상, Multi-AZ 꺼짐 | off plan 결과가 SEA-01 모델과 일치 |
-| SEA-03-03 | P5 테스트: 시즌 종료 2단계 순서 | `pytest tests/integration/test_season_off_gate.py` 통과 |
+| SEA-03-03 | EC2-B 중지는 `season-down.sh`와 같은 순서(Target Group 등록 해제 → `app=boaz-api` 태그 제거 → EC2-B 중지)로 적용하고 `depends_on`으로 강제(CMP-01-06에서 2026-10-03 이관) | off plan에서 중지가 태그 제거·등록 해제 뒤에 옴 |
+| SEA-03-04 | P5 테스트: 시즌 종료 2단계 순서 | `pytest tests/integration/test_season_off_gate.py` 통과 |
 
 ## SEA-04 시즌 상태 매핑 테스트 P3
 

@@ -23,6 +23,7 @@
 
 > 공통 절차 적용(착수 선언·직전 재조사·plan "No changes" 확인·import-log 기록) → 공통 절차(`docs/guides/import-procedure.md`) 참조
 > 수정 파일: `modules/network/`, `envs/prod/network.tf`, `envs/prod/imports_network.tf`
+> 그룹 값 키·테스트: 코드에 못 적는 값은 `docs/guides/import-procedure.md` 1-1-1절의 키 규칙·키 표를 따름. 새 키와 import 블록을 쓰는 PR에서 `envs/prod/tests/season.tftest.hcl`의 자기 그룹 가짜 값과 import 대상 `override_resource`를 같은 PR에서 추가함(1-2절)
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
@@ -38,4 +39,5 @@
 
 ## 확인 필요 사항
 
-- Network ACL을 관리 대상에 넣을지(기본안: 현행 그대로 import) [확인 필요]
+- Network ACL: 현행 그대로 import(`aws_default_network_acl`)로 확정(2026-10-02, decisions.md "Network ACL 관리 방식"). 기본 NACL 1개뿐이라 규칙 변경 없이 편입
+- SSH 접근: 현행 유지(pem key SSH + 개인 IP 2개 허용 SG)로 import 확정(2026-10-02, decisions.md "SSH 접근 방식"). Session Manager 전환은 별도 PR

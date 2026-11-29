@@ -1,6 +1,6 @@
 # Import 기록 (Import Log)
 
-자원을 Terraform으로 편입(import)할 때 각 자원마다 아래 레코드를 남김. 실제 import·apply 단계(후속 작업)에서 채움. 현재는 양식과 대상 목록만 준비된 상태
+자원을 Terraform으로 편입(import)할 때 각 자원마다 아래 레코드를 남김. 그룹 담당이 `docs/guides/import-procedure.md` 3절 1·9단계에서 채움
 
 secret 값·RDS password·복호화된 SSM 값은 어떤 필드에도 기록하지 않음
 
@@ -42,18 +42,19 @@ secret 값·RDS password·복호화된 SSM 값은 어떤 필드에도 기록하�
 
 ## 그룹별 진행 상태
 
-그룹 import를 시작하는 사람이 상태를 `진행 중`으로 바꾸고 담당자·시작 시각을 적음. `진행 중`인 그룹은 한 번에 1개만 둠(apply 순서 규칙, `docs/guides/import-procedure.md` 2절). 실제 식별자는 `docs/records/inventory.md` 참조
+상태는 `대기` → `작업 중` → `apply 중` → `완료`. 착수 시 `작업 중`으로 바꾸고 담당자·시작 시각을 적음(여러 그룹 동시 가능). PR 승인 뒤 apply 직전에 `apply 중`으로 바꾸며, `apply 중`인 그룹은 한 번에 1개만 둠(apply 순서 규칙, `docs/guides/import-procedure.md` 2절). 담당자는 역할·그룹명으로 적음. 실제 식별자는 `docs/records/inventory.md` 참조
 
 | 순서 | group | 주요 대상 | 담당자 | 시작 시각(KST) | 상태 |
 |---|---|---|---|---|---|
-| 1 | network | VPC, Subnet 4개, Route Table 3개(+association), IGW, SG 6개와 규칙, prefix list(data_source) | | | 대기 |
-| 2 | iam | OIDC provider, role 4개, role별 정책 연결·인라인 정책, EC2 instance profile | | | 대기 |
-| 3 | params | `/boaz/infra/*` 12개, 앱 시크릿 존재·타입 확인(값 제외) | | | 대기 |
-| 4 | storage | S3 버킷(codedeploy·prod-frontend·frontend-admin·recruitment·archiving) + 버킷별 정책·퍼블릭 차단·암호화·lifecycle | | | 대기 |
-| 5 | compute | EC2-A, EC2-B, EIP와 연결, Target Group과 EC2-A 등록(ALB는 `season_capacity = on`일 때만) | | | 대기 |
+| 0 | obs | 콘솔로 만든 SNS 주제 `boaz-alerts`·구독·앱 로그 그룹·경보 12개 import, CloudFront api 5xx 경보와 us-east-1 SNS 주제·구독 신규 생성(#48, #95. 2026-11-15 apply: import 16건·생성 4건, 같은 날 수신자 1명 추가로 구독 2건 생성, 다시 plan No changes). 2026-11-15 RDS 여유 메모리 경보를 `set-alarm-state`로 ALARM 전환해 수신 확인(OBS-01-02, 약 40초 뒤 OK 복귀). 같은 날 CloudFront api 5xx 경보(us-east-1)도 같은 방식으로 ALARM·OK 메일 수신 확인(OBS-01-04). 2026-11-24 동결 시작 뒤 예외 apply(decisions.md "Phase 2 2차 apply 마감"): 팀 공용 그룹 주소 구독 2건 생성과 승인, 개인 주소 구독 6건 삭제(plan 게이트 G4의 이메일 구독 삭제 예외 적용). 삭제 apply 뒤 서울 구독 import 블록이 지운 키를 가리켜 다시 plan이 실패해, 그룹 값 `obs.alert_subscription_ids`를 빈 값으로 바꾼 뒤 다시 plan No changes 확인. 2026-11-25 로그 그룹 apply(#112, #114): RDS 오류 로그 그룹 import와 보관 기간 무기한 → 90일, 느린 쿼리 로그 그룹 생성(90일), 다시 plan No changes. 앱 로그 그룹은 같은 날 EC2-A CloudWatch Agent 설정의 보관 기간을 30일에서 90일로 바꿔 Agent가 먼저 90일로 맞춰 plan 변경 없음(EC2-B Agent는 2026-11-27 season-up 직후 같은 변경). RDS 오류 로그 중 2026-08-27 이전 기록은 이 apply로 만료됨(PO 승인). 2026-11-26 16:02 KST Discord 전달 Lambda·api 헬스체크·502·504·WAF 차단 경보 apply(#115, #118, `dev` af3face): import 0, create 23, update 10(기존 경보 10개 정상 복구 알림 켬), replace·delete·forget 0, 다시 plan No changes. 같은 날 시험: 헬스체크(서울)·WAF·502·504(us-east-1) 경보를 `set-alarm-state`로 울려 Discord와 그룹 메일 도착, 형식이 틀린 이벤트를 비동기 호출로 보내 이메일 전용 주제의 실패 메일 도착, 502·504 지표 수집 시작(16:05 KST), EventBridge 일정을 끈 시험에서 약 9분 뒤 헬스체크 경보(decisions.md "api 헬스체크 데이터 없음 판정 지연") | 모니터링·경보 담당 | 2026-11-08 | 작업 중 |
+| 1 | network | VPC, Subnet 4개, Route Table 3개(+association), IGW, 기본 Network ACL, SG 6개와 규칙, prefix list(data_source)(import 32건, #49, #88) | 네트워크 담당 | 2026-10-26 | 완료 |
+| 2 | iam | OIDC provider, role 5개(IAM-01에서 신규 생성한 frontend_admin 배포 role 포함), 고객 관리형 정책 4개, role별 정책 연결 8개·인라인 정책 4개, EC2 instance profile(import 23건, #69) | IAM 담당 | 2026-10-13 | 완료 |
+| 3 | params | `/boaz/infra/*` 12개, 앱 시크릿 존재·타입 확인(값 제외)(#52) | IAM 담당 | 2026-10-14 | 완료 |
+| 4 | storage | S3 버킷(codedeploy·prod-frontend·frontend-admin·recruitment·archiving) + 버킷별 정책·퍼블릭 차단·암호화·lifecycle(import 19건, #54, #94. 2026-11-15 apply, 다시 plan No changes). 2026-11-26 WAF 로그 버킷 `aws-waf-logs-boaz-prod-api` 생성(#120, `dev` af3face): create 6, 다시 plan No changes. 웹 ACL 로깅은 켜지 않음(decisions.md "api WAF 로그 S3 전송 보류") | 스토리지 담당 | 2026-11-07 | 완료 |
+| 5 | compute | EC2-A, EC2-B, EIP와 연결, Target Group과 EC2-A 등록(ALB는 `season_capacity = on`일 때만)(#56, #57) | 컴퓨팅 담당 | 2026-11-17 | 작업 중 |
 | 6 | database | RDS(암호화 키 포함), subnet group, parameter group | | | 대기 |
 | 7 | cdn | CloudFront api·www·admin(`web_acl_id`·OAC·오류 응답 포함), OAC 2개, Route53 zone·record, ACM(us-east-1) | | | 대기 |
-| 8 | deploy | CodeDeploy app, deployment group(`ec2_tag_set` `app=boaz-api`, 자동 롤백) | | | 대기 |
+| 8 | deploy | CodeDeploy app, deployment group(`ec2_tag_set` `app=boaz-api`, 자동 롤백)(import 2건, #63, #64, #81, #82. 2026-10-23 apply, 다시 plan No changes) | 인프라 담당 | 2026-10-20 | 완료 |
 
 ## 관리 제외 / 미확정 (조사 기준)
 
@@ -64,12 +65,38 @@ secret 값·RDS password·복호화된 SSM 값은 어떤 필드에도 기록하�
 | CloudFront 관리형 prefix list | data_source | AWS 관리형 |
 | RDS option group `default:mysql-8-4` | data_source | AWS 기본 |
 | Route53 NS/SOA/TXT/ACM 검증 CNAME | data_source | 도메인 검증·인증서 발급용 |
-| S3 `boaz-website`, `boaz-website-dev`, `boazweb`, `survey-da/dv.bigdataboaz.com` | unconfirmed | 관리 대상 여부 미결정 (decisions 참조) |
+| S3 `boaz-website` | excluded | 관리 대상 5개에 들지 않는 레거시 웹사이트 버킷이라 관리 제외, 삭제 아님 (decisions "관리 제외 버킷별 사유" 참조) |
+| S3 `boaz-website-dev` | excluded | 관리 대상 5개에 들지 않는 dev 웹사이트 버킷이라 관리 제외, 삭제 아님 (decisions "관리 제외 버킷별 사유" 참조) |
+| S3 `boazweb` | excluded | 관리 대상 5개에 들지 않는 구 홈페이지 버킷이라 관리 제외, 공개 읽기 정책은 Terraform 밖에 현행 유지 (decisions "관리 제외 버킷별 사유" 참조) |
+| S3 `survey-da.bigdataboaz.com` | excluded | 관리 대상 5개에 들지 않는 설문 버킷이라 관리 제외, 삭제 아님 (decisions "관리 제외 버킷별 사유" 참조) |
+| S3 `survey-dv.bigdataboaz.com` | excluded | 관리 대상 5개에 들지 않는 설문 버킷이라 관리 제외, 삭제 아님 (decisions "관리 제외 버킷별 사유" 참조) |
 | Route53 `dev`/`dev-back` A 레코드 | unconfirmed | 관리 대상 여부 미결정 (decisions 참조) |
-| S3 `boaz-dev-frontend` | unconfirmed | 서비스 중인 배포 없음, 삭제된 배포 참조 policy (decisions 참조) |
+| S3 `boaz-dev-frontend` | excluded | 서비스 중인 배포가 없는 dev 프론트 버킷이라 관리 제외, 삭제된 배포를 참조하는 정책은 현행 유지 (decisions "관리 제외 버킷별 사유"·"dev 프론트 버킷 정책 처리 방침" 참조) |
 | WAF WebACL 3개 | unconfirmed | 관리 방식 미결정 (decisions 참조) |
 | 레거시 OAI 4개, ACM 검증 CNAME `back`/`cdn`/`server` | unconfirmed | 미사용·고아 추정, 정리 여부 미결정 |
 | default Network ACL | unconfirmed | 관리 여부 미결정 |
+| 고객 관리형 정책 `boaz-ec2-s3-policy` | excluded | 어디에도 연결되지 않음(연결 수 0). iam 그룹 import 대상 아님 |
+| `rds-monitoring-role` | excluded | RDS enhanced monitoring용. database 그룹에서 RDS가 참조만 함, iam 그룹 import 대상 아님 |
+| 서비스 연결 역할(`AWSServiceRoleFor*`) 12개 | excluded | AWS가 자동 생성·관리(SSM·RDS·ELB·SSO·Organizations 등). import·관리 대상 아님 |
+| 사용자·그룹용 정책, bootstrap 관리 자원 | excluded | IAM 사용자/그룹 정책은 iam 그룹 범위 밖. CI plan 역할·공용 plan 정책·state 버킷 등은 bootstrap이 관리 |
+
+## IAM-01 콘솔·CLI 변경 기록 (import 아님, 신규 생성)
+
+- 2026-10-13 관리자(Admin 그룹)가 AWS CLI로 적용함. frontend_admin(관리자 콘솔) 배포 전용 role과 정책을 신설함
+- 기존 frontend 배포 role은 변경하지 않았으므로 www 배포에 영향 없음
+- 신설한 role과 정책은 IAM-02에서 import 대상에 포함함
+
+| 항목 | 내용 |
+|---|---|
+| role | `role-prod-github-actions-frontend-admin` (최대 세션 시간(max session) 3600초) |
+| 신뢰 조건 | GitHub OIDC, `aud=sts.amazonaws.com`, `sub=repo:BOAZ-website@258640138/frontend_admin@1351152812:ref:refs/heads/main` (불변 형식(immutable) subject, 와일드카드 없음, main 브랜치만 허용) |
+| 정책 | `boaz-prod-frontend-admin-deploy` (이 role에만 연결) |
+| 허용 동작 | admin 버킷 `boaz-prod-frontend-admin`에 `s3:PutObject`·`DeleteObject`·`ListBucket`, admin CloudFront 배포 `E2GM63NBDWPND0`에 `cloudfront:CreateInvalidation` |
+| 되돌리기 | `aws iam detach-role-policy`로 정책 연결을 먼저 분리한 뒤 role과 정책을 삭제해 복구함(연결이 남아 있으면 삭제 불가). 배포 워크플로(frontend_admin#28)가 아직 없어 삭제해도 기존 배포에 영향 없음 |
+
+> frontend 배포 role 신뢰 정책의 중복된 `sub` 조건 제거는 IAM-02 plan 결과가 "No changes"로 확인된 뒤 별도 PR에서 수행함
+
+> IAM-02 주의: 고객 관리형 정책 `boaz-ec2-s3-archiving-policy`는 `role-prod-ec2`와 IAM 사용자 1명에게 **함께 연결됨**(조회 확인). (1) 정책 본문을 나중에 고치면 그 사용자 권한도 바뀌므로 PR 본문에 적음. (2) `aws_iam_policy_attachment`(독점 관리) 방식을 쓰면 사용자 연결이 떨어지므로 개별 `aws_iam_role_policy_attachment`만 씀.
 
 ## 참고
 

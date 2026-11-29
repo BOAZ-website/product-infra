@@ -63,6 +63,11 @@ while IFS= read -r -d '' f; do
   printf '%s\n' "$content" | grep -nE 'AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}' | while IFS=: read -r line _; do echo "  $f:$line: AWS 액세스 키 형식"; done | grep . && fail=1
   printf '%s\n' "$content" | grep -nE -- '-----BEGIN [A-Z ]*PRIVATE KEY-----' | while IFS=: read -r line _; do echo "  $f:$line: 개인 키"; done | grep . && fail=1
 
+  # IAM 사용자명: 이 계정의 사용자명 규칙(admin_ + 소문자 이름). 이름 목록은 스크립트에 넣지 않고 규칙으로만 잡음
+  # 앞에 영문·숫자·_가 붙은 식별자(frontend_admin_…)는 \b가 걸러내 제외됨. 역할명(관리자 N명, 읽기 전용 팀원)으로 적음
+  printf '%s\n' "$content" | grep -nE '\badmin_[a-z]{3,}\b' \
+    | while IFS=: read -r line _; do echo "  $f:$line: IAM 사용자명(admin_ 규칙). 역할명으로 적음"; done | grep . && fail=1
+
   # 일반 자격 증명: 키=값 형태의 비밀번호·토큰·시크릿
   #   값 전체가 변수 참조·자리표시자일 때만 제외: var.·local.·env.·secrets.·aws_* 참조, example, xxx, *** 등
   #   ${...}, <...> 형태는 값 문자 범위에 들지 않아 처음부터 잡히지 않는다
@@ -85,7 +90,9 @@ while IFS= read -r -d '' f; do
 
   # 3) docs/records/ 밖: 계정 ID·ARN·자원 ID
   case "$f" in docs/records/*) continue ;; esac
-  printf '%s\n' "$content" | grep -nE 'arn:aws:[a-z0-9-]+:[a-z0-9-]*:[0-9]{12}:|(^|[^0-9])[0-9]{12}([^0-9]|$)' \
+  # sha256 해시(64자리 16진수: 의존성 잠금 파일·provider 잠금 파일)는 계정 ID 검사에서 뺌. 줄 번호는 그대로 유지됨
+  printf '%s\n' "$content" | sed -E 's/[0-9a-fA-F]{64}/<sha256>/g' \
+    | grep -nE 'arn:aws:[a-z0-9-]+:[a-z0-9-]*:[0-9]{12}:|(^|[^0-9])[0-9]{12}([^0-9]|$)' \
     | while IFS=: read -r line _; do echo "  $f:$line: AWS 계정 ID(12자리 숫자) 또는 계정 ID가 들어간 ARN"; done | grep . && fail=1
   printf '%s\n' "$content" | grep -noE '\b(vpc|subnet|sg|sgr|igw|eigw|rtb|rtbassoc|acl|aclassoc|eipalloc|eipassoc|pl|i|ami|vol|snap|eni|nat|vpce|tgw|tgw-attach|pcx|dopt|lt|cgw|vgw|vpn)-[0-9a-f]{8,17}\b' \
     | while IFS=: read -r line id; do echo "  $f:$line: AWS 자원 ID: $id"; done | grep . && fail=1

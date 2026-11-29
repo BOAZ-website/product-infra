@@ -113,7 +113,7 @@ Phase 단위로 일정을 관리하고 팀원에게 일을 나눔. 기간은 팀
 - 조사로 확정되지 않은 식별자로 import·apply 금지(추정값 금지)
 - 시크릿·비밀번호는 코드·tfvars·plan·로그에 두지 않음(`ignore_changes`, `sensitive`)
 - 기존 배포 workflow가 참조하는 이름·버킷·배포 ID·롤 ARN 유지(Terraform output으로 계약 검사)
-- 콘솔 수동 변경 금지. 장애 대응 중 변경했다면 즉시 기록하고 3일 안에 코드 반영(시즌 동결 중이면 동결 종료 후 3일 안에)
+- 콘솔 수동 변경 금지. 장애 대응 중 변경했다면 즉시 기록하고 24시간 안에 사후 PR로 코드 반영(`docs/guides/operations.md` 3절)
 - "state 등록만 하는 apply(import)"와 "자원을 바꾸는 apply"를 구분해 리뷰함
 
 ---
