@@ -645,7 +645,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
   2. 잠금을 잡은 사람에게 연락해 terraform 프로세스 종료 확인
   3. `import-log.md`에 해제 사유·Lock ID·시각 기록
   4. `terraform -chdir=envs/prod force-unlock <Lock ID>`
-  5. 바로 `terraform -chdir=envs/prod plan -input=false`로 state 확인. 이상하면 state 버킷의 이전 버전으로 복구하고 리뷰 요청
+  5. 바로 `terraform -chdir=envs/prod plan -input=false`로 state 확인. plan에 이상이 있으면 state를 되돌리지 않고 `operations.md` 6절(state 복구) 절차를 따름
 
 ## 3. 작업 순서
 

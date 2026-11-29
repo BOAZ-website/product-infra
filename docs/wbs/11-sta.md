@@ -202,7 +202,7 @@
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
-| STA-12-01 | 주 1회와 시즌 시작 전·종료 후 각 1회, 마지막 apply 커밋 기준 읽기 전용 refresh-only plan 실행(`-detailed-exitcode`, 2 = drift. 근거: PM 결정 2026-11-29, `docs/guides/operations.md` 4절) | workflow 예약 설정과 실행 이력 확인 |
+| STA-12-01 | 주 1회와 시즌 시작 전·종료 후 각 1회, 마지막 apply 커밋 기준 읽기 전용 refresh-only plan 실행(`-detailed-exitcode`, 2 = drift. 근거: PM 결정 2026-11-29, `docs/guides/operations.md` 4절) | workflow 예약 설정과 실행 이력 확인. 마지막 apply 커밋으로 실행, `plan -refresh-only -detailed-exitcode` 사용, 종료 코드 2를 drift로 판정해 이슈 생성함을 확인 |
 | STA-12-02 | P9 검사: 장기 액세스 키 0건, OIDC 권한 설정 | `pytest tests/static/test_ci_security.py` 통과 |
 
 ## STA-13 정적·통합 검증 구성

@@ -35,7 +35,7 @@
 | --- | --- |
 | hotfix(`hotfix/*` → `main`) | `Apply Ready` 통과 뒤 머지 → main을 dev로 역머지 → dev에서 apply(apply 직전 재plan·`plan_gate.py`, 저장 plan 적용) |
 | `Apply Ready`가 코드 문제로 실패 | 코드를 고침 |
-| CI가 돌 수 없는 장애 | 우회하지 않음. CI를 고치거나 재실행(`workflow_dispatch`)함. 급한 복구는 콘솔·런북으로 먼저 하고 24시간 안 사후 PR |
+| CI가 돌 수 없는 장애 | 우회하지 않음. CI를 고치거나 재실행함. 재실행은 PR의 실패한 실행을 Actions 화면에서 전체 다시 실행(Re-run all jobs)하거나 PR 이벤트를 다시 일으킴(빈 커밋 push 또는 PR 닫았다 다시 열기). `workflow_dispatch`는 `pull_request` 조건이 아니라 PR의 `Apply Ready`를 다시 만들지 못하며, 실패한 잡만 재실행하는 방식은 쓰지 않음. 급한 복구는 콘솔·런북으로 먼저 하고 24시간 안 사후 PR |
 
 - apply 기준 브랜치는 dev(`scripts/apply-group.sh`). 머지 뒤 관리자가 dev에서 apply함
 - apply 직전 재plan과 `plan_gate.py`가 필수이며 저장한 plan만 적용함
@@ -43,7 +43,7 @@
 
 ## 3. 동결 기간 인프라 hotfix (A)
 
-- 동결 기간: season-up 둘째 주부터 season-down 후 3일까지(이번 시즌 2026-12-07부터). `envs/prod` 일반 apply·import·설정 변경 금지
+- 동결 기간: season-up 둘째 주부터 season-down 후 3일까지(이번 시즌은 `envs/prod` apply 금지가 2026-11-30부터이고 시즌 동결이 2026-12-07부터이므로 가장 이른 2026-11-30을 시작일로 봄. 근거: `docs/records/decisions.md` "2026-12 시즌 apply 금지 유예", `docs/wbs/01-schedule.md` 12월 시즌 일정. 시즌 동결 2026-12-07은 같은 문서와 `docs/records/2026-12-season-readiness.md`). `envs/prod` 일반 apply·import·설정 변경 금지
 - 동결 중 허용: 장애 복구, season-up/down 런북, 코드·PR 준비
 - 대상: 심각도 높음 또는 지원·접수 기능 중단. 불명확하면 한 단계 높게 봄
 - 승인: PM 1명 + apply 권한자 1명(실행자와 다른 사람). 콘솔 선조치는 PM에게 알린 뒤 진행하고 승인은 사후 기록함. 미충족이면 동결 해제 뒤로 미루고 PR만 준비함
@@ -62,7 +62,7 @@
 
 - 주기: 주 1회(월요일) + 시즌 시작 전·종료 후 각 1회. STA-12의 "24시간마다"를 4인 팀 규모로 완화함(`docs/wbs/11-sta.md` 반영)
 - 기준 고정: 마지막으로 운영에 apply한 커밋(apply 기록의 SHA)과 운영 변수·백엔드로 실행함. 작업 트리의 미배포 코드나 dev 대기 변경으로 실행하지 않음
-- drift 판정: `terraform plan -refresh-only -detailed-exitcode`로 원격 자원과 state의 차이만 봄(종료 코드 2 = drift). 일반 plan(같은 고정 커밋)의 변경은 "미배포 구성 변경"으로 따로 보고하고 drift로 세지 않음
+- drift 판정: `terraform plan -refresh-only -detailed-exitcode`로 원격 자원과 state의 차이만 봄(종료 코드 2 = drift). 미배포 구성 변경은 별도 기준으로 비교함: `origin/dev` 최신 커밋의 일반 plan을 따로 실행해 마지막 apply 커밋 이후 머지된 변경을 확인하고 drift로 세지 않음. 고정 커밋의 일반 plan으로 미배포 변경을 판단하지 않음(drift 되돌림이 섞일 수 있음)
 - 방식: 별도 워크플로(schedule + workflow_dispatch). plan 잡과 같은 OIDC 읽기 전용 역할·백엔드·`-lock-timeout=5m`을 쓰고 concurrency 그룹 `terraform-plan-envs-prod`를 공유함. 결과는 `plan_summary.py` 마스킹 요약만 이슈로 올림(라벨로 중복 방지). 구현 전까지는 당번이 같은 기준(고정 커밋, refresh-only)으로 주 1회 수동 점검함
 - drift 처리: 당번 엔지니어가 영업일 2일 안에 판정하고 5일 안에 종결함. 콘솔 선조치 건은 사후 PR로 코드에 반영함. 원인 불명이면 CloudTrail 확인 후 코드 수용 또는 콘솔 되돌림(일반 PR → `Apply Ready` → 재plan·게이트 → apply). 보호 자원 delete·replace는 PM + apply 권한자 2인 승인 전 apply 금지
 
@@ -93,12 +93,14 @@
 - 시작 조건: 중단된 apply 등으로 state와 실제 인프라가 어긋났다고 판단될 때. 심각도 높음으로 장애 절차를 따름
 - 순서
   1. 쓰기 중지: 팀 메신저에 공지하고 apply·import·로컬 쓰기를 멈춤. CI plan은 읽기만 하므로 계속 돌아도 되나 apply 경로는 막음
-  2. 현재 state 버전 보존: S3 버전 목록에서 현재 버전을 기록함(복구 후 되돌릴 기준)
+  2. 현재 state 버전 보존: S3 버전 목록에서 현재 버전을 기록하고 `terraform state pull`로 현재본을 파일로 보존했는지 확인함(복구 후 되돌릴 기준)
   3. 복구 후보 검증: 후보 버전과 현재 버전의 lineage·serial·자원 목록을 비교하고, 중단된 apply가 실제로 만든 자원이 있는지 콘솔·CLI(읽기)로 대조함. 현재 state에만 있는 자원이 실제로 존재하면 복구 대신 `import`·`state rm` 같은 개별 정정을 검토함
   4. 독립 승인: apply 권한자 2명 중 실행자가 아닌 1명과 PM이 승인함
-  5. 복구 실행 후 전체 plan 검토: 교체·삭제가 0건이고 실제 인프라와 맞는지 확인함
-  6. 쓰기 재개를 공지하고 사후 분석과 기록(이전·이후 버전, 근거, 승인자)을 남김
+  5. 복구 실행: 승인된 후보 버전의 state 파일을 S3 버전에서 내려받아 `terraform state push`로 반영함. 후보와 현재본의 lineage가 같아야 함. serial이 낮으면 push가 거부되며 `-force`는 독립 승인자가 동석할 때만 씀. S3 객체를 콘솔에서 직접 덮어쓰지 않음
+  6. 복구 후 전체 plan 검토: 교체·삭제가 0건이고 실제 인프라와 맞는지 확인함. 교체·삭제가 0건이 아니거나 실제 인프라와 맞지 않으면 실패로 봄
+  7. 실패 시: 쓰기 중지를 유지하고, 보존한 현재 버전을 같은 방법(`state pull` 보존본 또는 S3 버전을 `state push`)으로 되돌림. 승인자는 실행자가 아닌 apply 권한자 1명과 PM임. 기록 항목은 시각, 근거, 승인자와 이전·복구·되돌린 버전 ID이며 버전 ID는 `docs/records/`에만 적음. 되돌린 뒤 전체 plan을 다시 확인하고 장애 회고로 넘김
+  8. 성공 시: 쓰기 재개를 공지하고 사후 분석과 기록(이전·이후 버전, 근거, 승인자)을 남김
 - 금지
-  - plan 이상만 보고 바로 이전 버전으로 되돌림
+  - 복구 전 검증 없이 plan 결과만 보고 이전 버전으로 되돌리지 않음
   - 현재 버전을 보존하지 않고 복구
   - 쓰기를 멈추지 않고 복구
