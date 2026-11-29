@@ -13,21 +13,28 @@
 
 ## 1. 룰셋과 머지 게이트
 
-| 항목 | dev 룰셋 | main 룰셋 |
-| --- | --- | --- |
-| PR | 필수, 승인 1명, 새 커밋 시 승인 무효화, 대화 해결, code owner 리뷰 | 같음 |
-| 필수 검사 | `repo-rule-keeper`, `Apply Ready`(출처 GitHub Actions) | `repo-rule-keeper (main)`, `Apply Ready` |
-| strict(최신 브랜치 요구) | 켬 | 끔(apply 직전 재plan·게이트가 대신함) |
-| 우회 | 없음(`master` 포함 누구도 우회하지 않음. 조직 Owner도 우회하지 않음) | 없음 |
-| 강제 push·삭제 | 금지 | 금지 |
+| 룰셋 | 대상 | 내용 | 우회 |
+| --- | --- | --- | --- |
+| dev 리뷰 | dev | PR 필수, 승인 1명, 새 커밋 시 승인 무효화, code owner 리뷰, 대화 해결, merge commit만, 필수 검사 `repo-rule-keeper`, 강제 push·삭제 금지 | `master` 팀(PR 머지 때만) |
+| main 리뷰 | main | 위와 같음, 필수 검사 `repo-rule-keeper (main)` | `master` 팀(PR 머지 때만) |
+| dev plan 게이트 | dev | 필수 검사 `Apply Ready`(출처 GitHub Actions), strict(최신 브랜치 요구) 켬, 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
+| main plan 게이트 | main | 필수 검사 `Apply Ready`, strict 끔(apply 직전 재plan·게이트가 대신함), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
+
+- 동작: 팀원은 승인 1명 + `Apply Ready` 통과가 필요함. `master`는 승인 없이 머지할 수 있으나 `Apply Ready`는 반드시 통과해야 함. CI 장애로 `Apply Ready`가 돌지 못하면 누구도 머지할 수 없음
 
 - `Apply Ready`는 `ci.yml`의 `apply-ready` 잡. `pull_request`(base dev·main)에서만 실행되고, sensitive·gitleaks·fmt·validate·tflint·python-tests·plan이 모두 성공해야 통과함. plan 잡의 안전 게이트가 보호 자원(RDS, S3, CloudFront) 삭제·교체를 막음. `terraform apply`는 실행하지 않으며 apply는 관리자가 따로 실행함
 - `ci.yml`에서 `Apply Ready`를 조건부로 건너뛰게 바꾸지 않음(건너뛴 필수 검사는 통과로 처리됨)
 - 승인 수는 0명에서 1명으로 늘어남
 - 룰셋을 켜고 클래식 보호를 지우기 전 확인할 3가지
-  1. 두 브랜치의 우회 주체가 비어 있음
-  2. `Apply Ready`를 통과하지 못한 PR이 머지되지 않음
-  3. strict가 dev에만 걸려 있음
+  1. plan 게이트 룰셋 우회 주체 없음
+  2. `Apply Ready` 미통과 PR은 `master`도 머지 불가
+  3. strict는 dev에만 걸려 있음
+- 게이트 변경 운영 규칙: `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있음. `.github/**`, `scripts/plan_gate.py`, `scripts/plan_summary.py`, `scripts/apply-group.sh`를 바꾸는 PR은 `master`도 우회하지 않고 승인 1명을 받음. 머지 뒤 감사 로그를 확인함
+- 우회 머지 규칙: `master`가 승인 없이 머지하면 PR에 `우회 사유:` 댓글을 남기고 영업일 2일 안에 사후 리뷰를 받음
+- 비상 절차: 서비스운영팀장 부재 시 다른 Owner는 리뷰 룰셋만 잠시 고칠 수 있고 plan 게이트 룰셋은 고치지 않음
+- 후속 과제(시즌 뒤)
+  - `plan_gate.py`가 잡지 못하는 in-place 위험(IAM 권한 확대, 보안 그룹 개방 등)의 보안 스캔·규칙 추가
+  - 게이트 검사를 신뢰된 실행 경로로 옮겨 게이트 변경 PR이 스스로 통과하지 못하게 기술적으로 강제
 
 ## 2. hotfix 경로
 
@@ -35,7 +42,7 @@
 | --- | --- |
 | hotfix(`hotfix/*` → `main`) | `Apply Ready` 통과 뒤 머지 → main을 dev로 역머지 → dev에서 apply(apply 직전 재plan·`plan_gate.py`, 저장 plan 적용) |
 | `Apply Ready`가 코드 문제로 실패 | 코드를 고침 |
-| CI가 돌 수 없는 장애 | 우회하지 않음. CI를 고치거나 재실행함. 재실행은 PR의 실패한 실행을 Actions 화면에서 전체 다시 실행(Re-run all jobs)하거나 PR 이벤트를 다시 일으킴(빈 커밋 push 또는 PR 닫았다 다시 열기). `workflow_dispatch`는 `pull_request` 조건이 아니라 PR의 `Apply Ready`를 다시 만들지 못하며, 실패한 잡만 재실행하는 방식은 쓰지 않음. 급한 복구는 콘솔·런북으로 먼저 하고 24시간 안 사후 PR |
+| CI가 돌 수 없는 장애 | 우회하지 않음. CI를 고치거나 재실행함. 재실행은 PR의 실패한 실행을 Actions 화면에서 전체 다시 실행(Re-run all jobs)하거나 PR 이벤트를 다시 일으킴(빈 커밋 push 또는 PR 닫았다 다시 열기). `workflow_dispatch`는 `pull_request` 조건이 아니라 PR의 `Apply Ready`를 다시 만들지 못하며, 실패한 잡만 재실행하는 방식은 쓰지 않음. 복구 완료 기준은 대상 PR의 필수 검사 통과임. 급한 복구는 콘솔·런북으로 먼저 하고, 사후 PR 기한(24시간)은 CI가 복구될 때까지 늦춤 |
 
 - apply 기준 브랜치는 dev(`scripts/apply-group.sh`). 머지 뒤 관리자가 dev에서 apply함
 - apply 직전 재plan과 `plan_gate.py`가 필수이며 저장한 plan만 적용함

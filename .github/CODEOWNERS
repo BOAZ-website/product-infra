@@ -1,3 +1,7 @@
 # 워크플로 파일과 CODEOWNERS 변경은 master 팀(서비스운영팀장) 승인 필수(engineering-playbook conventions/repos.md "룰셋 표준")
 /.github/workflows/ @BOAZ-website/master
 /.github/CODEOWNERS @BOAZ-website/master
+# plan 게이트 스크립트 변경도 master 팀 승인 필수
+/scripts/plan_gate.py @BOAZ-website/master
+/scripts/plan_summary.py @BOAZ-website/master
+/scripts/apply-group.sh @BOAZ-website/master
