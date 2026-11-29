@@ -719,7 +719,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 
 ```bash
 export AWS_PROFILE=boaz
-git fetch origin +refs/heads/dev:refs/remotes/origin/dev && git merge origin/dev   # 로컬 plan 전 최신 dev 반영(3절 5단계)
+git fetch origin +refs/heads/dev:refs/remotes/origin/dev && git merge --ff origin/dev   # 로컬 plan 전 최신 dev 반영(3절 5단계)
 
 # 최초 1회, module 블록을 추가·변경한 뒤에도 다시 실행
 terraform -chdir=envs/prod init -input=false -lockfile=readonly -backend-config=backend.hcl
