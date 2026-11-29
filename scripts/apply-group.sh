@@ -43,7 +43,14 @@ target="-target=module.${group}"
 git fetch -q origin +refs/heads/dev:refs/remotes/origin/dev
 [[ "$(git branch --show-current)" == "dev" ]] || { echo "dev 브랜치에서 실행해야 함" >&2; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo "작업 트리에 변경이 있음. 정리 뒤 실행" >&2; exit 1; }
-[[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/dev)" ]] || { echo "origin/dev와 다름. git merge --ff-only origin/dev 뒤 실행" >&2; exit 1; }
+if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/dev)" ]]; then
+  if git merge-base --is-ancestor HEAD origin/dev; then
+    echo "로컬 dev가 origin/dev보다 뒤처짐. git merge --ff-only origin/dev 뒤 실행" >&2
+  else
+    echo "로컬 dev에 origin/dev에 없는 커밋이 있음(앞서거나 갈라짐). git log origin/dev..HEAD 로 확인하고, 필요한 커밋은 작업 브랜치로 옮겨 PR로 올린 뒤 git switch -C dev origin/dev 로 맞추고 실행" >&2
+  fi
+  exit 1
+fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
