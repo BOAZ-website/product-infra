@@ -719,7 +719,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 
 ```bash
 export AWS_PROFILE=boaz
-git fetch origin && git merge origin/dev   # 로컬 plan 전 최신 dev 반영(3절 5단계)
+git fetch origin +refs/heads/dev:refs/remotes/origin/dev && git merge origin/dev   # 로컬 plan 전 최신 dev 반영(3절 5단계)
 
 # 최초 1회, module 블록을 추가·변경한 뒤에도 다시 실행
 terraform -chdir=envs/prod init -input=false -lockfile=readonly -backend-config=backend.hcl
@@ -740,7 +740,7 @@ rm -f /tmp/plan.json envs/prod/plan.bin
 apply는 이 스크립트로만 실행함. `terraform apply`를 직접 실행하지 않음
 
 ```bash
-git switch dev && git pull --ff-only
+git fetch origin +refs/heads/dev:refs/remotes/origin/dev && git switch dev && git merge --ff-only origin/dev
 AWS_PROFILE=boaz scripts/apply-group.sh iam 51   # <그룹> <이슈 번호>
 ```
 

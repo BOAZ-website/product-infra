@@ -39,10 +39,11 @@ tf=(terraform -chdir=envs/prod)
 target="-target=module.${group}"
 
 # 1. dev 최신 커밋에서만 실행(2절: 머지 뒤 dev에서 apply)
-git fetch -q origin dev
+# 받을 브랜치를 refspec으로 명시해 fetch 설정과 관계없이 origin/dev를 갱신(engineering-playbook conventions/git.md)
+git fetch -q origin +refs/heads/dev:refs/remotes/origin/dev
 [[ "$(git branch --show-current)" == "dev" ]] || { echo "dev 브랜치에서 실행해야 함" >&2; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo "작업 트리에 변경이 있음. 정리 뒤 실행" >&2; exit 1; }
-[[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/dev)" ]] || { echo "origin/dev와 다름. git pull --ff-only 뒤 실행" >&2; exit 1; }
+[[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/dev)" ]] || { echo "origin/dev와 다름. git merge --ff-only origin/dev 뒤 실행" >&2; exit 1; }
 
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
