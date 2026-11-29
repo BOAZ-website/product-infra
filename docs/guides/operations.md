@@ -13,21 +13,30 @@
 
 ## 1. 룰셋과 머지 게이트
 
-| 항목 | dev 룰셋 | main 룰셋 |
-| --- | --- | --- |
-| PR | 필수, 승인 1명, 새 커밋 시 승인 무효화, 대화 해결, code owner 리뷰 | 같음 |
-| 필수 검사 | `repo-rule-keeper`, `Apply Ready`(출처 GitHub Actions) | `repo-rule-keeper (main)`, `Apply Ready` |
-| strict(최신 브랜치 요구) | 켬 | 끔(apply 직전 재plan·게이트가 대신함) |
-| 우회 | 없음(`master` 포함 누구도 우회하지 않음. 조직 Owner도 우회하지 않음) | 없음 |
-| 강제 push·삭제 | 금지 | 금지 |
+| 룰셋 | 대상 | 내용 | 우회 |
+| --- | --- | --- | --- |
+| dev 리뷰 | dev | PR 필수, 승인 1명, 새 커밋 시 승인 무효화, code owner 리뷰, 대화 해결, merge commit만, 필수 검사 `repo-rule-keeper`, 강제 push·삭제 금지 | `master` 팀(PR 머지 때만) |
+| main 리뷰 | main | 위와 같음, 필수 검사 `repo-rule-keeper (main)` | `master` 팀(PR 머지 때만) |
+| dev plan 게이트 | dev | 필수 검사 `Apply Ready`(출처 GitHub Actions), strict(최신 브랜치 요구) 켬, code owner 리뷰 필수(승인 수 0, code owner만), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
+| main plan 게이트 | main | 필수 검사 `Apply Ready`, strict 끔(apply 직전 재plan·게이트가 대신함), code owner 리뷰 필수(승인 수 0, code owner만), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
+
+- 동작: 팀원은 승인 1명 + `Apply Ready` 통과가 필요함. `master`는 승인 없이 머지할 수 있으나 `Apply Ready`는 반드시 통과해야 함. CI 장애로 `Apply Ready`가 돌지 못하면 누구도 머지할 수 없음
 
 - `Apply Ready`는 `ci.yml`의 `apply-ready` 잡. `pull_request`(base dev·main)에서만 실행되고, sensitive·gitleaks·fmt·validate·tflint·python-tests·plan이 모두 성공해야 통과함. plan 잡의 안전 게이트가 보호 자원(RDS, S3, CloudFront) 삭제·교체를 막음. `terraform apply`는 실행하지 않으며 apply는 관리자가 따로 실행함
 - `ci.yml`에서 `Apply Ready`를 조건부로 건너뛰게 바꾸지 않음(건너뛴 필수 검사는 통과로 처리됨)
 - 승인 수는 0명에서 1명으로 늘어남
 - 룰셋을 켜고 클래식 보호를 지우기 전 확인할 3가지
-  1. 두 브랜치의 우회 주체가 비어 있음
-  2. `Apply Ready`를 통과하지 못한 PR이 머지되지 않음
-  3. strict가 dev에만 걸려 있음
+  1. plan 게이트 룰셋 우회 주체 없음
+  2. `Apply Ready` 미통과 PR은 `master`도 머지 불가
+  3. strict는 dev에만 걸려 있음
+- 게이트 변경 운영 규칙(2026-11-29 범위 확대): `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있음. Terraform 코드(`data "external"`은 plan 때 임의 프로그램을 실행할 수 있고 같은 잡에서 게이트 스크립트를 덮어쓸 수 있음), `scripts/` 새 파일(모듈 이름 가로채기), `tests/`·`pyproject.toml`·`pytest.ini`·`.gitleaks.toml`·`.tflint.hcl`·lock 파일 변경으로도 `Apply Ready`를 무력화할 수 있음. 따라서 code owner 범위는 문서를 뺀 모든 파일임. CODEOWNERS는 `*`가 현 기수 엔지니어 팀(26&27기 `2nd-infra`, 27&28기 `3rd-engineer`, 28&29기 `4th-engineer`), `/docs/`·`*.md`는 code owner 없음, `/.github/`는 md 포함 다시 보호함. plan 게이트 룰셋의 code owner 리뷰 필수로 GitHub가 강제하므로 인프라 코드·설정 PR은 `master`도 엔지니어 팀 다른 구성원의 승인이 필요함. 작성자 본인 승인은 인정되지 않음. `master` 우회는 문서만 바꾼 PR에서만 실질적으로 쓰임. 일반 팀원은 승인 1명 + `Apply Ready`로 변동 없음. 머지 뒤 감사 로그를 확인해도 됨
+- 기수 이관 필수 절차: CODEOWNERS의 엔지니어 팀 이름 전체를 새 기수 엔지니어 팀으로 바꿈(26&27기 `2nd-infra` → 27&28기 `3rd-engineer` → 28&29기 `4th-engineer` → 이후 번호 1씩 증가). `.github/CODEOWNERS`를 고치는 PR로 하며, 새 팀에 이 저장소 쓰기 권한을 먼저 줌(engineering-playbook `org/handover.md` "부여와 회수 절차" 5-1)
+- 우회 머지 규칙: `master`가 승인 없이 머지하면 PR에 `우회 사유:` 댓글을 남기고 영업일 2일 안에 사후 리뷰를 받음
+- 비상 절차: 서비스운영팀장 부재 시 다른 Owner는 리뷰 룰셋만 잠시 고칠 수 있고 plan 게이트 룰셋은 고치지 않음
+- 후속 과제(시즌 뒤)
+  - `plan_gate.py`가 잡지 못하는 in-place 위험(IAM 권한 확대, 보안 그룹 개방 등)의 보안 스캔·규칙 추가
+  - 게이트 검사를 기준 브랜치 코드로 실행하는 신뢰된 실행 경로로 옮겨 게이트 변경 PR이 스스로 통과하지 못하게 기술적으로 강제. 완료돼도 code owner 범위는 좁히지 않음(Terraform 코드는 plan과 apply 때 직접 실행되므로 코드 리뷰가 계속 필요함)
+  - plan 잡에서 `python3 -I` 사용 검토
 
 ## 2. hotfix 경로
 
@@ -35,7 +44,7 @@
 | --- | --- |
 | hotfix(`hotfix/*` → `main`) | `Apply Ready` 통과 뒤 머지 → main을 dev로 역머지 → dev에서 apply(apply 직전 재plan·`plan_gate.py`, 저장 plan 적용) |
 | `Apply Ready`가 코드 문제로 실패 | 코드를 고침 |
-| CI가 돌 수 없는 장애 | 우회하지 않음. CI를 고치거나 재실행함. 재실행은 PR의 실패한 실행을 Actions 화면에서 전체 다시 실행(Re-run all jobs)하거나 PR 이벤트를 다시 일으킴(빈 커밋 push 또는 PR 닫았다 다시 열기). `workflow_dispatch`는 `pull_request` 조건이 아니라 PR의 `Apply Ready`를 다시 만들지 못하며, 실패한 잡만 재실행하는 방식은 쓰지 않음. 급한 복구는 콘솔·런북으로 먼저 하고 24시간 안 사후 PR |
+| CI가 돌 수 없는 장애 | 우회하지 않음. CI를 고치거나 재실행함. 재실행은 PR의 실패한 실행을 Actions 화면에서 전체 다시 실행(Re-run all jobs)하거나 PR 이벤트를 다시 일으킴(빈 커밋 push 또는 PR 닫았다 다시 열기). `workflow_dispatch`는 `pull_request` 조건이 아니라 PR의 `Apply Ready`를 다시 만들지 못하며, 실패한 잡만 재실행하는 방식은 쓰지 않음. 복구 완료 기준은 대상 PR의 필수 검사 통과임. 급한 복구는 콘솔·런북으로 먼저 함. 이 경우 동결 기간에도 사후 PR 기한은 CI 복구 뒤 24시간임. 장애 이슈에 콘솔 변경 목록(자원, 변경 내용, 담당, 시각)을 바로 기록하고, 사후 PR이 머지되기 전에는 이슈를 닫지 않음. 이 예외는 이 행에만 정의하고 다른 문서는 여기를 참조함 |
 
 - apply 기준 브랜치는 dev(`scripts/apply-group.sh`). 머지 뒤 관리자가 dev에서 apply함
 - apply 직전 재plan과 `plan_gate.py`가 필수이며 저장한 plan만 적용함
@@ -53,7 +62,7 @@
 - `-target`: 원칙 금지. 예외 시 대상·사유·승인자를 기록하고 직후 전체 plan이 "No changes"인지 확인함
 - 보호 자원 delete·replace가 보이면 승인 없이 apply하지 않음
 - 사후
-  - 콘솔 선조치는 24시간 안 사후 PR로 drift를 해소함(기존 문서의 "동결 종료 후 3일"을 24시간으로 맞춤)
+  - 콘솔 선조치는 24시간 안 사후 PR로 drift를 해소함(기존 문서의 "동결 종료 후 3일"을 24시간으로 맞춤). CI 장애로 `Apply Ready`가 돌 수 없으면 기한과 기록은 2절 CI 장애 행을 따름
   - 사후 PR 뒤와 동결 종료 때 plan "No changes" 확인
   - `decisions.md`·`import-log.md`에 시각·근거·승인자·명령·plan 해시 기록
   - 사후 분석 수행
