@@ -1,6 +1,6 @@
 # Implementation Plan: BOAZ 운영 AWS 인프라 Terraform 마이그레이션
 
-> **참고용 문서.** 작업 순서·완료 조건의 기준은 노션 WBS·명세서(저장소 사본: `docs/wbs/`)임. 이 문서의 저장소 이름(`BOAZ-website/infra`), 시즌 변수(`season_mode` 단일 변수), Terraform 버전(1.9) 등은 정정 전 값이며, 현재 기준은 `design.md`·`requirements.md`와 `docs/wbs/`를 따름
+> **참고용 문서.** 작업 순서·완료 조건의 기준은 `docs/wbs/` WBS·명세서(정본, 노션은 사본)임. 이 문서의 저장소 이름(`BOAZ-website/infra`), 시즌 변수(`season_mode` 단일 변수), Terraform 버전(1.9) 등은 정정 전 값이며, 현재 기준은 `design.md`·`requirements.md`와 `docs/wbs/`를 따름
 
 ## Overview
 

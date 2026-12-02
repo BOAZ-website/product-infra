@@ -99,6 +99,6 @@ AI 도구(Claude Code, Kiro 등)가 이 저장소에서 작업할 때 따르는 
 ## 문서 위치
 
 - 문서 지도와 읽기 순서: `docs/README.md`
-- 작업 목록·명세서(기준 문서, 노션 원본): `docs/wbs/`
+- 작업 목록·명세서(기준 문서, 저장소가 정본이고 노션은 사본): `docs/wbs/`
 - 그룹 import 공통 절차: `docs/guides/import-procedure.md`
 - 조사·결정·import 기록: `docs/records/`
