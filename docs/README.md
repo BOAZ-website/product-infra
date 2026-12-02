@@ -1,6 +1,6 @@
 # product-infra 문서 안내
 
-운영 AWS 인프라를 Terraform으로 옮기는 작업의 문서 모음. 같은 내용을 노션에도 올림
+운영 AWS 인프라를 Terraform으로 옮기는 작업의 문서 모음. 이 저장소가 정본이고, 노션 WBS·명세서는 PM이 필요할 때 옮겨 갱신하는 사본임
 
 ## 역할별 읽기 순서
 
@@ -21,7 +21,7 @@
 | 경로 | 내용 | 원본 |
 | --- | --- | --- |
 | `overview/` | 배경·목표·원칙·시즌 전환 모델(`migration-plan.md`), 현행 인프라(`current-infra.md`) | 저장소 |
-| `wbs/` | WBS, Phase 일정, 명세서 12개. 티켓 키 `NET-01`, 기능 ID `NET-01-01` | 노션(이 폴더는 노션 페이지 원본 마크다운) |
+| `wbs/` | WBS, Phase 일정, 명세서 12개. 티켓 키 `NET-01`, 기능 ID `NET-01-01` | 저장소(정본). 노션 WBS·명세서는 사본 |
 | `guides/` | 팀원 공통 작업 절차(`import-procedure.md`), 시즌 전환 런북(`season-runbook.md`), 운영 절차(`operations.md`) | 저장소 |
 | `records/` | 조사 기록(inventory), 결정·확인 필요 레지스터(decisions), import 기록(import-log), 2026-12 시즌 기술 점검표(2026-12-season-readiness) | 저장소 |
 
@@ -29,7 +29,7 @@
 
 ## 문서 규칙
 
-- 작업 순서·티켓·완료 조건의 기준은 노션 WBS·명세서. 노션을 고치면 같은 주 안에 `docs/wbs/`에 PR로 반영함
+- 작업 순서·티켓·완료 조건의 기준은 `docs/wbs/`(정본). 바꿀 때는 저장소를 먼저 PR로 고침. 노션 WBS·명세서는 PM이 필요할 때 저장소 내용을 옮겨 갱신하는 사본이며, 내용이 다르면 저장소가 맞음(engineering-playbook `products/infra.md`)
 - `guides/`·`records/`는 저장소가 원본. 노션에는 링크로 둠
 - `.kiro/specs/product-infra-migration/`(requirements·design·tasks)은 초기 설계 참고용. 명세서의 P1~P10 검증 속성 정의가 `design.md`에 있음. 내용이 WBS와 다르면 WBS를 따름
 - 공인 IP·시크릿·키는 어떤 문서에도 적지 않음. 계정 ID·자원 ID는 `records/`에만 적고, 다른 문서에는 역할명으로 씀. 전체 규칙은 저장소 README의 "보안 정보 공개 금지"와 `CLAUDE.md`. `scripts/check-sensitive.sh`가 CI·커밋 전 훅에서 자동 검사함
