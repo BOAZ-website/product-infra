@@ -169,3 +169,4 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
 
 - 만든 날 decisions.md에 기록함("시즌 중 콘솔 변경 범위": 대상, 값, 날짜, 이유)
 - season-down 때 ALB를 지우기 전에 이 경보를 지움. 남겨 두면 데이터 없음으로 계속 울림. Terraform 반영은 시즌 ALB를 Terraform으로 옮길 때(SEA-02) 정함
+- EC2-B 에이전트 데이터 누락 경보 `boaz-prod-ec2-b-agent-data-missing`도 시즌 전용임(2026-12-05 생성). `BOAZ/Backend` `mem_used_percent`(EC2-B) 5분 샘플 수 < 1이 2번 연속이면 울림(데이터 없음은 실패로 봄). season-up 때 없으면 같은 조건으로 만들고, season-down 때 EC2-B를 멈추기 전에 ALB 경보와 함께 지움. 남겨 두면 데이터 없음으로 계속 울림. 설정과 기록은 `docs/records/decisions.md` "앱 5xx·에이전트 데이터 누락 경보(시즌 중 콘솔)"
