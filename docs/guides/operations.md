@@ -118,15 +118,16 @@
 
 - 경보: `boaz-prod-db-Low-FreeableMemory`, FreeableMemory 평균 80MB 미만 300초 3회 연속(`envs/prod/obs.tf`). 임계값과 시즌 DB 용량 결정은 `docs/records/decisions.md` "RDS 여유 메모리 경보 임계값 차이", "2026-12 시즌 DB 용량" 행
 - 경보가 울리면 engineering-playbook `process/incident.md`를 따름. 경보만 울리고 서비스 영향이 없어도 심각도 낮음이며 주관 이슈를 만듦
-- 확인 지표(CloudWatch 읽기 전용, 5분 주기): FreeableMemory Minimum, SwapUsage Maximum, DatabaseConnections Maximum, CPUCreditBalance Minimum, CPUUtilization Maximum. 앱 서버 대수(시즌에는 2대)와 ALB 5xx·응답 시간도 함께 봄
+- 확인 지표(CloudWatch 읽기 전용, 5분 주기): FreeableMemory Average(경보 판정 기준)·Minimum, SwapUsage Maximum, DatabaseConnections Maximum, CPUCreditBalance Minimum, CPUUtilization Maximum. 앱 서버 대수(시즌에는 2대)와 ALB 5xx·응답 시간도 함께 봄
 - 판단과 조치
 
 | 상황 | 조치 |
 | --- | --- |
-| 1시간 안에 OK로 돌아오고 서비스 영향 없음 | 먼저 OK 전환 시각 앞뒤 FreeableMemory 데이터 포인트가 실제로 수집됐는지 확인함(경보가 지표 누락을 정상으로 보므로(`treat_missing_data = "notBreaching"`) 지표가 끊겨도 OK로 바뀜). 수집됐고 80MB 이상으로 회복했으면 관찰하고 주관 이슈에 시각·최저값을 기록 |
+| 1시간 안에 OK로 돌아오고 서비스 영향 없음 | 먼저 OK 전환 시각 앞뒤 FreeableMemory 데이터 포인트가 실제로 수집됐는지 확인함(경보가 지표 누락을 정상으로 보므로(`treat_missing_data = "notBreaching"`) 지표가 끊겨도 OK로 바뀜). 수집됐고 경보 판정에 쓰는 5분 Average가 80MB 이상으로 회복했으면 관찰하고 주관 이슈에 시각과 같은 구간의 Minimum(최저값)을 기록 |
 | OK로 바뀌었지만 그 시각 앞뒤 FreeableMemory 데이터 포인트가 없음 | 회복으로 보지 않음. 감시가 끊긴 것으로 보고 RDS 인스턴스 상태와 다른 RDS 지표(DatabaseConnections 등)의 수집 여부를 확인하고, 주관 이슈에 누락 구간을 적고 PM에 알림 |
+| OK로 바뀐 뒤 5분 Average가 다시 80MB 미만으로 내려감(3회 연속 평가 중 한 지점만 80MB 이상이어도 OK가 될 수 있음) | 회복으로 보지 않음. 첫 ALARM 시각부터 이어진 것으로 보고 아래 "ALARM이 1시간 넘게 이어지거나 같은 날 다시 울림" 행을 따름. 주관 이슈에 OK 전환·재하락 시각을 기록 |
 | ALARM이 1시간 넘게 이어지거나 같은 날 다시 울림 | 연결 수·스왑 추이를 확인하고 PM에 알림. 클래스 변경을 검토함. 동결 기간이면 3절 대상(심각도 높음 또는 지원·접수 기능 중단)일 때만 3절 예외 승인을 따르고, 대상이 아니면(서비스 영향 없는 경보는 심각도 낮음) 동결 해제 뒤로 미루고 PR만 준비함 |
-| DB 연결 실패, 응답 오류·지연, DB 재시작 등 서비스 영향 | 심각도를 다시 판정하고 3절 대상으로 처리 |
+| DB 연결 실패, 응답 오류·지연, DB 재시작 등 서비스 영향 | 심각도를 다시 판정함. 심각도 높음 또는 지원·접수 기능 중단이면 3절 대상으로 처리하고, 그 밖이면 위 행처럼 동결 해제 뒤로 미루고 PR만 준비함 |
 
 - 하지 않는 일: 경보 임계값을 콘솔에서 바꾸지 않음(`obs.tf` 수정 PR). 시즌 중 연결 풀 설정 변경은 backend `main` 배포가 필요하므로 "시즌 중 backend `main` 머지 제한" 결정을 따름
 - 조사 기록: 읽기 전용 조사는 주관 이슈 댓글에 조회 범위·통계·단위와 "변경 없음"을 적음(engineering-playbook `process/dev-cycle.md`)
