@@ -156,6 +156,7 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
 
 - ALB 뒤 서버 한 대가 빠지면 남은 한 대가 응답하므로 헬스체크는 성공하고 502도 나지 않을 수 있음. `season-up.sh`는 전환 때만 두 대가 healthy가 될 때까지 기다림
 - 2026-11-27 season-up 직후 경보를 만들었으므로(19:53 KST) 하루 2번 수동 확인은 하지 않음. 재시도 등으로 경보가 없는 동안에만 하루 2번(오전·저녁) `describe-target-health`로 두 대가 `healthy`인지 확인함
+- 운영 대시보드 `boaz-prod-ops`(2026-12-05 생성)의 "6. ALB" 구역은 시즌 ALB 지표를 봄. season-down 때 정리하기 전에 `aws cloudwatch get-dashboard --dashboard-name boaz-prod-ops`로 대시보드 정의(JSON)를 받아 팀 노션의 "BOAZ 웹서비스 모니터링 개선안 (최종)" 페이지 "대시보드 정의 보관" 항목에 파일 `boaz-prod-ops-YYYYMMDD.json`으로 첨부함(계정 ID가 들어 있어 이 저장소에는 두지 않음. #174에서 코드로 옮길 때 이 정의를 씀). 그다음 시즌 경보를 지우면서 이 구역 위젯과, 대시보드 맨 위 경보 상태 위젯의 시즌 경보(ALB 정상 서버 수, EC2-B 에이전트 데이터 누락)를 함께 지움. 다시 season-up 하면 새 ALB 기준으로 다시 넣음
 - season-up 직후 아래 시즌 ALB 경보를 수동으로 만듦(서울, 2026-11-27 생성). 원복 뒤 다시 season-up 하면 새 ALB 기준으로 다시 만듦. ALB는 `season-up.sh`가 만들어 OBS Terraform에서 경보를 둘 수 없음
 
 | 항목 | 값 |
