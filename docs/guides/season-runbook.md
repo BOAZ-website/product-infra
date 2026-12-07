@@ -170,3 +170,10 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
 - 만든 날 decisions.md에 기록함("시즌 중 콘솔 변경 범위": 대상, 값, 날짜, 이유)
 - season-down 때 ALB를 지우기 전에 이 경보를 지움. 남겨 두면 데이터 없음으로 계속 울림. Terraform 반영은 시즌 ALB를 Terraform으로 옮길 때(SEA-02) 정함
 - EC2-B 에이전트 데이터 누락 경보 `boaz-prod-ec2-b-agent-data-missing`도 시즌 전용임(2026-12-05 생성). `BOAZ/Backend` `mem_used_percent`(EC2-B) 5분 샘플 수 < 1이 2번 연속이면 울림(데이터 없음은 실패로 봄). season-up 때 없으면 같은 조건으로 만들고, season-down 때 EC2-B를 멈추기 전에 ALB 경보와 함께 지움. 남겨 두면 데이터 없음으로 계속 울림. 설정과 기록은 `docs/records/decisions.md` "앱 5xx·에이전트 데이터 누락 경보(시즌 중 콘솔)"
+
+### 6-3. 경보가 울렸을 때 먼저 볼 곳
+
+| 경보 | 먼저 볼 곳 |
+| --- | --- |
+| 앱 5xx `boaz-prod-api-5xx-count` | 대시보드 `boaz-prod-ops` "4. 앱" 구역의 "5xx·예외 경로" 표에서 경로와 건수를 봄. 경로가 비어 있으면 컨트롤러 전에 끝난 요청(보안 필터 단계 오류)임. 원문은 로그 그룹 `/boaz/api/application`에서 `status`가 500 이상이거나 `failed`가 true인 줄의 `requestId`로 찾음 |
+| 에이전트 데이터 누락 `boaz-prod-ec2-a-agent-data-missing`, `boaz-prod-ec2-b-agent-data-missing` | 대시보드 "5. EC2" 구역에서 메모리·디스크 선만 끊겼는지, CPU(에이전트와 상관없는 AWS 기본 지표)와 상태 검사도 끊겼는지 봄. 메모리만 끊겼으면 에이전트 문제이므로 SSM으로 `amazon-cloudwatch-agent` 상태를 확인함. 모두 끊겼거나 상태 검사가 실패하면 서버 자체 문제로 보고 6-2를 따름 |
