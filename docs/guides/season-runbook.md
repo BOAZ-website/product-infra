@@ -156,6 +156,7 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
 
 - ALB 뒤 서버 한 대가 빠지면 남은 한 대가 응답하므로 헬스체크는 성공하고 502도 나지 않을 수 있음. `season-up.sh`는 전환 때만 두 대가 healthy가 될 때까지 기다림
 - 2026-11-27 season-up 직후 경보를 만들었으므로(19:53 KST) 하루 2번 수동 확인은 하지 않음. 재시도 등으로 경보가 없는 동안에만 하루 2번(오전·저녁) `describe-target-health`로 두 대가 `healthy`인지 확인함
+- 운영 대시보드 `boaz-prod-ops`(2026-12-05 생성)의 "6. ALB" 구역은 시즌 ALB 지표를 봄. season-down 때 정리하기 전에 `aws cloudwatch get-dashboard --dashboard-name boaz-prod-ops`로 대시보드 정의(JSON)를 받아 팀 노션의 "BOAZ 웹서비스 모니터링 개선안 (최종)" 페이지 "대시보드 정의 보관" 항목에 파일 `boaz-prod-ops-YYYYMMDD.json`으로 첨부함(계정 ID가 들어 있어 이 저장소에는 두지 않음. #174에서 코드로 옮길 때 이 정의를 씀). 그다음 시즌 경보를 지우면서 이 구역 위젯과, 대시보드 맨 위 경보 상태 위젯의 시즌 경보(ALB 정상 서버 수, EC2-B 에이전트 데이터 누락)를 함께 지움. 다시 season-up 하면 새 ALB 기준으로 다시 넣음
 - season-up 직후 아래 시즌 ALB 경보를 수동으로 만듦(서울, 2026-11-27 생성). 원복 뒤 다시 season-up 하면 새 ALB 기준으로 다시 만듦. ALB는 `season-up.sh`가 만들어 OBS Terraform에서 경보를 둘 수 없음
 
 | 항목 | 값 |
@@ -168,4 +169,12 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
 | 알림 | 서울 `boaz-alerts`. 복구 알림도 같은 주제 |
 
 - 만든 날 decisions.md에 기록함("시즌 중 콘솔 변경 범위": 대상, 값, 날짜, 이유)
-- season-down 때 ALB를 지우기 전에 이 경보를 지움. 남겨 두면 데이터 없음으로 계속 울림. Terraform 반영은 시즌 ALB를 Terraform으로 옮길 때(SEA-02) 정함
+- season-down 때 ALB를 지우기 전에 이 경보를 지움. 남겨 두면 데이터 없음으로 계속 울림. 지운 뒤 season-down이 실패하거나 취소되어 ALB가 계속 운영되면 위 표의 조건으로 바로 다시 만듦. Terraform 반영은 시즌 ALB를 Terraform으로 옮길 때(SEA-02) 정함
+- EC2-B 에이전트 데이터 누락 경보 `boaz-prod-ec2-b-agent-data-missing`도 시즌 전용임(2026-12-05 생성). `BOAZ/Backend` `mem_used_percent`(EC2-B) 5분 샘플 수 < 1이 2번 연속이면 울림(데이터 없음은 실패로 봄). season-up 때 없으면 같은 조건으로 만들고, season-down 때 EC2-B를 멈추기 전에 ALB 경보와 함께 지움. 지운 뒤 중지가 실패하거나 season-down을 취소·되돌려 EC2-B가 계속 운영되면 같은 조건으로 바로 다시 만듦. 남겨 두면 데이터 없음으로 계속 울림. 설정과 기록은 `docs/records/decisions.md` "앱 5xx·에이전트 데이터 누락 경보(시즌 중 콘솔)"
+
+### 6-3. 경보가 울렸을 때 먼저 볼 곳
+
+| 경보 | 먼저 볼 곳 |
+| --- | --- |
+| 앱 5xx `boaz-prod-api-5xx-count` | 대시보드 `boaz-prod-ops` "4. 앱" 구역의 "5xx·예외 경로" 표에서 경로와 건수를 봄. 경로가 비어 있으면 컨트롤러 전에 끝난 요청(보안 필터 단계 오류)임. 원문은 로그 그룹 `/boaz/api/application`에서 `status`가 500 이상이거나 `failed`가 true인 줄의 `requestId`로 찾음 |
+| 에이전트 데이터 누락 `boaz-prod-ec2-a-agent-data-missing`, `boaz-prod-ec2-b-agent-data-missing` | 대시보드 "5. EC2" 구역에서 메모리·디스크 선만 끊겼는지, CPU(에이전트와 상관없는 AWS 기본 지표)와 상태 검사도 끊겼는지 봄. 메모리만 끊겼으면 에이전트 문제이므로 SSM으로 `amazon-cloudwatch-agent` 상태를 확인함. 모두 끊겼거나 상태 검사가 실패하면 서버 자체 문제로 보고 6-2를 따름 |
