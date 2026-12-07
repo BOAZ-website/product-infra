@@ -834,6 +834,7 @@ HYPOTHESIS_PROFILE=ci ~/.venvs/boaz-infra/bin/python -m pytest
 | apply·그룹 값 갱신·잠금 해제는 어디에 요청하나 | 해당 티켓의 GitHub 이슈 코멘트로 관리자(Admin 그룹 운영진)에게 요청함 |
 | 로컬 plan에는 다른 그룹 삭제가 나오는데 CI plan은 깨끗함 | 브랜치가 오래된 것임. `git merge origin/dev` 후 다시 plan함(3절) |
 | CI plan에만 다른 그룹 자원이 나옴 | `dev`에 다른 그룹 머지가 들어온 뒤 apply 전일 수 있음. 관리자에게 확인하고 workflow를 다시 실행함 |
+| CI plan에만 obs Lambda 2개(`discord_notify`·`health_check`)가 `update (environment)`로 나옴 | 권한 때문에 생기는 거짓 차이임. CI plan 역할은 `kms:Decrypt`가 거부돼(`bootstrap/ci_plan_role.tf`) KMS로 암호화된 Lambda 환경 변수를 읽지 못하고 빈 값으로 봄. 관리자 로컬 plan에서는 변경이 없으므로 apply 대상이 아님. 다른 속성이 함께 나오면 실제 변경이므로 확인함(2026-12-07, #181) |
 | plan이 "Unsupported attribute"로 멈춤 | 키 이름 오타를 먼저 확인함. 오타가 없으면 그룹 값 파라미터에 키가 없는 것이므로 1-1절 3번 절차로 요청함(요청 시점은 3절 2단계 직후) |
 | init이 잠금 파일 때문에 실패함 | 새 provider가 필요한 경우임. STA 담당에게 잠금 파일 갱신을 요청함(1-0-1절) |
 | Terraform Validate의 `terraform test`만 실패함 | 그룹 값 mock 문제일 수 있음. 자기 그룹의 가짜 값·`override_resource`를 `season.tftest.hcl`에 추가함(1-2절) |
