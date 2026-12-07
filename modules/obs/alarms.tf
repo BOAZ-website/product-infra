@@ -58,7 +58,7 @@ resource "aws_cloudwatch_metric_alarm" "existing" {
 
 resource "aws_cloudwatch_metric_alarm" "cloudfront_5xx" {
   provider = aws.us_east_1
-  # www 키(#162 접근 로그용)가 들어와도 www 5xx 경보가 새로 생기지 않게 api만 둠
+  # www 키(#162 www 4xx 경보용)가 들어와도 www 5xx 경보가 새로 생기지 않게 api만 둠
   for_each = { api = local.api_distribution_id }
 
   alarm_name          = "${var.name_prefix}-cloudfront-${each.key}-5xx-rate-high"

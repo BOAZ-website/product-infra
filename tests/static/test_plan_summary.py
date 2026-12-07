@@ -129,6 +129,18 @@ class SummaryTest(unittest.TestCase):
         self.assertIn("`update` module.obs.aws_lambda_function.f (last_modified, source_code_hash)", out)
         self.assertNotIn(VAL, out)
 
+    def test_attribute_list_is_capped(self):
+        after = {f"a{i:02d}": i for i in range(12)}
+        rc = {"address": "module.x.aws_s3_bucket.y", "change": {"actions": ["update"], "before": {}, "after": after}}
+        out = plan_summary.render(plan_summary.summarize({"resource_changes": [rc]}))
+        self.assertIn("a09, 외 2개)", out)
+        self.assertNotIn("a10", out)
+
+    def test_non_dict_after_unknown_is_ignored(self):
+        rc = {"address": "module.x.aws_s3_bucket.y", "change": {"actions": ["update"], "before": None, "after": {"k": 1}, "after_unknown": True}}
+        out = plan_summary.render(plan_summary.summarize({"resource_changes": [rc]}))
+        self.assertIn("`update` module.x.aws_s3_bucket.y (k)", out)
+
     def test_create_has_no_attribute_names(self):
         plan = {"resource_changes": [_rc("module.params.aws_ssm_parameter.x", ["create"], after={"value": VAL})]}
         out = plan_summary.render(plan_summary.summarize(plan))

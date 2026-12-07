@@ -215,11 +215,6 @@ mock_provider "aws" {
     target = module.obs.data.aws_cloudfront_distribution.api
     values = { web_acl_id = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-api-acl/fake-id" }
   }
-  # obs: www 배포 ARN 조회(접근 로그 전달 원본, #162). 전달 원본의 resource_arn 형식 검사를 통과하는 가짜 ARN
-  override_data {
-    target = module.obs.data.aws_cloudfront_distribution.www
-    values = { arn = "arn:aws:cloudfront::aws:distribution/fake-www" }
-  }
 }
 
 variables {

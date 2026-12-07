@@ -21,6 +21,7 @@ from collections import Counter
 
 MASK = "<redacted>"
 MAX_ADDRESSES = 50
+MAX_ATTRIBUTES = 10
 
 # scripts/check-sensitive.sh와 같은 기준의 식별자 패턴
 _REDACT_PATTERNS = [
@@ -91,7 +92,8 @@ def changed_attributes(change: dict) -> list[str]:
     """update에서 바뀌는 최상위 속성 이름. 값이 아니라 provider 스키마의 속성 이름만 돌려준다."""
     before = change.get("before") or {}
     after = change.get("after") or {}
-    unknown = change.get("after_unknown") or {}
+    unknown = change.get("after_unknown")
+    unknown = unknown if isinstance(unknown, dict) else {}
     names = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
     names |= {k for k, v in unknown.items() if _has_unknown(v)}
     return sorted(names)
@@ -142,7 +144,8 @@ def render(result: dict) -> str:
     if changed:
         lines += ["", "변경 대상(값은 표시하지 않음):", ""]
         for kind, address, attrs in changed[:MAX_ADDRESSES]:
-            suffix = f" ({redact(', '.join(attrs))})" if attrs else ""
+            shown = attrs[:MAX_ATTRIBUTES] + ([f"외 {len(attrs) - MAX_ATTRIBUTES}개"] if len(attrs) > MAX_ATTRIBUTES else [])
+            suffix = f" ({redact(', '.join(shown))})" if attrs else ""
             lines.append(f"- `{kind}` {redact(address)}{suffix}")
         if len(changed) > MAX_ADDRESSES:
             lines.append(f"- 외 {len(changed) - MAX_ADDRESSES}건")
