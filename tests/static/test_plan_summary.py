@@ -115,6 +115,25 @@ class SummaryTest(unittest.TestCase):
         out = plan_summary.render(plan_summary.summarize(plan))
         self.assertNotIn(INSTANCE_ID, out)
 
+    def test_update_lists_attribute_names_without_values(self):
+        rc = {
+            "address": "module.obs.aws_lambda_function.f",
+            "change": {
+                "actions": ["update"],
+                "before": {"source_code_hash": VAL, "environment": [{"variables": {"K": VAL}}], "timeout": 10},
+                "after": {"source_code_hash": VAL + "x", "environment": [{"variables": {"K": VAL}}], "timeout": 10},
+                "after_unknown": {"last_modified": True, "environment": [{"variables": {}}]},
+            },
+        }
+        out = plan_summary.render(plan_summary.summarize({"resource_changes": [rc]}))
+        self.assertIn("`update` module.obs.aws_lambda_function.f (last_modified, source_code_hash)", out)
+        self.assertNotIn(VAL, out)
+
+    def test_create_has_no_attribute_names(self):
+        plan = {"resource_changes": [_rc("module.params.aws_ssm_parameter.x", ["create"], after={"value": VAL})]}
+        out = plan_summary.render(plan_summary.summarize(plan))
+        self.assertIn("- `create` module.params.aws_ssm_parameter.x\n", out + "\n")
+
 
 if __name__ == "__main__":
     unittest.main()
