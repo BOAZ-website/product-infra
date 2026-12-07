@@ -44,6 +44,12 @@ locals {
           Resource = ["arn:aws:s3:::boaz-prod-frontend-admin", "arn:aws:s3:::boaz-prod-frontend-admin/*"]
           Sid      = "AdminBucketDeploy"
           }, {
+          # 배포 전 버킷 백업과 복구, 업로드 뒤 index.html 확인(frontend_recruiting_admin #54·#37·#53, #175)
+          Action   = "s3:GetObject"
+          Effect   = "Allow"
+          Resource = "arn:aws:s3:::boaz-prod-frontend-admin/*"
+          Sid      = "AdminBucketRead"
+          }, {
           Action   = "cloudfront:CreateInvalidation"
           Effect   = "Allow"
           Resource = local.distribution_arns["admin"]
