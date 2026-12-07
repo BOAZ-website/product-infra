@@ -14,7 +14,7 @@ mock_provider "aws" {
         # <그룹> = { <키> = <값> }
         iam = { distribution_ids = { www = "fake-www", dev = "fake-dev", admin = "fake-admin" } }
         # 이메일 형식이 필요해 예약 도메인(example.invalid)을 씀
-        obs = { alert_emails = { ops_1 = "fake-ops-1@example.invalid" }, alert_subscription_ids = { ops_1 = "fake-sub-1" }, distribution_ids = { api = "fake-api" } }
+        obs = { alert_emails = { ops_1 = "fake-ops-1@example.invalid" }, alert_subscription_ids = { ops_1 = "fake-sub-1" }, distribution_ids = { api = "fake-api", www = "fake-www" } }
         network = {
           vpc_id                 = "fake-vpc"
           internet_gateway_id    = "fake-igw"
@@ -214,6 +214,11 @@ mock_provider "aws" {
   override_data {
     target = module.obs.data.aws_cloudfront_distribution.api
     values = { web_acl_id = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-api-acl/fake-id" }
+  }
+  # obs: www 배포 ARN 조회(접근 로그 전달 원본, #162). 전달 원본의 resource_arn 형식 검사를 통과하는 가짜 ARN
+  override_data {
+    target = module.obs.data.aws_cloudfront_distribution.www
+    values = { arn = "arn:aws:cloudfront::aws:distribution/fake-www" }
   }
 }
 
