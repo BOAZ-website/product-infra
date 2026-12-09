@@ -46,7 +46,7 @@
 | --- | --- | --- |
 | CDN-02-01 | CloudFront 3개·Route53 레코드·us-east-1 인증서를 조사로 확정한 값으로 import. 1단계(admin·www·Route53·ACM)를 먼저 머지하고 2단계(api)는 CMP-02 머지 후 별도 PR | `terraform state list`에 전부 존재 |
 | CDN-02-02 | 각 배포에 기존 WAF WebACL을 `web_acl_id`로 참조(WebACL 자체는 import 안 함) | plan에 WAF 연결 해제 없음 |
-| CDN-02-03 | www의 403/404 → `/index.html` 동작, 각 배포의 캐시 정책을 그대로 유지. admin은 조사 당시 오류 응답 설정이 없었으나, 2026-11-29까지 콘솔로 SPA 오류 응답(403·404 → `/index.html`, 응답 코드 200, CDN-03-03)과 보안 헤더 정책(CDN-03-02)을 적용함. import 직전 실제 설정을 다시 조회해 그 값 그대로 import함("시즌 전 콘솔 변경") | plan에 캐시 정책·오류 응답 변경 없음 |
+| CDN-02-03 | 각 배포의 캐시 정책을 그대로 유지. www는 2026-12-07에 403/404 → `/index.html` 오류 응답 대체를 지웠으므로 오류 응답 없이 import하고, SPA 경로는 기본 동작에 연결한 CloudFront Function `boaz-prod-www-spa-rewrite`로 처리함(decisions.md "시즌 중 홈페이지 CDN 오류 응답 대체 제거(#160)"). admin은 조사 당시 오류 응답 설정이 없었으나, 2026-11-29까지 콘솔로 SPA 오류 응답(403·404 → `/index.html`, 응답 코드 200, CDN-03-03)과 보안 헤더 정책(CDN-03-02)을 적용함. import 직전 실제 설정을 다시 조회해 그 값 그대로 import함("시즌 전 콘솔 변경") | plan에 캐시 정책·오류 응답 변경 없음 |
 | CDN-02-04 | 레거시 OAI 4개와 대응 자원 없는 인증서 검증 CNAME의 처리 방침 기록(이번엔 관리 제외) | decisions.md에 방침·사유 존재 |
 
 ## CDN-03 관리자 CloudFront 보안·SPA 설정

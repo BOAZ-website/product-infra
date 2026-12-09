@@ -38,7 +38,7 @@
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
-| OPS-02-01 | 시즌 종료 후 `terraform plan` 결과 "No changes" | plan 로그에 정확한 문구 |
+| OPS-02-01 | 시즌 종료 후 전체 `terraform plan` 결과 "No changes". 2026-12 시즌 뒤에는 import 블록만 있고 apply하지 않은 compute 그룹의 import 항목은 예외로 보고, 그 밖의 추가·변경·삭제 0건을 확인함(`-target` 쓰지 않음). compute apply 직후 다시 "No changes"를 확인함 | plan 로그에 정확한 문구 |
 | OPS-02-02 | "평시 모델 실측 검증 완료"로 Import_Log에 기록 | import-log.md에 표기·시점 존재 |
 
 ## OPS-03 2027-01 앱 릴리스 월 동결 절차
