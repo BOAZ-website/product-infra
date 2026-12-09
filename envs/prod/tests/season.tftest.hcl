@@ -149,6 +149,18 @@ mock_provider "aws" {
   override_resource {
     target = module.obs.aws_cloudwatch_metric_alarm.existing
   }
+  override_resource {
+    target = module.obs.aws_cloudwatch_log_metric_filter.api
+  }
+  override_resource {
+    target = module.obs.aws_cloudwatch_metric_alarm.api_5xx_count
+  }
+  override_resource {
+    target = module.obs.aws_cloudwatch_metric_alarm.ec2_a_agent_data_missing
+  }
+  override_resource {
+    target = module.obs.aws_cloudwatch_dashboard.ops
+  }
 
   # storage
   override_resource {
@@ -214,6 +226,12 @@ mock_provider "aws" {
   override_data {
     target = module.obs.data.aws_cloudfront_distribution.api
     values = { web_acl_id = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-api-acl/fake-id" }
+  }
+
+  # obs: www 배포에 연결된 웹 ACL 조회(운영 대시보드 WAF 위젯 차원, #174)
+  override_data {
+    target = module.obs.data.aws_cloudfront_distribution.www
+    values = { web_acl_id = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-www-acl/fake-id" }
   }
 }
 

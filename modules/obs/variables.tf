@@ -106,6 +106,11 @@ variable "existing_alarms" {
   }
 }
 
+variable "dashboard_admin_distribution_id" {
+  description = "운영 대시보드의 admin 5xx 비율 위젯에 쓰는 admin CloudFront 배포 ID. cdn 그룹 import 뒤 output 참조로 바꿈"
+  type        = string
+}
+
 # 모듈이 쓰는 키만 타입에 적음
 variable "group_vars" {
   description = "obs 그룹 값(local.group_vars.obs)"

@@ -1,0 +1,1340 @@
+{
+  "start": "-PT12H",
+  "widgets": [
+    {
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 24,
+      "height": 2,
+      "properties": {
+        "markdown": "# BOAZ 운영 대시보드 (prod)\n위에서 아래로 봄: **사용자 증상 → CloudFront → WAF → 앱 → EC2 → ALB(시즌) → RDS**. 경보 설명의 \"먼저 볼 것\"과 같은 순서. 이 화면은 장애 판단용으로 경보와 연결된 지표만 둠. 자원 세부(네트워크, IOPS, 처리량, EBS 밸런스 등)는 `BOAZ-Backend-Dashboard`에서 봄"
+      }
+    },
+    {
+      "type": "alarm",
+      "properties": {
+        "title": "경보 상태(서울·us-east-1)",
+        "alarms": [
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2 - B -  StatusCheckFailed",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2 - B - CPU 과부하",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-A-CPU 과부하",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-A-Memory-80 초과",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-A-StatusCheckFailed",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-A-디스크 과부하",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-B-디스크 과부하",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-B-메모리 과부하",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-api-5xx-count",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-api-health-check-failed",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-db-High-CPUUtilization",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-db-High-DatabaseConnections",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-db-Low-FreeStorageSpace",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-db-Low-FreeableMemory",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-ec2-a-agent-data-missing",
+          "arn:aws:cloudwatch:us-east-1:${account_id}:alarm:boaz-prod-cloudfront-api-502-504-count",
+          "arn:aws:cloudwatch:us-east-1:${account_id}:alarm:boaz-prod-cloudfront-api-5xx-rate-high",
+          "arn:aws:cloudwatch:us-east-1:${account_id}:alarm:boaz-prod-waf-api-rate-limit-blocked"
+        ],
+        "sortBy": "stateUpdatedTimestamp"
+      },
+      "x": 0,
+      "y": 2,
+      "width": 24,
+      "height": 4
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 6,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "## 1. 사용자 증상 (요청 로그 기준, 정상 헬스체크 제외) · 건수가 0이면 에이전트 데이터 누락 경보도 볼 것(로그 수집이 멈춰도 0으로 보임)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "api 요청 수와 5xx (5분 합계)",
+        "region": "ap-northeast-2",
+        "stat": "Sum",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "BOAZ/Api",
+            "ApiRequests",
+            {
+              "id": "m1",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m1, 0)",
+              "id": "f1",
+              "label": "전체 요청"
+            }
+          ],
+          [
+            "BOAZ/Api",
+            "ApiRoutedRequests",
+            {
+              "id": "m2",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m2, 0)",
+              "id": "f2",
+              "label": "API 경로 요청(SLI 분모)"
+            }
+          ],
+          [
+            "BOAZ/Api",
+            "Api5xx",
+            {
+              "id": "m3",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m3, 0)",
+              "id": "f3",
+              "label": "5xx·예외",
+              "color": "#d62728",
+              "yAxis": "right"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 1,
+              "label": "5xx 경보(≥1)",
+              "yAxis": "right",
+              "color": "#d62728"
+            }
+          ]
+        }
+      },
+      "x": 0,
+      "y": 7,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "api 처리 시간 (ms, API 경로 요청)",
+        "region": "ap-northeast-2",
+        "stat": "p95",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "BOAZ/Api",
+            "ApiLatencyMs",
+            {
+              "stat": "p95",
+              "label": "p95"
+            }
+          ],
+          [
+            "BOAZ/Api",
+            "ApiLatencyMs",
+            {
+              "stat": "p99",
+              "label": "p99"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      },
+      "x": 8,
+      "y": 7,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "CloudFront api 요청 수와 5xx 비율",
+        "region": "us-east-1",
+        "stat": "Sum",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/CloudFront",
+            "Requests",
+            "DistributionId",
+            "${api_distribution_id}",
+            "Region",
+            "Global",
+            {
+              "label": "요청 수"
+            }
+          ],
+          [
+            "AWS/CloudFront",
+            "5xxErrorRate",
+            "DistributionId",
+            "${api_distribution_id}",
+            "Region",
+            "Global",
+            {
+              "stat": "Average",
+              "label": "5xx 비율(%)",
+              "yAxis": "right",
+              "color": "#d62728"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 10,
+              "label": "경보 5xx 비율 > 10%",
+              "yAxis": "right",
+              "color": "#d62728"
+            }
+          ]
+        }
+      },
+      "x": 16,
+      "y": 7,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "지원서 제출",
+        "region": "ap-northeast-2",
+        "stat": "Sum",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "BOAZ/Api",
+            "SubmitRequests",
+            {
+              "id": "m1",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m1, 0)",
+              "id": "f1",
+              "label": "요청"
+            }
+          ],
+          [
+            "BOAZ/Api",
+            "Submit5xx",
+            {
+              "id": "m2",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m2, 0)",
+              "id": "f2",
+              "label": "5xx·예외",
+              "color": "#d62728"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      },
+      "x": 0,
+      "y": 13,
+      "width": 6,
+      "height": 5
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "임시저장",
+        "region": "ap-northeast-2",
+        "stat": "Sum",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "BOAZ/Api",
+            "DraftRequests",
+            {
+              "id": "m1",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m1, 0)",
+              "id": "f1",
+              "label": "요청"
+            }
+          ],
+          [
+            "BOAZ/Api",
+            "Draft5xx",
+            {
+              "id": "m2",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m2, 0)",
+              "id": "f2",
+              "label": "5xx·예외",
+              "color": "#d62728"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      },
+      "x": 6,
+      "y": 13,
+      "width": 6,
+      "height": 5
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "관리자 로그인",
+        "region": "ap-northeast-2",
+        "stat": "Sum",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "BOAZ/Api",
+            "AdminLoginRequests",
+            {
+              "id": "m1",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m1, 0)",
+              "id": "f1",
+              "label": "요청"
+            }
+          ],
+          [
+            "BOAZ/Api",
+            "AdminLogin5xx",
+            {
+              "id": "m2",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m2, 0)",
+              "id": "f2",
+              "label": "5xx·예외",
+              "color": "#d62728"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      },
+      "x": 12,
+      "y": 13,
+      "width": 6,
+      "height": 5
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "평가 화면 조회",
+        "region": "ap-northeast-2",
+        "stat": "Sum",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "BOAZ/Api",
+            "EvalViewRequests",
+            {
+              "id": "m1",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m1, 0)",
+              "id": "f1",
+              "label": "요청"
+            }
+          ],
+          [
+            "BOAZ/Api",
+            "EvalView5xx",
+            {
+              "id": "m2",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m2, 0)",
+              "id": "f2",
+              "label": "5xx·예외",
+              "color": "#d62728"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      },
+      "x": 18,
+      "y": 13,
+      "width": 6,
+      "height": 5
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 18,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "## 2. CloudFront (us-east-1)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "api 502·504 건수 (1분, 경보와 같은 식)",
+        "region": "us-east-1",
+        "stat": "Average",
+        "period": 60,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/CloudFront",
+            "502ErrorRate",
+            "DistributionId",
+            "${api_distribution_id}",
+            "Region",
+            "Global",
+            {
+              "id": "r502",
+              "visible": false
+            }
+          ],
+          [
+            "AWS/CloudFront",
+            "504ErrorRate",
+            "DistributionId",
+            "${api_distribution_id}",
+            "Region",
+            "Global",
+            {
+              "id": "r504",
+              "visible": false
+            }
+          ],
+          [
+            "AWS/CloudFront",
+            "Requests",
+            "DistributionId",
+            "${api_distribution_id}",
+            "Region",
+            "Global",
+            {
+              "id": "req",
+              "stat": "Sum",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "(r502 + r504) / 100 * req",
+              "label": "502·504 건수",
+              "id": "cnt",
+              "color": "#d62728"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 0.5,
+              "label": "경보 ≥ 0.5(1건)",
+              "color": "#d62728"
+            }
+          ]
+        }
+      },
+      "x": 0,
+      "y": 19,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "api 원본 응답 시간(ms)",
+        "region": "us-east-1",
+        "stat": "p95",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/CloudFront",
+            "OriginLatency",
+            "DistributionId",
+            "${api_distribution_id}",
+            "Region",
+            "Global",
+            {
+              "label": "p95",
+              "stat": "p95"
+            }
+          ],
+          [
+            "AWS/CloudFront",
+            "OriginLatency",
+            "DistributionId",
+            "${api_distribution_id}",
+            "Region",
+            "Global",
+            {
+              "label": "p99",
+              "stat": "p99"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      },
+      "x": 8,
+      "y": 19,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "www·admin 5xx 비율(%)",
+        "region": "us-east-1",
+        "stat": "Average",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/CloudFront",
+            "5xxErrorRate",
+            "DistributionId",
+            "${www_distribution_id}",
+            "Region",
+            "Global",
+            {
+              "label": "www",
+              "stat": "Average"
+            }
+          ],
+          [
+            "AWS/CloudFront",
+            "5xxErrorRate",
+            "DistributionId",
+            "${admin_distribution_id}",
+            "Region",
+            "Global",
+            {
+              "label": "admin",
+              "stat": "Average"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      },
+      "x": 16,
+      "y": 19,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 25,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "## 3. WAF (us-east-1)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "api 허용·차단 요청 (5분 합계)",
+        "region": "us-east-1",
+        "stat": "Sum",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/WAFV2",
+            "AllowedRequests",
+            "WebACL",
+            "${api_web_acl_name}",
+            "Rule",
+            "ALL",
+            {
+              "id": "m1",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m1, 0)",
+              "id": "f1",
+              "label": "허용"
+            }
+          ],
+          [
+            "AWS/WAFV2",
+            "BlockedRequests",
+            "WebACL",
+            "${api_web_acl_name}",
+            "Rule",
+            "ALL",
+            {
+              "id": "m2",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m2, 0)",
+              "id": "f2",
+              "label": "차단"
+            }
+          ],
+          [
+            "AWS/WAFV2",
+            "BlockedRequests",
+            "WebACL",
+            "${api_web_acl_name}",
+            "Rule",
+            "RateLimitPerIP",
+            {
+              "id": "m3",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m3, 0)",
+              "id": "f3",
+              "label": "요청 제한 규칙 차단"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 10,
+              "label": "경보 요청 제한 차단 ≥ 10",
+              "color": "#d62728"
+            }
+          ]
+        }
+      },
+      "x": 0,
+      "y": 26,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "api 차단·집계 규칙별",
+        "region": "us-east-1",
+        "stat": "Sum",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            {
+              "expression": "SEARCH('{AWS/WAFV2,Rule,WebACL} WebACL=\"${api_web_acl_name}\" (MetricName=\"BlockedRequests\" OR MetricName=\"CountedRequests\") NOT Rule=\"ALL\"', 'Sum', 300)",
+              "id": "e1"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      },
+      "x": 8,
+      "y": 26,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "www 허용·차단 요청",
+        "region": "us-east-1",
+        "stat": "Sum",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/WAFV2",
+            "AllowedRequests",
+            "WebACL",
+            "${www_web_acl_name}",
+            "Rule",
+            "ALL",
+            {
+              "id": "m1",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m1, 0)",
+              "id": "f1",
+              "label": "허용"
+            }
+          ],
+          [
+            "AWS/WAFV2",
+            "BlockedRequests",
+            "WebACL",
+            "${www_web_acl_name}",
+            "Rule",
+            "ALL",
+            {
+              "id": "m2",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m2, 0)",
+              "id": "f2",
+              "label": "차단"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      },
+      "x": 16,
+      "y": 26,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 32,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "## 4. 앱"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "헬스체크 (1 = 정상)",
+        "region": "ap-northeast-2",
+        "stat": "Minimum",
+        "period": 60,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "BOAZ/HealthCheck",
+            "ApiHealthy",
+            {
+              "label": "ApiHealthy"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0,
+            "max": 1.1
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 1,
+              "label": "경보 < 1 (3분 연속)",
+              "color": "#d62728"
+            }
+          ]
+        }
+      },
+      "x": 0,
+      "y": 33,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "log",
+      "properties": {
+        "title": "5xx·예외 경로 (비어 있으면 5xx 없음, 시험 스트림 제외)",
+        "region": "ap-northeast-2",
+        "view": "table",
+        "query": "SOURCE '/boaz/api/application' | filter @logStream != 'arrival-test-172' and (status >= 500 or failed = 1) | stats count(*) as cnt by method, path, status | sort cnt desc | limit 20"
+      },
+      "x": 8,
+      "y": 33,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "log",
+      "properties": {
+        "title": "느린 API 상위 10 (p95 ms)",
+        "region": "ap-northeast-2",
+        "view": "table",
+        "query": "SOURCE '/boaz/api/application' | filter ispresent(path) | stats count(*) as cnt, pct(durationMs, 95) as p95, max(durationMs) as maxMs by method, path | sort p95 desc | limit 10"
+      },
+      "x": 16,
+      "y": 33,
+      "width": 8,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 39,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "## 5. EC2 (A 상시, B 시즌)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "CPU 사용률(%)",
+        "region": "ap-northeast-2",
+        "stat": "Average",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/EC2",
+            "CPUUtilization",
+            "InstanceId",
+            "${ec2_a_instance_id}",
+            {
+              "label": "A"
+            }
+          ],
+          [
+            "AWS/EC2",
+            "CPUUtilization",
+            "InstanceId",
+            "${ec2_b_instance_id}",
+            {
+              "label": "B"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0,
+            "max": 100
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 80,
+              "label": "경보 ≥ 80%",
+              "color": "#d62728"
+            }
+          ]
+        }
+      },
+      "x": 0,
+      "y": 40,
+      "width": 5,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "CPU 크레딧 잔량",
+        "region": "ap-northeast-2",
+        "stat": "Average",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/EC2",
+            "CPUCreditBalance",
+            "InstanceId",
+            "${ec2_a_instance_id}",
+            {
+              "label": "A 잔량"
+            }
+          ],
+          [
+            "AWS/EC2",
+            "CPUCreditBalance",
+            "InstanceId",
+            "${ec2_b_instance_id}",
+            {
+              "label": "B 잔량"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      },
+      "x": 5,
+      "y": 40,
+      "width": 5,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "메모리 사용률(%)",
+        "region": "ap-northeast-2",
+        "stat": "Average",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "BOAZ/Backend",
+            "mem_used_percent",
+            "InstanceId",
+            "${ec2_a_instance_id}",
+            {
+              "label": "A"
+            }
+          ],
+          [
+            "BOAZ/Backend",
+            "mem_used_percent",
+            "InstanceId",
+            "${ec2_b_instance_id}",
+            {
+              "label": "B"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0,
+            "max": 100
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 80,
+              "label": "경보 80% (10분 평균)",
+              "color": "#d62728"
+            }
+          ]
+        }
+      },
+      "x": 10,
+      "y": 40,
+      "width": 5,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "상태 검사 실패 (0 = 정상)",
+        "region": "ap-northeast-2",
+        "stat": "Average",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/EC2",
+            "StatusCheckFailed",
+            "InstanceId",
+            "${ec2_a_instance_id}",
+            {
+              "label": "A"
+            }
+          ],
+          [
+            "AWS/EC2",
+            "StatusCheckFailed",
+            "InstanceId",
+            "${ec2_b_instance_id}",
+            {
+              "label": "B"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0,
+            "max": 1.1
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 1,
+              "label": "경보 ≥ 1",
+              "color": "#d62728"
+            }
+          ]
+        }
+      },
+      "x": 15,
+      "y": 40,
+      "width": 5,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "디스크 사용률(%)",
+        "region": "ap-northeast-2",
+        "stat": "Average",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "BOAZ/Backend",
+            "disk_used_percent",
+            "path",
+            "/",
+            "InstanceId",
+            "${ec2_a_instance_id}",
+            "device",
+            "nvme0n1p1",
+            "fstype",
+            "ext4",
+            {
+              "label": "A"
+            }
+          ],
+          [
+            "BOAZ/Backend",
+            "disk_used_percent",
+            "path",
+            "/",
+            "InstanceId",
+            "${ec2_b_instance_id}",
+            "device",
+            "nvme0n1p1",
+            "fstype",
+            "ext4",
+            {
+              "label": "B"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0,
+            "max": 100
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 80,
+              "label": "경보 > 80% (10분 평균)",
+              "color": "#d62728"
+            }
+          ]
+        }
+      },
+      "x": 20,
+      "y": 40,
+      "width": 4,
+      "height": 6
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 53,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "## 7. RDS (boaz-prod-db)"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "CPU 사용률(%)",
+        "region": "ap-northeast-2",
+        "stat": "Average",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/RDS",
+            "CPUUtilization",
+            "DBInstanceIdentifier",
+            "boaz-prod-db",
+            {
+              "label": "CPU"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0,
+            "max": 100
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 80,
+              "label": "경보 > 80%",
+              "color": "#d62728"
+            }
+          ]
+        }
+      },
+      "x": 0,
+      "y": 54,
+      "width": 5,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "연결 수",
+        "region": "ap-northeast-2",
+        "stat": "Average",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/RDS",
+            "DatabaseConnections",
+            "DBInstanceIdentifier",
+            "boaz-prod-db",
+            {
+              "label": "연결"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 50,
+              "label": "경보 > 50",
+              "color": "#d62728"
+            }
+          ]
+        }
+      },
+      "x": 5,
+      "y": 54,
+      "width": 5,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "여유 메모리·스왑(바이트)",
+        "region": "ap-northeast-2",
+        "stat": "Average",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/RDS",
+            "FreeableMemory",
+            "DBInstanceIdentifier",
+            "boaz-prod-db",
+            {
+              "label": "여유 메모리"
+            }
+          ],
+          [
+            "AWS/RDS",
+            "SwapUsage",
+            "DBInstanceIdentifier",
+            "boaz-prod-db",
+            {
+              "label": "스왑",
+              "yAxis": "right"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 83886080,
+              "label": "경보 여유 메모리 < 80MiB (3번 연속)",
+              "color": "#d62728"
+            }
+          ]
+        }
+      },
+      "x": 10,
+      "y": 54,
+      "width": 5,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "남은 스토리지(바이트)",
+        "region": "ap-northeast-2",
+        "stat": "Minimum",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/RDS",
+            "FreeStorageSpace",
+            "DBInstanceIdentifier",
+            "boaz-prod-db",
+            {
+              "label": "남은 스토리지"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "value": 4294967296,
+              "label": "경보 < 4GiB",
+              "color": "#d62728"
+            }
+          ]
+        }
+      },
+      "x": 15,
+      "y": 54,
+      "width": 5,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "읽기·쓰기 지연(초)",
+        "region": "ap-northeast-2",
+        "stat": "Average",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "AWS/RDS",
+            "ReadLatency",
+            "DBInstanceIdentifier",
+            "boaz-prod-db",
+            {
+              "label": "읽기"
+            }
+          ],
+          [
+            "AWS/RDS",
+            "WriteLatency",
+            "DBInstanceIdentifier",
+            "boaz-prod-db",
+            {
+              "label": "쓰기"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      },
+      "x": 20,
+      "y": 54,
+      "width": 4,
+      "height": 6
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+# 요청 로그 지표 필터와 그 지표를 쓰는 경보(#174)
+# - 2026-12 시즌 중 콘솔로 만든 자원을 import함(decisions.md "운영 대시보드 v1·요청 로그 지표 필터(시즌 중 콘솔)",
+#   "앱 5xx·에이전트 데이터 누락 경보(시즌 중 콘솔)"). 현행 값(2026-12-09 describe 조회) 그대로 적어 plan에 import만 나와야 함
+# - 이름은 import id라 바꾸면 교체가 됨. 필터는 `boaz-api-*`(prod 없음), 경보는 `boaz-prod-*` 그대로 둠
+# - EC2-B 에이전트 데이터 누락 경보는 시즌 전용이라 season-down 때 지우므로 코드로 옮기지 않음
+
+locals {
+  api_metric_namespace = "BOAZ/Api"
+
+  submit_path      = "/api/v1/recruitment/{recruitmentId}/applications"
+  draft_path       = "/api/v1/recruitment/{recruitmentId}/applications/draft"
+  admin_login_path = "/api/v1/auth/admin/login"
+  eval_view_match  = "(($.path = \"/api/v1/admin/recruitment/{recruitmentId}/applicants/evaluations\") || ($.path = \"/api/v1/admin/recruitment/applicants/{applicantId}/answers\"))"
+  failed_match     = "(($.status >= 500) || ($.failed IS TRUE))"
+
+  # 필터 이름 → 지표 이름·패턴. 건수 지표는 값 1, 기본값 0, 단위 Count
+  # 처리 시간은 값 $.durationMs, 단위 Milliseconds, 기본값 없음(0을 채우면 백분위가 낮게 나옴)
+  # 패턴은 콘솔 원문과 글자 하나까지 같아야 함. 다르면 import 뒤 plan에 변경이 나옴
+  api_metric_filters = {
+    "boaz-api-5xx"                  = { metric = "Api5xx", pattern = "{ ($.status >= 500) || ($.failed IS TRUE) }" } # 바깥 괄호 없음(콘솔 원문)
+    "boaz-api-requests"             = { metric = "ApiRequests", pattern = "{ $.durationMs = * }" }
+    "boaz-api-routed-requests"      = { metric = "ApiRoutedRequests", pattern = "{ $.path = \"/*\" }" }
+    "boaz-api-latency"              = { metric = "ApiLatencyMs", pattern = "{ $.path = \"/*\" }", value = "$.durationMs", default_value = null, unit = "Milliseconds" }
+    "boaz-api-submit-requests"      = { metric = "SubmitRequests", pattern = "{ ($.method = \"POST\") && ($.path = \"${local.submit_path}\") }" }
+    "boaz-api-submit-5xx"           = { metric = "Submit5xx", pattern = "{ ($.method = \"POST\") && ($.path = \"${local.submit_path}\") && ${local.failed_match} }" }
+    "boaz-api-draft-requests"       = { metric = "DraftRequests", pattern = "{ ($.method = \"PUT\") && ($.path = \"${local.draft_path}\") }" }
+    "boaz-api-draft-5xx"            = { metric = "Draft5xx", pattern = "{ ($.method = \"PUT\") && ($.path = \"${local.draft_path}\") && ${local.failed_match} }" }
+    "boaz-api-admin-login-requests" = { metric = "AdminLoginRequests", pattern = "{ ($.method = \"POST\") && ($.path = \"${local.admin_login_path}\") }" }
+    "boaz-api-admin-login-5xx"      = { metric = "AdminLogin5xx", pattern = "{ ($.method = \"POST\") && ($.path = \"${local.admin_login_path}\") && ${local.failed_match} }" }
+    "boaz-api-eval-view-requests"   = { metric = "EvalViewRequests", pattern = "{ ($.method = \"GET\") && ${local.eval_view_match} }" }
+    "boaz-api-eval-view-5xx"        = { metric = "EvalView5xx", pattern = "{ ($.method = \"GET\") && ${local.eval_view_match} && ${local.failed_match} }" }
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "api" {
+  for_each = local.api_metric_filters
+
+  name           = each.key
+  log_group_name = aws_cloudwatch_log_group.app.name
+  pattern        = each.value.pattern
+
+  metric_transformation {
+    name          = each.value.metric
+    namespace     = local.api_metric_namespace
+    value         = lookup(each.value, "value", "1")
+    default_value = lookup(each.value, "default_value", "0")
+    unit          = lookup(each.value, "unit", "Count")
+  }
+}
+
+# 앱 5xx 건수: 5분 합계 1건 이상, 1/1. 요청이 없는 시간은 로그가 없는 게 정상이라 notBreaching
+# 앱 전체가 멈추면 로그가 쌓이지 않아 이 경보는 울리지 않음. 그 경우는 헬스체크 경보와 CloudFront 502·504 경보가 잡음
+resource "aws_cloudwatch_metric_alarm" "api_5xx_count" {
+  alarm_name = "${var.name_prefix}-api-5xx-count"
+  alarm_description = join("\n", [
+    "앱이 5xx를 응답했거나 처리 중 예외가 남(요청 로그 기준, 5분 1건 이상). 헬스체크가 정상이어도 특정 API가 실패하는 경우를 잡음",
+    "Logs Insights(/boaz/api/application)에서 status >= 500 또는 failed 인 요청의 path, message, requestId 확인",
+    "같은 시각 ERROR 로그와 스택 트레이스로 원인 확인. DB 잠금 대기나 연결 풀 고갈이면 RDS 연결 수와 느린 쿼리 로그 확인",
+    "path가 null이면 보안 필터(인증)에서 난 오류. 502·504 경보가 함께 울렸으면 앱 재시작이나 배포 중인지 확인",
+  ])
+  namespace           = local.api_metric_namespace
+  metric_name         = aws_cloudwatch_log_metric_filter.api["boaz-api-5xx"].metric_transformation[0].name
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = 1
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+
+# EC2-A CloudWatch Agent 데이터 누락: 메모리 지표 5분 샘플 수 1개 미만, 2/2. 데이터가 없으면 울려야 하므로 breaching
+# 차원 InstanceId는 기존 경보처럼 Name 태그 조회로 채움(인스턴스 ID를 코드에 적지 않음)
+resource "aws_cloudwatch_metric_alarm" "ec2_a_agent_data_missing" {
+  alarm_name = "${var.name_prefix}-ec2-a-agent-data-missing"
+  alarm_description = join("\n", [
+    "EC2-A의 CloudWatch 에이전트 지표(메모리 사용률)가 10분 이상 들어오지 않음. 에이전트가 멈추면 메모리·디스크 경보와 앱 로그 수집이 함께 멈춤",
+    "EC2-A 상태 검사 실패 경보와 헬스체크 경보가 함께 울렸는지 확인(함께 울렸으면 서버 자체 장애)",
+    "SSM으로 접속해 amazon-cloudwatch-agent 서비스 상태 확인, 멈췄으면 재시작",
+    "앱 로그 그룹(/boaz/api/application)에 EC2-A 로그 스트림이 같은 시각부터 끊겼는지 확인",
+  ])
+  namespace           = "BOAZ/Backend"
+  metric_name         = "mem_used_percent"
+  dimensions          = local.alarm_target_dimensions["ec2_a"]
+  statistic           = "SampleCount"
+  period              = 300
+  evaluation_periods  = 2
+  datapoints_to_alarm = 2
+  comparison_operator = "LessThanThreshold"
+  threshold           = 1
+  treat_missing_data  = "breaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
