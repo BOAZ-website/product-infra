@@ -38,7 +38,7 @@
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
-| OPS-02-01 | 시즌 종료 후 전체 `terraform plan` 결과 "No changes". 2026-12 시즌 뒤에는 import 블록만 있고 apply하지 않은 compute 그룹의 import 항목은 예외로 보고, 그 밖의 추가·변경·삭제 0건을 확인함(`-target` 쓰지 않음). compute apply 직후 다시 "No changes"를 확인함 | plan 로그에 정확한 문구 |
+| OPS-02-01 | 시즌 종료 후 전체 `terraform plan`을 확인함(`-target` 쓰지 않음). compute apply 전(2026-12 시즌 뒤 compute 그룹 import 블록만 있는 상태)에는 import 대상이 compute 그룹 항목뿐이고 추가·변경·삭제가 0건인지 확인함. 이때 plan은 "No changes"가 아니라 `N to import, 0 to add, 0 to change, 0 to destroy`로 나옴. compute apply 직후에는 "No changes"를 확인함 | apply 전: plan 로그의 import 대상 목록과 `0 to add, 0 to change, 0 to destroy`. apply 후: plan 로그의 "No changes" |
 | OPS-02-02 | "평시 모델 실측 검증 완료"로 Import_Log에 기록 | import-log.md에 표기·시점 존재 |
 
 ## OPS-03 2027-01 앱 릴리스 월 동결 절차
@@ -155,5 +155,5 @@
 
 - 12월 season-down 날짜: 2026-12-20 서류 모집 마감(00:00) 직후로 확정(마감일은 decisions.md "28기 서류 모집 마감일과 배포 금지 기간", 마감 시각 00:00은 운영진 합의(#182 리뷰)). season-up은 2026-11-27에 함
 - 2027-01 출결 배포 주 [확인 필요]
-- 동결 종료 시점: season-down 후 3일(2026-12-23)로 확정(decisions.md "동결 종료 시점")
+- 동결 종료 시점: season-down 후 3일로 확정(decisions.md "동결 종료 시점"). 이번 시즌은 2026-12-23 예정이며, 실제 season-down 완료일을 기준으로 다시 계산함
 - OPS-07 판정 방식: 자동 스크립트 vs 체크리스트와 명령 출력 캡처 [확인 필요] → 결정·확인 필요 레지스터 "최종 인수 판정 방식"
