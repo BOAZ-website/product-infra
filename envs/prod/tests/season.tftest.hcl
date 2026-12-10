@@ -14,7 +14,7 @@ mock_provider "aws" {
         # <그룹> = { <키> = <값> }
         iam = { distribution_ids = { www = "fake-www", dev = "fake-dev", admin = "fake-admin" } }
         # 이메일 형식이 필요해 예약 도메인(example.invalid)을 씀
-        obs = { alert_emails = { ops_1 = "fake-ops-1@example.invalid" }, alert_subscription_ids = { ops_1 = "fake-sub-1" }, distribution_ids = { api = "fake-api" } }
+        obs = { alert_emails = { ops_1 = "fake-ops-1@example.invalid" }, alert_subscription_ids = { ops_1 = "fake-sub-1" }, distribution_ids = { api = "fake-api", www = "fake-www" } }
         network = {
           vpc_id                 = "fake-vpc"
           internet_gateway_id    = "fake-igw"
