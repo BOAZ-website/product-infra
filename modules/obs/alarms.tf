@@ -58,7 +58,8 @@ resource "aws_cloudwatch_metric_alarm" "existing" {
 
 resource "aws_cloudwatch_metric_alarm" "cloudfront_5xx" {
   provider = aws.us_east_1
-  for_each = var.group_vars.distribution_ids
+  # www 키(#162 www 4xx 경보용)가 들어와도 www 5xx 경보가 새로 생기지 않게 api만 둠
+  for_each = { api = local.api_distribution_id }
 
   alarm_name          = "${var.name_prefix}-cloudfront-${each.key}-5xx-rate-high"
   alarm_description   = "CloudFront ${each.key} 배포의 5xx 비율이 임계값을 넘은 상태로 10분간 유지됨(OBS-01-04)"

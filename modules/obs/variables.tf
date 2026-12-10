@@ -111,7 +111,7 @@ variable "group_vars" {
   description = "obs 그룹 값(local.group_vars.obs)"
   type = object({
     alert_emails     = map(string) # 역할 키(ops_1 등) → 경보 수신 이메일
-    distribution_ids = map(string) # 역할 키(api) → CloudFront 배포 ID. cdn 그룹 import 뒤 output 참조로 바꿈
+    distribution_ids = map(string) # 역할 키(api·www) → CloudFront 배포 ID. cdn 그룹 import 뒤 output 참조로 바꿈
   })
 
   validation {
@@ -120,7 +120,7 @@ variable "group_vars" {
   }
 
   validation {
-    condition     = contains(keys(var.group_vars.distribution_ids), "api")
-    error_message = "group_vars.distribution_ids에 api 키가 있어야 합니다."
+    condition     = alltrue([for k in ["api", "www"] : contains(keys(var.group_vars.distribution_ids), k)])
+    error_message = "group_vars.distribution_ids에 api, www 키가 있어야 합니다."
   }
 }

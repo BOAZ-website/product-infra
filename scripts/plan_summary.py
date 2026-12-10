@@ -5,7 +5,7 @@
 `terraform show -json` 결과에는 자원 ID·IP·sensitive 값이 평문으로 들어가므로
 이 도구가 만든 요약만 밖으로 내보낸다.
 
-  python3 scripts/plan_summary.py summary plan.json   # 마크다운 요약(값 없음, 주소·action만)
+  python3 scripts/plan_summary.py summary plan.json   # 마크다운 요약(값 없음, 주소·action·update 속성 이름만)
   python3 scripts/plan_summary.py redact < plan.log   # 오류 로그에서 계정 ID·자원 ID·IP 마스킹
 
 외부 패키지 없이 표준 라이브러리만 사용한다.
@@ -21,6 +21,7 @@ from collections import Counter
 
 MASK = "<redacted>"
 MAX_ADDRESSES = 50
+MAX_ATTRIBUTES = 10
 
 # scripts/check-sensitive.sh와 같은 기준의 식별자 패턴
 _REDACT_PATTERNS = [
@@ -78,10 +79,30 @@ def classify(actions: list[str]) -> str:
     return "no-op"
 
 
+def _has_unknown(value) -> bool:
+    """after_unknown 값(중첩 dict·list 가능)에 true가 하나라도 있는지."""
+    if isinstance(value, dict):
+        return any(_has_unknown(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_has_unknown(v) for v in value)
+    return value is True
+
+
+def changed_attributes(change: dict) -> list[str]:
+    """update에서 바뀌는 최상위 속성 이름. 값이 아니라 provider 스키마의 속성 이름만 돌려준다."""
+    before = change.get("before") or {}
+    after = change.get("after") or {}
+    unknown = change.get("after_unknown")
+    unknown = unknown if isinstance(unknown, dict) else {}
+    names = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
+    names |= {k for k, v in unknown.items() if _has_unknown(v)}
+    return sorted(names)
+
+
 def summarize(plan: dict) -> dict:
-    """plan JSON에서 값은 버리고 주소·action 분류·import 여부만 모은다."""
+    """plan JSON에서 값은 버리고 주소·action 분류·import 여부·update 속성 이름만 모은다."""
     counts: Counter[str] = Counter()
-    changed: list[tuple[str, str]] = []
+    changed: list[tuple[str, str, list[str]]] = []
     imports = 0
     for rc in plan.get("resource_changes", []):
         change = rc.get("change", {})
@@ -90,7 +111,9 @@ def summarize(plan: dict) -> dict:
             imports += 1
         counts[kind] += 1
         if kind not in ("no-op", "read"):
-            changed.append((kind, rc.get("address", "?")))
+            # 속성 이름은 update만 표시함. create·delete는 모든 속성이 바뀌어 의미가 없음
+            attrs = changed_attributes(change) if kind == "update" else []
+            changed.append((kind, rc.get("address", "?"), attrs))
     output_changes = sum(
         1 for oc in plan.get("output_changes", {}).values() if oc.get("actions") != ["no-op"]
     )
@@ -120,8 +143,10 @@ def render(result: dict) -> str:
     changed = result["changed"]
     if changed:
         lines += ["", "변경 대상(값은 표시하지 않음):", ""]
-        for kind, address in changed[:MAX_ADDRESSES]:
-            lines.append(f"- `{kind}` {redact(address)}")
+        for kind, address, attrs in changed[:MAX_ADDRESSES]:
+            shown = attrs[:MAX_ATTRIBUTES] + ([f"외 {len(attrs) - MAX_ATTRIBUTES}개"] if len(attrs) > MAX_ATTRIBUTES else [])
+            suffix = f" ({redact(', '.join(shown))})" if attrs else ""
+            lines.append(f"- `{kind}` {redact(address)}{suffix}")
         if len(changed) > MAX_ADDRESSES:
             lines.append(f"- 외 {len(changed) - MAX_ADDRESSES}건")
     if counts["replace"] or counts["delete"]:
