@@ -35,3 +35,30 @@ import {
   to       = module.obs.aws_cloudwatch_metric_alarm.existing[each.key]
   id       = each.value.name
 }
+
+# 2026-12 시즌 중 콘솔로 만든 지표 필터·경보·대시보드(#174). import id: 필터는 "로그 그룹:필터 이름", 경보·대시보드는 이름
+# 필터 이름은 modules/obs/request_metrics.tf의 local.api_metric_filters 키와 같아야 함
+import {
+  for_each = toset([
+    "boaz-api-5xx", "boaz-api-requests", "boaz-api-routed-requests", "boaz-api-latency",
+    "boaz-api-submit-requests", "boaz-api-submit-5xx", "boaz-api-draft-requests", "boaz-api-draft-5xx",
+    "boaz-api-admin-login-requests", "boaz-api-admin-login-5xx", "boaz-api-eval-view-requests", "boaz-api-eval-view-5xx",
+  ])
+  to = module.obs.aws_cloudwatch_log_metric_filter.api[each.key]
+  id = "/boaz/api/application:${each.key}"
+}
+
+import {
+  to = module.obs.aws_cloudwatch_metric_alarm.api_5xx_count
+  id = "boaz-prod-api-5xx-count"
+}
+
+import {
+  to = module.obs.aws_cloudwatch_metric_alarm.ec2_a_agent_data_missing
+  id = "boaz-prod-ec2-a-agent-data-missing"
+}
+
+import {
+  to = module.obs.aws_cloudwatch_dashboard.ops
+  id = "boaz-prod-ops"
+}

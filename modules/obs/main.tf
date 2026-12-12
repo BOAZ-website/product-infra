@@ -8,6 +8,8 @@
 # - discord.tf: Discord 경보 전달 Lambda, 실행 역할, 실패 시 이메일 전용 주제, 경보 주제 구독(OBS-01-06)
 # - health_check.tf: api 헬스체크 Lambda·스케줄·경보(OBS-01-08)
 # - www_cdn.tf: 홈페이지 CloudFront 4xx 건수 경보(us-east-1, #162)
+# - request_metrics.tf: 요청 로그 지표 필터 12개, 앱 5xx·EC2-A 에이전트 데이터 누락 경보(시즌 중 콘솔 생성분 import, #174)
+# - dashboard.tf: 운영 대시보드 boaz-prod-ops(시즌 중 콘솔 생성분 import, #174)
 #
 # - 콘솔로 만든 서울 SNS 주제·구독·로그 그룹·경보 12개는 import함(envs/prod/imports_obs.tf). 현행 값 그대로 적어 plan에 변경이 없어야 함
 # - 경보 대상 EC2·RDS는 data source로 조회만 하고 바꾸지 않음(OBS-01-05)
