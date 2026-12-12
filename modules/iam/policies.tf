@@ -21,9 +21,10 @@ locals {
           Resource = ["arn:aws:s3:::boaz-prod-frontend", "arn:aws:s3:::boaz-prod-frontend/*", "arn:aws:s3:::boaz-dev-frontend", "arn:aws:s3:::boaz-dev-frontend/*"]
           }, {
           # 배포 기록 읽기와 빌드 없는 되돌리기(frontend #212): _deploys/ 사본·기록 읽기, assets/ 해시 파일 존재 확인(#149)
+          # 루트 index.html: 미완료 전환이 실제로 서비스됐는지 배포 ID로 확인(frontend #255, #183)
           Action   = "s3:GetObject"
           Effect   = "Allow"
-          Resource = ["arn:aws:s3:::boaz-prod-frontend/_deploys/*", "arn:aws:s3:::boaz-prod-frontend/assets/*"]
+          Resource = ["arn:aws:s3:::boaz-prod-frontend/_deploys/*", "arn:aws:s3:::boaz-prod-frontend/assets/*", "arn:aws:s3:::boaz-prod-frontend/index.html"]
           }, {
           Action   = "cloudfront:CreateInvalidation"
           Effect   = "Allow"
