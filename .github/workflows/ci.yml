@@ -302,8 +302,9 @@ jobs:
           python3 scripts/plan_summary.py summary "${work}/plan.json" > "${summary}"
 
           # 안전 게이트(STA-07): 보호 자원 삭제·교체, 시크릿 노출, 과도한 보안 그룹 규칙, 그 밖의 삭제·교체(Phase 2 G4)면 이 작업을 실패시킴(Apply Ready도 실패)
-          python3 scripts/plan_gate.py "${work}/plan.json" > "${work}/gate.md"
-          gate_rc=$?
+          # run 기본 셸이 bash -e라 exit 1에서 스텝이 바로 끝나지 않도록 || 로 종료 코드를 받음(#197)
+          gate_rc=0
+          python3 scripts/plan_gate.py "${work}/plan.json" > "${work}/gate.md" || gate_rc=$?
           { echo; cat "${work}/gate.md"; } >> "${summary}"
           if [ "${gate_rc}" -ne 0 ]; then
             echo "::error::안전 게이트가 이 plan을 차단했습니다. PR 코멘트의 사유를 확인하세요."
