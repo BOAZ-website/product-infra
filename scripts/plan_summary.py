@@ -23,21 +23,31 @@ MASK = "<redacted>"
 MAX_ADDRESSES = 50
 MAX_ATTRIBUTES = 10
 
-# scripts/check-sensitive.sh와 같은 기준의 식별자 패턴
+# scripts/check-sensitive.sh와 같은 기준의 식별자 패턴. 한쪽을 고치면 다른 쪽도 함께 고친다
+# 두 기준이 같은지는 tests/static/test_sensitive_redact_parity.py가 검사한다(#194)
 _REDACT_PATTERNS = [
     # 계정 ID가 들어간 ARN(ARN 전체)
     re.compile(r"arn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:\d{12}:[^\s\"',)\]}]*"),
     # 공인 IP가 들어간 EC2 DNS
     re.compile(r"ec2-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}\.[A-Za-z0-9.-]+"),
+    # ELB DNS, RDS 엔드포인트(12자리 고유 문자열 포함), CloudFront 도메인
+    re.compile(
+        r"[A-Za-z0-9.-]+\.elb\.amazonaws\.com|[a-z0-9-]+\.[a-z0-9]{12}\.[a-z0-9-]+\.rds\.amazonaws\.com"
+        r"|\bd[a-z0-9]{12,14}\.cloudfront\.net"
+    ),
+    # UUID(KMS 키 ID 등). 마지막 12자리가 숫자뿐이어도 통째로 가리도록 계정 ID 패턴보다 먼저 둠
+    re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
     # AWS 자원 ID
     re.compile(
         r"\b(?:vpc|subnet|sg|sgr|igw|eigw|rtb|rtbassoc|acl|aclassoc|eipalloc|eipassoc|pl|i|ami|vol|snap"
-        r"|eni|nat|vpce|tgw|tgw-attach|pcx|dopt|lt|cgw|vgw|vpn)-[0-9a-f]{8,17}\b"
+        r"|eni|nat|vpce|tgw|tgw-attach|pcx|dopt|lt|cgw|vgw|vpn|fl|fs|fsap|vpce-svc|ipam|ipam-pool)-[0-9a-f]{8,17}\b"
     ),
     # CloudFront 배포 ID·Route53 영역 ID
-    re.compile(r"\b(?=[A-Z0-9]*\d)(?:E[0-9A-Z]{11,13}|Z0[0-9A-Z]{10,20})\b"),
-    # 액세스 키
-    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    re.compile(r"\b(?=[A-Z0-9]*\d)(?:E[0-9A-Z]{11,13}|Z[0-9A-Z]{10,21})\b"),
+    # 액세스 키(check-sensitive.sh처럼 단어 경계 없이 잡음. 앞뒤에 _·영숫자가 붙어도 가림)
+    re.compile(r"(?:AKIA|ASIA)[0-9A-Z]{16}"),
+    # IAM 고유 ID(사용자·역할·그룹 등)
+    re.compile(r"(?:AIDA|AROA|AIPA|ANPA|ANVA|AGPA|ASCA|APKA)[0-9A-Z]{16}"),
     # 계정 ID(12자리 숫자)
     re.compile(r"(?<!\d)\d{12}(?!\d)"),
     # IPv4 주소

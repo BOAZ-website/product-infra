@@ -132,7 +132,7 @@
 | STA-07-04 | P1 테스트: 보호 자원은 교체되지 않음 | `pytest -k P1` 통과 |
 | STA-07-05 | P6 테스트: 시크릿 값이 출력되지 않음 | `pytest -k P6` 통과 |
 
-> 진행: 완료(#33). 샘플 PR #45의 실제 CI plan에서 게이트가 돌아 통과("No changes")하는 것 확인. 차단 경로는 아직 관리 자원이 없어 실제 plan으로는 확인하지 못했고, 고정 입력·property 테스트와 로컬 `terraform show -json` 결과로 확인함.
+> 진행: 완료(#33). 샘플 PR #45의 실제 CI plan에서 게이트가 돌아 통과("No changes")하는 것 확인. 차단 경로: G3·G4는 2026-12-13 실제 CI plan에서 차단, `Apply Ready` 실패, PR 코멘트의 차단 사유 표시를 확인함(이슈 #195, 확인용 draft PR #196은 머지 없이 닫음). 이때 찾은 CI 셸 종료 코드 처리 문제는 PR #198에서 고침. G1·G2는 고정 입력·property 테스트와 로컬 `terraform show -json` 결과로만 확인함. G1은 `prevent_destroy`가 있는 자원이면 plan 단계에서 먼저 오류가 나 게이트까지 오지 않음(`prevent_destroy`를 함께 지우는 경로는 실제 plan으로 확인하지 않음).
 > - `scripts/plan_gate.py`: plan JSON 검사. G1 보호 자원(`aws_db_instance`·`aws_instance`·`aws_eip`·`aws_eip_association`·`aws_cloudfront_distribution`·`aws_route53_record`·`aws_route53_zone`·`aws_s3_bucket`) 삭제·교체, G2 RDS 비밀번호 설정·변경·SecureString/Secrets Manager 값을 state에 저장하는 설정·sensitive output, G3 `0.0.0.0/0`·`::/0`에 80·443 외 포트를 여는 inbound 규칙 추가·변경. import-only(no-op)와 그 외 변경은 통과. 출력에는 규칙·주소(마스킹)·사유만
 > - CI plan 작업에서 요약 뒤에 실행하고, 차단이면 plan 작업 실패 → `Apply Ready` 실패. PR 코멘트 제목이 "안전 게이트 차단"으로 바뀜
 > - 테스트: 고정 입력 `tests/static/test_plan_gate.py`(보호 자원 8종 × 삭제·교체 2순서, 통과 사례 포함), property `tests/property/test_design_invariants.py`의 P1·P6(각 100회). 규칙을 일부러 빼거나 약하게 바꾸면 테스트가 실패하는 것 확인
@@ -226,4 +226,4 @@
 - property 테스트 범위: 설계대로 hypothesis 테스트 유지 vs plan 검사 스크립트와 고정 입력 테스트 몇 개로 축소 [확인 필요]
 - AWS provider 6.x 사용 여부: 6.x로 확정(결정 레지스터 "AWS provider 버전", #24)
 - apply 승인자 1~2명 [확인 필요]
-- 안전 게이트 차단 경로의 실제 plan 확인(STA-07): 첫 그룹 import PR의 CI plan에서 게이트가 동작하는지 확인 [확인 필요]
+- 안전 게이트 G1·G2 차단 경로의 실제 plan 확인(STA-07): G3·G4는 실제 CI plan으로 확인함(#195). G1(`prevent_destroy`를 함께 지우는 경로)·G2는 실제 plan으로 확인하지 않음 [확인 필요]
