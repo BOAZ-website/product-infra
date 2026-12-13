@@ -174,7 +174,7 @@ BOAZ 공식 홈페이지(`www.bigdataboaz.com`)와 API 서버의 운영 AWS 인�
 1. **[Ubiquitous]** THE Terraform_Configuration SHALL AWS CLI 사전 조사에서 존재가 확인된 `/boaz/infra/*` 파라미터를 정확히 12개의 Infra_Parameter로 분류하고, 목록 개수가 12개가 아니면 plan·apply를 차단하며 각 값은 관리 리소스 attribute 또는 module output에서 파생한다.
 2. **[Ubiquitous]** THE Terraform_Configuration SHALL `DB_*`, `JWT_SECRET`, OAuth 클라이언트, `SWAGGER_*` 등을 Secret_Parameter로 분류하고 실제 값의 조회·변경 대상에서 제외한다.
 3. **[Ubiquitous]** THE Terraform_Configuration SHALL Secret_Parameter의 존재·타입·KMS 키만 관리하고 실제 값은 `ignore_changes = [value]` 또는 값 미관리 방식으로 제외하며 구성·변수 파일·output·plan·state·로그에 포함하지 않는다.
-4. **[Optional]** WHERE 운영 담당자가 SecureString 전환을 승인하면, THE Terraform_Configuration SHALL 앱 시크릿 파라미터를 SecureString과 지정 KMS 키로 관리하는 전환 계획과 롤백 절차를 제공하고 승인 전에는 값을 변경하지 않는다.
+4. **[Optional]** WHERE 운영 담당자가 SecureString 전환을 승인하면, THE Terraform_Configuration SHALL 앱 시크릿 파라미터를 SecureString과 지정 KMS 키로 관리하는 전환 계획과 롤백 절차를 제공하고 승인 전에는 값을 변경하지 않는다. (2026-11-08 `DB_URL`·`DB_USERNAME` 전환으로 앱 비밀값 8개 모두 SecureString. 결정 "앱 시크릿 SecureString 범위")
 5. **[Event-driven]** WHEN 마이그레이션이 완료되고 12개 Infra_Parameter의 참조 관계가 plan에서 검증되면, THE Terraform_Configuration SHALL `/boaz/infra/*` 값을 하드코딩하지 않고 `register-ssm-params.sh`를 폐기 또는 deprecated로 표시한다.
 6. **[Ubiquitous]** THE Terraform_Configuration SHALL 현행 루트 파라미터 이름을 이번 범위에서 변경하지 않고 `/boaz/app/*` 이관을 후속 과제로 기록한다.
 7. **[Unwanted-event]** IF 앱 시크릿 파라미터의 실제 값이 Terraform state·plan·로그에 노출되거나 Infra_Parameter 목록·값의 리소스 attribute 대조가 불일치하면, THEN THE Terraform_Configuration SHALL 조회·plan·apply를 차단하고 노출 여부와 복구 조치를 기록한다.
@@ -219,7 +219,7 @@ BOAZ 공식 홈페이지(`www.bigdataboaz.com`)와 API 서버의 운영 AWS 인�
 2. **[Ubiquitous]** THE Infrastructure_CI SHALL `Apply Ready`를 필수 검사로 하는 plan 게이트 룰셋을 `dev`·`main`에 두고 우회 주체를 두지 않으며, 리뷰 룰셋(승인 1명, code owner)과 분리한다(결정 "룰셋 분리").
 3. **[Event-driven]** WHEN PR이 머지되어 운영에 apply하면, THE Import_Procedure SHALL 관리자(Admin 그룹)가 `dev` 최신 커밋에서 `scripts/apply-group.sh`로 plan → 로컬 Plan_Gate → 요약 확인 → 같은 plan 파일 apply → 재plan "No changes" 확인 → 이슈·PR 코멘트 순서로 실행하고, 한 번에 한 그룹만 `-target=module.<그룹>`으로 apply한다. 승인 전 직접 `terraform apply`는 실행하지 않는다.
 4. **[Event-driven]** WHEN STA-11이 구현되면, THE Infrastructure_CI SHALL GitHub Environment protection의 수동 승인 게이트가 성공한 뒤에만 apply workflow를 실행하고 승인 전 apply를 실행하지 않는다. 승인자 결정이 확정되기 전에는 이 workflow를 활성화하지 않는다.
-5. **[Ubiquitous]** THE Infrastructure_CI SHALL AWS OIDC를 사용하고 장기 액세스 키를 저장·참조하지 않으며 workflow에 `id-token: write` 권한을 명시하고, 역할의 신뢰 조건을 `production` environment 하나로 고정한다.
+5. **[Ubiquitous]** THE Infrastructure_CI SHALL AWS OIDC를 사용하고 장기 액세스 키를 저장·참조하지 않으며 workflow에 `id-token: write` 권한을 명시한다. 읽기 전용 plan 역할의 신뢰 조건은 이 저장소의 `pull_request` 토큰으로, 쓰기 apply 역할의 신뢰 조건은 `production` environment 하나로 고정한다.
 6. **[Ubiquitous]** THE Infrastructure_CI SHALL plan 전용 읽기 롤(`bootstrap/ci_plan_role.tf`)과 apply 전용 쓰기 롤을 분리하고 각 롤의 사용 workflow와 권한 범위를 문서화한다. 롤 ARN은 `docs/records/` 밖에 적지 않는다.
 7. **[Event-driven]** WHEN 점검 시점이 되면(주 1회 월요일, 시즌 시작 전·종료 후 각 1회), THE Infrastructure_CI SHALL 마지막으로 apply한 커밋 기준으로 `terraform plan -refresh-only -detailed-exitcode`를 실행하고 변경이 있거나 plan이 실패하면 담당자에게 알림과 증적을 남긴다. 별도 workflow(STA-12) 구현 전에는 당번이 같은 기준으로 수동 점검한다(`docs/guides/operations.md` 4절).
 8. **[Ubiquitous]** THE Terraform_Configuration SHALL plan에 사용되는 민감 변수에 `sensitive = true`를 지정하고 민감 출력값을 생성하지 않는다.
@@ -416,7 +416,7 @@ required_checks = {alb, target_health, cloudfront_origin, rds_multi_az, api_heal
 1. [확정] State_Backend 락은 S3 native lock(`use_lockfile = true`)이다. DynamoDB 락은 활성화하지 않는다. state 버킷은 전용 신규 버킷이다.
 2. [확정] EC2-A Elastic IP는 이미 연결된 것을 import하고 `prevent_destroy`를 적용한다.
 3. [확정] EC2-B 상태 제어는 `aws_ec2_instance_state`이며 ASG 전환은 하지 않는다.
-4. [부분 확정] 앱 시크릿 중 비밀값 6개는 SecureString이다. `DB_URL`·`DB_USERNAME`은 현행 유지하고 후속 이슈로 분리한다.
+4. [확정] 앱 시크릿 비밀값 8개는 모두 SecureString이다. `DB_URL`·`DB_USERNAME`은 2026-11-08 전환을 마쳤다.
 5. [확정] Infra_Repository 브랜치 전략은 `dev → main`이다.
 6. [대기] apply용 GitHub Environment 보호 규칙과 승인자(2명 이상, 기한 2027-01-31).
 7. [대기] 배포 번들 S3 lifecycle의 보존 기간과 삭제 승인 기준.

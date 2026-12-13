@@ -182,7 +182,7 @@ region       = ap-northeast-2
 use_lockfile = true
 ```
 
-`envs/prod/terraform.tfstate`와 다른 환경 key는 절대 겹치지 않으며, 실제 bucket/key는 `README.md`, `backend.hcl`, `docs/records/import-log.md`에 같은 값으로 기록한다. backend credential은 코드에 넣지 않고 `tf` profile 또는 GitHub OIDC role을 사용한다. S3 state bucket에는 versioning, SSE, public access block, 최소 권한 bucket policy를 강제한다.
+`envs/prod/terraform.tfstate`와 다른 환경 key는 절대 겹치지 않으며, 실제 bucket/key는 `README.md`, `backend.hcl`, `docs/records/import-log.md`에 같은 값으로 기록한다. backend credential은 코드에 넣지 않는다. 로컬은 `AWS_PROFILE=boaz`(`providers.tf`·`backend.tf`에는 profile 값이 없고 `apply-group.sh`도 호출한 셸의 환경을 씀), CI는 GitHub OIDC role을 사용한다. S3 state bucket에는 versioning, SSE, public access block, 최소 권한 bucket policy를 강제한다.
 
 #### Lock 및 실패 정책
 
@@ -227,7 +227,7 @@ CloudFront → ALB SG inbound는 조사로 확정한 prefix list ID만 허용한
 
 출력: `ec2_a_id`, `ec2_b_id`, `ec2_a_origin`, `ec2_a_dns`, `ec2_b_state`, `ec2_a_private_ip`, `instance_profile_name`.
 
-AMI와 `user_data`는 항상 `lifecycle.ignore_changes`에 넣는다(CMP-01-03). 설계 초안의 `drift_risk_confirmed` 변수는 두지 않는다. `app=boaz-api` 같은 기능 태그와 EC2-B 전원 상태는 ignore하지 않는다. 이름·배포 대상 태그가 변경되거나 replacement가 계획되면 apply를 차단한다.
+AMI와 `user_data`는 항상 `lifecycle.ignore_changes`에 넣는다(CMP-01-03). 설계 초안의 `drift_risk_confirmed` 변수는 두지 않는다. `app=boaz-api` 같은 기능 태그와 EC2-B 전원 상태는 ignore하지 않는다. replacement가 계획되면 안전 게이트(G1)가 apply를 차단한다. 이름·배포 대상 태그 변경은 게이트가 막지 않고(`plan_gate.py`는 태그 update를 통과시킴) plan에 드러나므로, 운영자가 `apply-group.sh` 확인 단계에서 의도한 변경인지 검토한다.
 
 #### `modules/database`
 
@@ -330,7 +330,7 @@ EC2 role에는 SSM `GetParameter`/`GetParameters` with decryption, 배포 bundle
 
 출력: `infra_parameter_names`, `infra_parameter_arns`, `parameter_contract`, `secret_parameter_inventory_status`.
 
-정확히 12개가 아니거나 값이 resource/module output이 아닌 literal이면 plan/apply를 차단한다. secret 값은 query, `--with-decryption`, state, plan, output, log에 넣지 않는다. 기존 루트 parameter 이름은 변경하지 않고 `/boaz/app/*` 이관은 후속 과제로 기록한다. `register-ssm-params.sh`는 migration 완료 후 deprecated/deleted 상태를 기록한다. SecureString으로 바꾸지 않은 앱 시크릿 `DB_URL`, `DB_USERNAME`은 현행 유지하고 후속 이슈로 분리한다(결정 "앱 시크릿 SecureString 범위").
+정확히 12개가 아니거나 값이 resource/module output이 아닌 literal이면 plan/apply를 차단한다. secret 값은 query, `--with-decryption`, state, plan, output, log에 넣지 않는다. 기존 루트 parameter 이름은 변경하지 않고 `/boaz/app/*` 이관은 후속 과제로 기록한다. `register-ssm-params.sh`는 migration 완료 후 deprecated/deleted 상태를 기록한다. 앱 시크릿 `DB_URL`, `DB_USERNAME`은 2026-11-08 SecureString(키 `alias/aws/ssm`)으로 전환을 마쳐 비밀값 8개가 모두 SecureString이다(결정 "앱 시크릿 SecureString 범위").
 
 #### `modules/obs`
 
@@ -352,7 +352,7 @@ EC2 role에는 SSM `GetParameter`/`GetParameters` with decryption, 배포 bundle
 - 시즌 값(`season_capacity`, `api_origin`)은 커밋하는 `envs/prod/season.auto.tfvars`가 가지며 변수 기본값은 없다. 기본값이 실제 상태와 다르면 plan에 ALB 삭제·EC2-B 중지·Multi-AZ 해제가 생기기 때문이다(결정 "시즌 값 관리 위치"). 그룹 모듈에는 변수 대신 `local.season`을 넘긴다.
 - storage와 cdn은 cdn이 storage output을 참조하고 storage 버킷 정책의 CloudFront 배포 ARN은 data source로 조회한다. 양방향 output 참조는 순환이 되기 때문이다(결정 "storage·cdn 참조 방향").
 - `envs/prod/tests/season.tftest.hcl`은 mock provider로 그룹 값을 가짜 JSON으로 바꿔 실행한다. 그룹 담당은 자기 그룹의 가짜 값과 `override_resource`를 같은 PR에서 추가한다(결정 "그룹 값 키 규칙·테스트 갱신 담당").
-- apply는 한 번에 한 그룹만 하며 `-target=module.<그룹>`으로 범위를 좁힌다. 시즌 전환 스크립트가 Terraform 밖에서 바꾸는 자원을 가진 compute·database·cdn은 동결 그룹이라, 동결 종료 전에는 apply하지 않는다(`ALLOW_FROZEN_GROUP=1` 없이는 `scripts/apply-group.sh`가 중단함).
+- apply는 한 번에 한 그룹만 하며 `-target=module.<그룹>`으로 범위를 좁힌다. 시즌 전환 스크립트가 Terraform 밖에서 바꾸는 자원을 가진 compute·database·cdn은 동결 그룹이라, 동결 종료 전에는 apply하지 않는다(`ALLOW_FROZEN_GROUP=1` 없이는 `scripts/apply-group.sh`가 중단함). 동결 종료(season-down 후 3일, 이번 시즌은 2026-12-29부터) 뒤 OPS-02 전체 plan 확인을 통과한 다음에만 착수한다(결정 "Phase 2 2차 동결 후 착수 시점"). `ALLOW_FROZEN_GROUP=1`은 스크립트가 날짜나 OPS-02를 확인하지 않는 수동 허용이라, 운영자가 이 선행 조건을 확인한 뒤에만 붙인다.
 
 ### 시즌 상태 모델: `season_capacity` + `api_origin`
 
@@ -465,7 +465,7 @@ frontend_www_distribution_id
 frontend_admin_distribution_id
 ```
 
-(frontend dev 배포는 `deploy-dev.yml`이 없고 dev CloudFront가 삭제돼 계약에서 뺀다. 결정 "dev 프론트 배포 워크플로".) Infra CI는 output을 기존 workflow의 literal/secret reference와 비교한다(STA-10). 현재 backend workflow에서 확인된 이름은 `boaz-backend`, `codedeploy-prod`, `boaz-codedeploy-bucket`, region `ap-northeast-2`이며, role ARN은 저장소 파일의 현행 참조값으로만 기록하고 AWS 조사 전에는 확정하지 않는다. frontend secret의 실제 값은 조회·기록하지 않고 secret 이름과 실행 결과로만 계약을 검증한다.
+(frontend dev 배포는 `deploy-dev.yml`이 없고 dev CloudFront가 삭제돼 계약에서 뺀다. 결정 "dev 프론트 배포 워크플로".) output과 기존 workflow의 literal/secret reference 비교는 STA-10에서 구현하며 아직 대기 상태라, 현재 CI는 이 계약을 검사하지 않는다. 현재 backend workflow에서 확인된 이름은 `boaz-backend`, `codedeploy-prod`, `boaz-codedeploy-bucket`, region `ap-northeast-2`이며, role ARN은 저장소 파일의 현행 참조값으로만 기록하고 AWS 조사 전에는 확정하지 않는다. frontend secret의 실제 값은 조회·기록하지 않고 secret 이름과 실행 결과로만 계약을 검증한다.
 
 ## Declarative Import 및 운영 절차
 
@@ -565,7 +565,7 @@ flowchart LR
 - CloudFront update는 `aws_lb` resource attribute DNS를 사용한다. `ALB_DNS` 수동 입력은 금지한다.
 - apply 후 CloudFront `Deployed`, origin domain/port, API health HTTP 200을 확인한다.
 
-Terraform precondition/check는 resource attribute와 조사 결과의 정적·계획 검증에 사용한다. AWS target health처럼 apply 직전 외부 상태는 CI/runbook의 read-only preflight가 JSON 증적을 만들고, origin update 단계의 gate가 그 증적과 freshness/모든 target healthy 조건을 확인하도록 한다. 단순 `check` warning만으로 통과시키지 않고 실패를 apply blocker로 처리한다.
+Terraform precondition/check는 resource attribute와 조사 결과의 정적·계획 검증에 사용한다. AWS target health처럼 apply 직전 외부 상태는 현재 CI나 `apply-group.sh`가 검증하지 않는다. 운영자가 런북(`docs/guides/season-runbook.md`)대로 `scripts/check_ec2b_redeploy.py --wait-target-health`를 실행해 예상한 EC2-A·B가 포트에 등록되고 모두 `healthy`인지 확인하고, exit 0일 때만 `api_origin = "alb"` PR을 머지·apply한다. 시간 초과(exit 1)나 조회 실패(exit 2)면 origin 교체를 중단한다. preflight가 JSON 증적을 남기고 gate가 증적의 freshness를 확인하는 자동 검증은 SEA-02에서 구현하며, 증적 형식은 아직 정하지 않았다(결정 필요 항목 8번).
 
 ### 시즌 종료: 항상 두 단계 apply
 
@@ -732,7 +732,7 @@ For every completed on/off rehearsal, the recorded evidence SHALL include ALB st
 | P6 시크릿 비노출 | fixture 기반 redaction property test와 tracked files, Terraform plan stdout/JSON, state/log의 secret 부재 검사 | DoD 2, 7, 9 |
 | P7 infra parameter 파생 | 12개 exact count·resource/module output reference property test, hardcoded literal 부재, deprecated script 검사 | DoD 2, 8 |
 | P8 기존 배포 계약 보존 | workflow/output contract equality property test와 기존 workflow 파일 diff, 대표 workflow 실행 검사 | DoD 5, 6, 7, 9 |
-| P9 OIDC/CI 안전 | YAML static check로 `id-token: write`, 장기 access key 0, PR checks, protected apply, daily drift 확인 | DoD 7, 9 |
+| P9 OIDC/CI 안전 | YAML static check로 `id-token: write`, 장기 access key 0, PR checks, protected apply(STA-11 구현 후), 주 1회 drift 확인(STA-12 구현 후) | DoD 7, 9 |
 | P10 런북 인수 검증 | 전환 전/중/후 ALB, all target healthy, origin domain/port, RDS Multi-AZ, API HTTP 200, 5xx=0 증적 검사 | DoD 3, 4, 8, 9 |
 
 ## Testing Strategy
@@ -821,12 +821,14 @@ PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. �
 3. 로컬 안전 게이트(`plan_gate.py`)와 `-target=module.<그룹>` 밖 자원 검사
 4. 요약 출력과 확인 입력
 5. 같은 plan 파일로 apply
-6. 같은 커밋에서 다시 plan해 "No changes" 확인
+6. 같은 커밋에서 다시 plan해 "No changes" 확인(같은 `-target` 범위의 그룹 plan이라 다른 그룹의 drift는 보지 않음)
 7. 요약을 그룹 이슈와 apply한 PR에 코멘트로 기록
+
+전체 `envs/prod` plan 확인은 스크립트와 별도로 한다. OPS-02 착수 전에는 `-target` 없는 전체 plan에서 compute import 항목 외의 추가·변경·삭제가 0건인지, compute apply 직후에는 전체 plan을 다시 확인한다(`docs/wbs/01-schedule.md` "동결 후 묶음").
 
 `terraform apply`를 직접 실행하지 않는다. 브랜치에서 apply하고 나중에 머지하면 그 사이 다른 그룹 plan에 이 그룹 자원이 코드에 없어 삭제로 나오기 때문에 머지 뒤 `dev`에서 실행한다.
 
-GitHub Environment 수동 승인과 OIDC apply 역할을 쓰는 apply workflow(STA-11)는 구현 전이다. apply 승인자 결정(2명 이상 reviewer)이 대기 중이라 활성화하지 않는다. 구현 시 plan 역할과 apply 역할은 분리하고, 두 역할의 신뢰 조건은 `production` environment 하나로 고정한다. 장기 access key는 저장·참조하지 않고 `id-token: write`를 명시한다.
+GitHub Environment 수동 승인과 OIDC apply 역할을 쓰는 apply workflow(STA-11)는 구현 전이다. apply 승인자 결정(2명 이상 reviewer)이 대기 중이라 활성화하지 않는다. 구현 시 plan 역할과 apply 역할은 분리한다. 현행 plan 역할(`bootstrap/ci_plan_role.tf`)은 이 저장소의 `pull_request` 토큰만 허용하고, apply 역할의 신뢰 조건은 `production` environment 하나로 고정한다. 장기 access key는 저장·참조하지 않고 `id-token: write`를 명시한다.
 
 ### Drift
 
@@ -867,17 +869,17 @@ GitHub Environment 수동 승인과 OIDC apply 역할을 쓰는 apply workflow(S
 
 ## 결정 필요 항목
 
-다음은 설계에서 임의로 확정하지 않고 승인 후 `docs/records/decisions.md`에 기록한 항목이다. 상태는 2026-12-13 기준이다.
+다음은 설계에서 임의로 확정하지 않는 항목이다. 상태는 2026-12-13 기준이다. 1~5번과 7번은 `docs/records/decisions.md`에 결정 행이 있고, 6번과 8번은 결정 행이 없는 미정 항목이다.
 
 | # | 항목 | 상태 | 결과 |
 |---|---|---|---|
 | 1 | EC2-A EIP 도입과 DNS origin 변경 | 확정 | 이미 연결된 EIP와 연결을 import하고 `prevent_destroy`. origin 변경 없음(결정 "EC2-A EIP 처리") |
 | 2 | EC2-B 상태 제어 | 확정 | `aws_ec2_instance_state` 유지, ASG 전환 안 함(결정 "EC2-B 제어 방식") |
-| 3 | 앱 시크릿 SecureString 통일 | 부분 확정 | 비밀값 6개는 SecureString, `DB_URL`·`DB_USERNAME`은 현행 유지 후 후속 이슈(결정 "앱 시크릿 SecureString 범위") |
+| 3 | 앱 시크릿 SecureString 통일 | 확정 | 비밀값 8개 모두 SecureString. `DB_URL`·`DB_USERNAME`은 2026-11-08 전환 완료(결정 "앱 시크릿 SecureString 범위") |
 | 4 | 브랜치 전략 | 확정 | `dev → main`(결정 "브랜치 전략") |
 | 5 | apply Environment reviewer | 대기 | 2명 이상, 기한 2027-01-31(결정 "apply 승인자") |
-| 6 | 배포 번들 S3 lifecycle 보존 기간 | 대기 | 결정 레지스터에 확정 기록 없음. 지원서 버킷의 30일 만료는 현행 그대로 반영 |
+| 6 | 배포 번들 S3 lifecycle 보존 기간 | 대기 | 결정 행 없음. 배포 번들 버킷은 현행(lifecycle 없음) 그대로 import 완료. 지원서 버킷의 30일 만료는 현행 그대로 반영 |
 | 7 | 기존 state bucket 재사용 여부 | 확정 | 전용 신규 버킷, 키 `envs/prod/terraform.tfstate`(결정 "state 버킷·키") |
-| 8 | health preflight 증적 방식 | 대기 | 시즌 시작 재배포 게이트는 `scripts/check_ec2b_redeploy.py`가 맡음. target health 증적 서명 방식은 미확정 |
+| 8 | health preflight 증적 형식 | 대기 | 결정 행 없음. 확인 방식(15초 간격, 최대 900초, 미달 시 origin 교체 중단)은 SEA-02-02로 정해졌고 현재는 런북에서 `scripts/check_ec2b_redeploy.py --wait-target-health`로 확인함. 증적의 형식·보관·freshness 기준은 SEA-02 구현 때 정함 |
 
-이 결정 중 하나라도 확정되지 않으면 관련 resource의 import/apply와 운영 apply workflow 활성화를 보류한다.
+대기 항목이 보류하는 범위는 항목마다 다르다. 5번은 STA-11 apply workflow 활성화, 6번은 배포 번들 버킷 lifecycle 규칙 신규 적용, 8번은 health 증적 자동 검증 구현을 보류한다. 이미 완료한 그룹 import·apply(`docs/records/import-log.md`)는 보류 대상이 아니다.
