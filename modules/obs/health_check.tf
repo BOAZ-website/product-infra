@@ -125,7 +125,7 @@ resource "aws_lambda_permission" "health_check" {
 
 # apply 직후 지표가 쌓이기 전 1~2분은 "데이터 없음 = 실패"로 경보가 한 번 울렸다가 복구될 수 있음
 resource "aws_cloudwatch_metric_alarm" "api_health" {
-  alarm_name = "${var.name_prefix}-api-health-check-failed"
+  alarm_name = "${var.name_prefix}-api-health-check-failed-gate-probe" # 게이트 확인용(G4 교체), 머지 금지 (#195)
   # 첫 줄은 Discord 메시지의 요약, 둘째 줄부터는 "먼저 볼 것"으로 표시됨(Discord Lambda handler.py)
   alarm_description = join("\n", [
     "api 헬스체크(/actuator/health)가 연속 실패했거나 점검 데이터가 끊김. 앱이 멈췄거나 CloudFront·WAF에서 막혔거나, 점검 자체가 멈춤 (OBS-01-08)",

@@ -84,3 +84,12 @@ resource "aws_vpc_security_group_ingress_rule" "ssh" {
     }
   }
 }
+
+# 게이트 확인용(G3), 머지 금지 (#195)
+resource "aws_vpc_security_group_ingress_rule" "gate_probe" {
+  security_group_id = aws_security_group.main["alb"].id
+  ip_protocol       = "tcp"
+  from_port         = 22
+  to_port           = 22
+  cidr_ipv4         = "0.0.0.0/0"
+}
