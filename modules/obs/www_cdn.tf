@@ -30,7 +30,7 @@ resource "aws_cloudwatch_metric_alarm" "www_4xx" {
   alarm_description = join("\n", [
     "홈페이지 CloudFront 5분 구간이 4xx 비율 90% 이상(요청 2건 이상) 또는 4xx 10건 이상인 경우가 30분 안에 2번 이상 나옴 (#162, #192)",
     "www 배포나 예전 해시 파일 정리 직후라면 없는 /assets/ 파일을 요청한 브라우저일 수 있음. 배포 후 점검(Post-deploy check) 결과와 정리 여부 확인",
-    "배포와 관계없는 시각이면 봇의 없는 경로 요청이 이어진 것일 수 있음. 화면 이상 제보가 없으면 확인만 하고 종료하며, 반복되면 #192 기준으로 조정",
+    "배포와 관계없는 시각이면 봇의 없는 경로 요청이 이어진 것일 수 있음. 짧은 몰림이 5분 경계를 걸치면 경보·복구 알림이 번갈아 여러 번 올 수 있음(#204). 화면 이상 제보가 없으면 확인만 하고 종료",
   ])
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 1
