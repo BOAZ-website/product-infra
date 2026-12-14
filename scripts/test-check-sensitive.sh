@@ -37,6 +37,10 @@ must_fail=(
   "boaz-db.abcdefgh""ijkl.ap-northeast-2.rds.amazonaws.com"
   "d1abcdefgh""2345.cloudfront.net"
   "키 1234abcd-12ab-34cd-56ef-1234567""890ab"
+  # 21자 IAM 고유 ID, 앞뒤 _가 붙은 UUID, 리전이 elb 뒤에 오는 ELB 주소, Aurora 클러스터 엔드포인트(#201 리뷰)
+  "AIDA""JQABLZS4A3QDU576Q" "x_1234abcd-12ab-34cd-56ef-1234567""890ab_y" "x_1234abcd-12ab-34cd-56ef-1234567""89012_y"
+  "my-alb-1234567890.elb.ap-northeast-2"".amazonaws.com" "my-nlb-0123456789abcdef.elb.ap-northeast-2"".amazonaws.com"
+  "boaz.cluster-abcdefgh""ijkl.ap-northeast-2.rds.amazonaws.com" "boaz.cluster-ro-abcdefgh""ijkl.ap-northeast-2.rds.amazonaws.com"
 )
 must_pass=(
   "db_pass""word = var.db_password"

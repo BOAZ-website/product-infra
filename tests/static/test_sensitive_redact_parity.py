@@ -13,7 +13,6 @@ ELB·RDS·CloudFront 엔드포인트, UUID(KMS 키 ID 등), 공인 IP, EC2 퍼�
   - check-sensitive.sh는 docs/records/ 안의 계정 ID·자원 ID를 허용하고, redact()는 항상 가림
   - check-sensitive.sh는 Kiro 명세 설정(.config.kiro)의 UUID를 허용하고, redact()는 UUID를 항상 가림
   - 계정 ID 없는 S3 ARN·버킷명은 두 도구 모두 보지 않음. README에서 자원 이름은 공개 허용(버킷명은 CI가 PLAN_SUMMARY_REDACT로 따로 가림)
-  - redact()의 ARN 규칙은 aws-cn·aws-us-gov 파티션까지 보고, check-sensitive.sh는 그런 ARN을 12자리 계정 ID 규칙으로 잡음
 
 보장 범위: 자원 ID 접두어 목록 일치, 아래 표본(경계 길이 포함)의 판정 일치. 정규식 전체가 같다는 뜻은 아님
 
@@ -54,6 +53,11 @@ IDENTIFIERS = {
     "IAM 사용자 고유 ID": "AIDA" + _KEY_BODY,
     "IAM 역할 고유 ID": "x_" + "AROA" + _KEY_BODY + "_y",
     "ELB DNS": "api-alb-1234567890.ap-northeast-2.elb" + ".amazonaws.com",
+    "리전이 elb 뒤에 오는 ALB DNS": "my-alb-1234567890.elb.ap-northeast-2" + ".amazonaws.com",
+    "리전이 elb 뒤에 오는 NLB DNS": "my-nlb-0123456789abcdef.elb.ap-northeast-2" + ".amazonaws.com",
+    "Aurora 클러스터 엔드포인트": "boaz.cluster-abcdefgh" + "ijkl.ap-northeast-2.rds.amazonaws.com",
+    "Aurora 읽기 엔드포인트": "boaz.cluster-ro-abcdefgh" + "ijkl.ap-northeast-2.rds.amazonaws.com",
+    "21자 IAM 고유 ID": "AIDA" + "JQABLZS4A3QDU576Q",
     "RDS 엔드포인트": "boaz-db.abcdefgh" + "ijkl.ap-northeast-2.rds.amazonaws.com",
     "CloudFront 도메인": "d1abcdefgh" + "2345.cloudfront.net",
     "KMS 키 ID(UUID)": "키 1234abcd-12ab-34cd-56ef-" + ACCOUNT,
@@ -146,15 +150,18 @@ class IdentifierParityTest(unittest.TestCase):
                 self.assertFalse(_redact_masks(sample), "redact()가 가림")
 
     def test_identifiers_fully_masked(self):
-        # 일부만 가려지면 나머지가 댓글에 남음. 식별자 원문이 결과에 없어야 함
+        # 일부만 가려지면 나머지가 댓글에 남음. 앞뒤에 _가 붙어도 식별자 전체가 MASK 하나로 바뀌어야 함
         for name, raw in (
             ("액세스 키", "AKIA" + _KEY_BODY),
             ("임시 액세스 키", "ASIA" + _KEY_BODY),
             ("IAM 역할 고유 ID", "AROA" + _KEY_BODY),
-            ("KMS 키 ID", "1234abcd-12ab-34cd-56ef-" + ACCOUNT),
+            ("21자 IAM 고유 ID", "AIDA" + "JQABLZS4A3QDU576Q"),
+            ("끝이 숫자 12자리인 KMS 키 ID", "1234abcd-12ab-34cd-56ef-" + ACCOUNT),
+            ("끝에 영문이 섞인 KMS 키 ID", "1234abcd-12ab-34cd-56ef-" + "1234567890ab"),
         ):
             with self.subTest(name=name):
-                self.assertNotIn(raw, plan_summary.redact("x_" + raw + "_y", literals=[]))
+                self.assertEqual(plan_summary.redact("x_" + raw + "_y", literals=[]), "x_" + plan_summary.MASK + "_y")
+                self.assertTrue(_check_flags("x_" + raw + "_y"), "check-sensitive.sh가 놓침")
 
     def test_intended_difference_redact_only(self):
         for name, sample in REDACT_ONLY.items():

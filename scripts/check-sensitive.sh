@@ -104,16 +104,16 @@ while IFS= read -r -d '' f; do
   #   AWS 공개 상수(CloudFront 별칭용 영역 ID 등)도 걸린다. 코드에서는 리터럴 대신 hosted_zone_id 속성 참조로 쓴다
   printf '%s\n' "$content" | grep -noE '\b(E[0-9A-Z]{11,13}|Z[0-9A-Z]{10,21})\b' | grep -E ':[A-Z]*[0-9]' \
     | while IFS=: read -r line id; do echo "  $f:$line: CloudFront·Route53 ID: $id"; done | grep . && fail=1
-  # IAM 고유 ID(사용자·역할·그룹 등): 액세스 키처럼 단어 경계 없이 잡음
-  printf '%s\n' "$content" | grep -noE '(AIDA|AROA|AIPA|ANPA|ANVA|AGPA|ASCA|APKA)[0-9A-Z]{16}' \
+  # IAM 고유 ID(사용자·역할·그룹 등, 접두어 뒤 16~17자): 액세스 키처럼 단어 경계 없이 잡음
+  printf '%s\n' "$content" | grep -noE '(AIDA|AROA|AIPA|ANPA|ANVA|AGPA|ASCA|APKA)[0-9A-Z]{16,17}' \
     | while IFS=: read -r line id; do echo "  $f:$line: IAM 고유 ID: $id"; done | grep . && fail=1
-  # 엔드포인트: ELB DNS, RDS 엔드포인트(12자리 고유 문자열 포함, monitoring.rds 같은 서비스 주체는 제외), CloudFront 도메인
+  # 엔드포인트: ELB DNS(…elb.amazonaws.com·…elb.<리전>.amazonaws.com), RDS·Aurora 엔드포인트(12자리 고유 문자열 포함, monitoring.rds 같은 서비스 주체는 제외), CloudFront 도메인
   printf '%s\n' "$content" \
-    | grep -noE '[A-Za-z0-9.-]+\.elb\.amazonaws\.com|[a-z0-9-]+\.[a-z0-9]{12}\.[a-z0-9-]+\.rds\.amazonaws\.com|\bd[a-z0-9]{12,14}\.cloudfront\.net' \
+    | grep -noE '[A-Za-z0-9.-]+\.elb\.([a-z0-9-]+\.)?amazonaws\.com|[a-z0-9-]+\.(cluster-(ro-)?)?[a-z0-9]{12}\.[a-z0-9-]+\.rds\.amazonaws\.com|\bd[a-z0-9]{12,14}\.cloudfront\.net' \
     | while IFS=: read -r line id; do echo "  $f:$line: ELB·RDS·CloudFront 엔드포인트: $id"; done | grep . && fail=1
-  # UUID(KMS 키 ID 등). Kiro 명세 설정(.config.kiro)의 specId는 AWS 식별자가 아니라 제외
+  # UUID(KMS 키 ID 등). 앞뒤에 _가 붙어도 잡도록 \b 대신 영숫자 경계를 씀. Kiro 명세 설정(.config.kiro)의 specId는 AWS 식별자가 아니라 제외
   case "$f" in *.config.kiro) continue ;; esac
-  printf '%s\n' "$content" | grep -noE '\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b' \
+  printf '%s\n' "$content" | grep -noE '(^|[^0-9A-Za-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}([^0-9A-Za-z]|$)' \
     | while IFS=: read -r line id; do echo "  $f:$line: UUID(KMS 키 ID 등): $id"; done | grep . && fail=1
 done < <(list_files)
 
