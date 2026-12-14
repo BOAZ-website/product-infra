@@ -21,7 +21,7 @@ if printf '%s' "$msg" | grep -qE '^Revert "'; then
   exit 0
 fi
 
-allowed="feat fix docs style refactor test chore"
+allowed="feat fix docs style refactor test chore ci build perf revert"
 
 fail() {
   echo ""
