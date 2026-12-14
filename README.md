@@ -132,7 +132,7 @@ BOAZ 공통 규약을 따릅니다.
 
 `type: 내용 (#이슈번호)` 양식을 강제합니다. (예: `feat: bootstrap state bucket 구성 (#3)`)
 
-- 허용 type(소문자): `feat fix docs style refactor test chore`
+- 허용 type(소문자): `feat fix docs style refactor test chore ci build perf revert`
 - 끝에 `(#이슈번호)`가 없으면 커밋이 거부됩니다.
 - 훅은 건너뛰지 않습니다(`git commit --no-verify` 금지). 커밋 메시지 훅과 함께 민감 정보 검사 훅도 우회되기 때문입니다.
 
