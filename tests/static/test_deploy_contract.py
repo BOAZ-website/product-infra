@@ -127,3 +127,48 @@ def test_P8_cli_exit_codes(tmp_path: Path, capsys):
     bad_file.write_text(json.dumps(bad), encoding="utf-8")
     assert contract.main(["--workflow-json", str(bad_file)]) == 1
     assert "frontend_www_bucket" in capsys.readouterr().out
+
+
+def _backend_cd_yml(values: dict[str, str]) -> str:
+    """backend cd.yml과 같은 형태의 본문(계정 ID는 가짜 값)."""
+    return (
+        "      - uses: aws-actions/configure-aws-credentials@v4\n"
+        "        with:\n"
+        f"          role-to-assume: arn:aws:iam::{'0' * 12}:role/{values['backend_deploy_role_name']}\n"
+        f"      - run: aws s3 cp bundle.zip s3://{values['backend_bundle_bucket']}/deploy-bundle-x.zip\n"
+        "      - run: |\n"
+        "          aws deploy create-deployment \\\n"
+        f"            --application-name {values['backend_codedeploy_app']} \\\n"
+        f"            --deployment-group-name {values['backend_codedeploy_group']} \\\n"
+        "            --deployment-config-name CodeDeployDefault.AllAtOnce \\\n"
+        f"            --s3-location bucket={values['backend_bundle_bucket']},key=deploy-bundle-x.zip,bundleType=zip\n"
+    )
+
+
+def _run_cli(cd_yml: Path) -> int:
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    # 직접 경로 실행(python3 scripts/...)이 ImportError 없이 동작하는지도 함께 확인함
+    return subprocess.run(
+        [sys.executable, str(root / "scripts" / "check_deploy_contract.py"), "--backend-cd-yml", str(cd_yml)],
+        capture_output=True,
+        text=True,
+        cwd=root,
+    ).returncode
+
+
+def test_P8_cli_reads_backend_cd_yml_and_passes_when_matching(tmp_path):
+    cd_yml = tmp_path / "cd.yml"
+    cd_yml.write_text(_backend_cd_yml(contract.load_terraform_contract_from_code()), encoding="utf-8")
+    assert _run_cli(cd_yml) == 0
+
+
+@pytest.mark.parametrize("key", contract.BACKEND_CONTRACT_KEYS)
+def test_P8_cli_fails_when_real_workflow_reference_changes(tmp_path, key):
+    """P8: backend workflow 쪽 참조 값이 하나라도 바뀌면 CLI가 실패한다(dictionary가 아니라 workflow 본문 기준)."""
+    values = {**contract.load_terraform_contract_from_code(), key: "changed-in-app-repo"}
+    cd_yml = tmp_path / "cd.yml"
+    cd_yml.write_text(_backend_cd_yml(values), encoding="utf-8")
+    assert _run_cli(cd_yml) == 1

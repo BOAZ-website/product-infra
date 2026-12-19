@@ -17,7 +17,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from scripts import plan_summary
+# `python3 scripts/check_deploy_contract.py` 직접 실행과 `from scripts import ...` 둘 다 지원함
+try:
+    import plan_summary
+except ImportError:  # pragma: no cover
+    from scripts import plan_summary
 
 ROOT = Path(__file__).resolve().parents[1]
 PROD_DIR = ROOT / "envs" / "prod"
@@ -33,6 +37,9 @@ CONTRACT_KEYS = (
     "frontend_admin_bucket",
     "frontend_admin_deploy_role_name",
 )
+
+# backend cd.yml에서 직접 읽을 수 있는 키. frontend workflow는 버킷·역할을 secrets로 참조해 문자열 비교가 불가능함
+BACKEND_CONTRACT_KEYS = CONTRACT_KEYS[:4]
 
 # CDN-02 완료 뒤 추가되는 선택 계약 키(output/workflow 양쪽에 모두 있을 때 비교)
 OPTIONAL_CONTRACT_KEYS = (
@@ -169,7 +176,13 @@ def render_report(mismatches: list[ContractMismatch]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Terraform 배포 workflow 계약 검사 (STA-10)")
-    parser.add_argument("--workflow-json", type=Path, required=True, help="workflow 참조 값 JSON 파일")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--workflow-json", type=Path, help="workflow 참조 값 JSON 파일")
+    source.add_argument(
+        "--backend-cd-yml",
+        type=Path,
+        help="backend 저장소의 .github/workflows/cd.yml(실제 배포 workflow에서 계약 값을 추출해 비교)",
+    )
     parser.add_argument(
         "--tf-output-json",
         type=Path,
@@ -182,8 +195,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.tf_output_json
         else load_terraform_contract_from_code()
     )
-    wf_values = json.loads(args.workflow_json.read_text(encoding="utf-8"))
-    mismatches = compare_contracts(tf_values, wf_values)
+    if args.backend_cd_yml:
+        wf_values = extract_backend_cd_contract(args.backend_cd_yml.read_text(encoding="utf-8"))
+        mismatches = compare_contracts(tf_values, wf_values, BACKEND_CONTRACT_KEYS)
+    else:
+        wf_values = json.loads(args.workflow_json.read_text(encoding="utf-8"))
+        mismatches = compare_contracts(tf_values, wf_values)
     print(render_report(mismatches))
     return 0 if not mismatches else 1
 
