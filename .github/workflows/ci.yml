@@ -198,7 +198,7 @@ jobs:
       - name: 테스트 의존성 설치
         run: python -m pip install --disable-pip-version-check --no-deps --require-hashes -r tests/requirements.txt
 
-      # 정적 테스트(tests/static)와 property 테스트(tests/property, 테스트당 100회 이상). AWS 요청 없음
+      # 정적 테스트(tests/static, 잠금 파일 체크섬·직접 ID 검사 포함), property 테스트(tests/property, 테스트당 100회 이상), 통합 테스트(tests/integration). AWS 요청 없음
       - name: pytest
         env:
           HYPOTHESIS_PROFILE: ci
