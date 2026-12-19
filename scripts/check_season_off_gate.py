@@ -43,6 +43,7 @@ class OffGateFacts:
     distribution_status: str
     origin_domains: tuple[str, ...]
     origin_ports: tuple[int | None, ...]
+    origin_protocols: tuple[str | None, ...]
     expected_ec2_domain: str
     expected_ec2_port: int
 
@@ -107,11 +108,17 @@ def collect(run: Runner = aws_cli, tfvars_path: Path = SEASON_TFVARS) -> OffGate
         item.get("CustomOriginConfig", {}).get("HTTPPort")
         for item in items
     )
+    # HTTPPort는 http-only일 때만 실제 접속 포트임. https-only·match-viewer면 HTTPSPort로 붙어 EC2-A:8080 경로가 아님
+    protocols = tuple(
+        item.get("CustomOriginConfig", {}).get("OriginProtocolPolicy")
+        for item in items
+    )
     return OffGateFacts(
         configured_api_origin=configured_origin,
         distribution_status=status,
         origin_domains=domains,
         origin_ports=ports,
+        origin_protocols=protocols,
         expected_ec2_domain=params["EC2_A_DOMAIN"],
         expected_ec2_port=int(params["EC2_A_PORT"]),
     )
@@ -150,12 +157,13 @@ def evaluate(facts: OffGateFacts) -> list[Violation]:
     else:
         domain = facts.origin_domains[0]
         port = facts.origin_ports[0]
-        if domain != facts.expected_ec2_domain or port != facts.expected_ec2_port:
+        protocol = facts.origin_protocols[0]
+        if domain != facts.expected_ec2_domain or port != facts.expected_ec2_port or protocol != "http-only":
             violations.append(
                 Violation(
                     "O3",
                     f"api CloudFront origin이 EC2-A:{facts.expected_ec2_port}와 일치하지 않음"
-                    f"(현재 포트 {port}). ALB를 가리키는 상태에서 삭제하면 502 오류가 발생함",
+                    f"(현재 포트 {port}, 프로토콜 {protocol}, 기대 http-only). ALB를 가리키는 상태에서 삭제하면 502 오류가 발생함",
                 )
             )
 

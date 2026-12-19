@@ -27,6 +27,7 @@ def _ready_facts() -> off_gate.OffGateFacts:
         distribution_status="Deployed",
         origin_domains=(FAKE_EC2_DOMAIN,),
         origin_ports=(8080,),
+        origin_protocols=("http-only",),
         expected_ec2_domain=FAKE_EC2_DOMAIN,
         expected_ec2_port=8080,
     )
@@ -58,7 +59,7 @@ def test_P5_stage2_is_blocked_if_api_origin_variable_is_still_alb():
 def test_P5_stage2_is_blocked_if_live_origin_still_points_to_alb_or_wrong_port():
     """Property 5: 실제 CloudFront origin이 ALB이거나 포트가 8080이 아니면 2단계를 차단한다."""
     alb_origin = off_gate.OffGateFacts(
-        **{**_ready_facts().__dict__, "origin_domains": (FAKE_ALB_DOMAIN,), "origin_ports": (80,)}
+        **{**_ready_facts().__dict__, "origin_domains": (FAKE_ALB_DOMAIN,), "origin_ports": (80,), "origin_protocols": ("http-only",)}
     )
     violations = off_gate.evaluate(alb_origin)
     assert [v.rule for v in violations] == ["O3"]
@@ -67,7 +68,8 @@ def test_P5_stage2_is_blocked_if_live_origin_still_points_to_alb_or_wrong_port()
     assert FAKE_EC2_DOMAIN not in rendered
 
     multi_origin = off_gate.OffGateFacts(
-        **{**_ready_facts().__dict__, "origin_domains": (FAKE_EC2_DOMAIN, FAKE_ALB_DOMAIN), "origin_ports": (8080, 80)}
+        **{**_ready_facts().__dict__, "origin_domains": (FAKE_EC2_DOMAIN, FAKE_ALB_DOMAIN), "origin_ports": (8080, 80),
+           "origin_protocols": ("http-only", "http-only")}
     )
     assert [v.rule for v in off_gate.evaluate(multi_origin)] == ["O3"]
 
@@ -95,7 +97,7 @@ def test_P5_collect_reads_ssm_and_cloudfront_status(tmp_path: Path):
                             "Items": [
                                 {
                                     "DomainName": FAKE_EC2_DOMAIN,
-                                    "CustomOriginConfig": {"HTTPPort": 8080},
+                                    "CustomOriginConfig": {"HTTPPort": 8080, "OriginProtocolPolicy": "http-only"},
                                 }
                             ]
                         }
@@ -116,3 +118,10 @@ def test_P5_locals_off_state_matches_sea03_final_state():
     assert "ec2_b_functional_tags = {}" in text
     assert 'target_keys           = ["ec2_a"]' in text
     assert "rds_multi_az          = false" in text
+
+
+@pytest.mark.parametrize("policy", ["https-only", "match-viewer", None])
+def test_P5_stage2_is_blocked_if_origin_protocol_is_not_http_only(policy):
+    """Property 5: 도메인·HTTPPort가 맞아도 http-only가 아니면 CloudFront가 HTTPSPort로 붙으므로 2단계를 차단한다."""
+    facts = off_gate.OffGateFacts(**{**_ready_facts().__dict__, "origin_protocols": (policy,)})
+    assert [v.rule for v in off_gate.evaluate(facts)] == ["O3"]
