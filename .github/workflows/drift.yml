@@ -5,7 +5,7 @@ name: Terraform Drift Check
 # - 기준 커밋: 마지막 운영 apply 커밋(입력 apply_ref > 저장소 변수 vars.LAST_APPLIED_SHA). 둘 다 없거나 dev 이력 밖이면 실패
 # - 판정: terraform plan -refresh-only -detailed-exitcode (0=변경 없음, 2=drift 감지, 1=점검 실패)
 # - 공개 저장소 규칙: plan 원문·JSON은 출력·업로드하지 않고 scripts/plan_summary.py 마스킹 요약만 이슈에 기록함
-# - plan 잡과 같은 읽기 전용 OIDC 역할·concurrency 그룹(terraform-plan-envs-prod)을 공유함
+# - plan 잡과 같은 읽기 전용 OIDC 역할을 쓰고, concurrency 그룹은 따로 둠(terraform-drift-envs-prod)
 
 on:
   schedule:
@@ -31,9 +31,10 @@ jobs:
       contents: read
       id-token: write
       issues: write
-    # state 잠금 파일은 하나라 PR plan과 같은 concurrency 그룹을 공유함
+    # PR plan(terraform-plan-envs-prod)과 그룹을 나눔. 같은 그룹이면 PR push가 대기 중인 정기 점검을 취소함.
+    # state 동시 접근은 state 잠금(-lock-timeout=5m)이 막음
     concurrency:
-      group: terraform-plan-envs-prod
+      group: terraform-drift-envs-prod
       cancel-in-progress: false
     env:
       TF_DIR: envs/prod

@@ -119,7 +119,7 @@ def test_P9_drift_workflow_meets_sta12_and_operations_contract():
     required_snippets = [
         "schedule:",
         "workflow_dispatch:",
-        "group: terraform-plan-envs-prod",
+        "group: terraform-drift-envs-prod",
         "cancel-in-progress: false",
         "-refresh-only",
         "-detailed-exitcode",
