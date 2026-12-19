@@ -67,16 +67,39 @@ data "aws_iam_policy_document" "terraform_apply_guard" {
     effect = "Deny"
     actions = [
       "kms:Decrypt",
+      "kms:GenerateDataKey*",
       "secretsmanager:GetSecretValue",
       "ssm:GetParameterHistory",
       "logs:GetLogEvents",
       "logs:FilterLogEvents",
+      "logs:StartQuery",
+      "logs:GetQueryResults",
+      "logs:StartLiveTail",
       "logs:GetLogRecord",
       "ec2:GetPasswordData",
+      "ec2:GetConsoleOutput",
+      "ec2:GetConsoleScreenshot",
       "rds:DownloadDBLogFilePortion",
       "rds:DownloadCompleteDBLogFile",
+      "dynamodb:GetItem",
+      "dynamodb:BatchGetItem",
+      "dynamodb:Query",
+      "dynamodb:Scan",
     ]
     resources = ["*"]
+  }
+
+  # ReadOnlyAccess의 S3 객체 읽기 중 state 본문·잠금 파일 외는 거부(지원서·배포 번들 등). plan 역할과 같은 기준
+  statement {
+    sid    = "DenyObjectReadOutsideState"
+    effect = "Deny"
+    actions = [
+      "s3:GetObject*",
+    ]
+    not_resources = [
+      "${aws_s3_bucket.state.arn}/${local.prod_state_key}",
+      "${aws_s3_bucket.state.arn}/${local.prod_state_key}.tflock",
+    ]
   }
 }
 
@@ -84,6 +107,13 @@ resource "aws_iam_policy" "terraform_apply_guard" {
   name        = "terraform-apply-state-and-deny"
   description = "Terraform apply용 state 접근 + 시크릿·데이터 영역 읽기 거부(STA-11)"
   policy      = data.aws_iam_policy_document.terraform_apply_guard.json
+}
+
+# apply 직전 fresh plan에 필요한 조회 권한(/boaz/terraform/group-vars 등 String 파라미터 포함).
+# 데이터 영역 읽기는 위 Deny가 막음. 운영 자원 쓰기 권한은 Phase 3에서 최소 권한으로 따로 붙임(그 전에는 apply 단계에서 거부됨)
+resource "aws_iam_role_policy_attachment" "ci_apply_read_only" {
+  role       = aws_iam_role.ci_apply.name
+  policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 }
 
 resource "aws_iam_role_policy_attachment" "ci_apply_guard" {

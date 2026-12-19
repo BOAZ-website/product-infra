@@ -74,6 +74,18 @@ jobs:
         with:
           persist-credentials: false
 
+      # 승인 대기 중 기준 브랜치가 앞서가면 오래된 코드로 새 변경을 되돌릴 수 있어, 승인 뒤 최신 커밋인지 다시 확인함
+      - name: 승인 시점 최신 커밋 확인
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tip="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_REF_NAME}" --jq .sha)"
+          if [ "${tip}" != "${GITHUB_SHA}" ]; then
+            echo "::error::승인 대기 중 ${GITHUB_REF_NAME}가 갱신됨(실행 커밋이 최신 아님). 새로 실행하고 다시 승인받아야 함."
+            exit 1
+          fi
+
       - name: apply 설정 확인
         run: |
           if [ -z "${APPLY_ROLE_ARN}" ] || [ -z "${STATE_BUCKET}" ] || [ -z "${ACCOUNT_ID}" ]; then
@@ -134,11 +146,35 @@ jobs:
           terraform -chdir="${TF_DIR}" apply -input=false -no-color -lock-timeout=5m "${work}/plan.bin" \
             > "${work}/apply.log" 2>&1
 
-          # 적용 직후 변경 없음 재확인
+          # 적용 직후 변경 없음 재확인. 0만 성공으로 보고 2(변경 남음)·1(점검 실패)은 잡을 실패 처리함
           post_rc=0
           terraform -chdir="${TF_DIR}" plan -detailed-exitcode -input=false -no-color -lock-timeout=5m \
             > "${work}/post_plan.log" 2>&1 || post_rc=$?
-          echo "적용 완료(사후 plan 종료 코드: ${post_rc})"
+          case "${post_rc}" in
+            0) echo "적용 완료(사후 plan 변경 없음)" ;;
+            2) echo "::error::적용 후에도 변경이 남음(사후 plan 종료 코드 2). 수렴하지 않은 자원을 확인해야 함."; exit 1 ;;
+            *) echo "::error::사후 plan 점검 실패(종료 코드 ${post_rc})."; exit 1 ;;
+          esac
+
+      # 실패 원인 추적용. 원문 대신 마스킹한 오류 줄만 요약에 남김(공개 저장소)
+      - name: 실패 로그 마스킹 요약
+        if: failure()
+        env:
+          PLAN_SUMMARY_REDACT: |-
+            ${{ secrets.TF_STATE_BUCKET }}
+            ${{ secrets.AWS_ACCOUNT_ID }}
+        run: |
+          work="${RUNNER_TEMP}/tfapply"
+          {
+            echo "### Apply 실패 로그(마스킹)"
+            for f in init plan show apply post_plan; do
+              [ -f "${work}/${f}.log" ] || continue
+              echo "#### ${f}"
+              echo '```text'
+              grep -E 'Error|error|Warning' "${work}/${f}.log" | head -n 30 | python3 scripts/plan_summary.py redact
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 임시 파일 정리
         if: always()

@@ -50,3 +50,21 @@ def test_ci_apply_role_pins_production_environment_without_wildcard():
     assert "StringLike" not in text, "OIDC 신뢰 조건에 StringLike(와일드카드) 금지"
     assert '"kms:Decrypt"' in text
     assert '"secretsmanager:GetSecretValue"' in text
+
+
+def test_apply_workflow_rejects_stale_revision_and_unconverged_post_plan():
+    """승인 뒤 최신 커밋 재확인, 사후 plan 0 외 실패 처리, 실패 로그 마스킹 요약을 확인한다."""
+    text = APPLY_YML.read_text(encoding="utf-8")
+    assert '"${tip}" != "${GITHUB_SHA}"' in text, "승인 뒤 최신 커밋 재확인 누락"
+    assert text.find("승인 시점 최신 커밋 확인") < text.find("AWS 자격 증명(OIDC apply 전용 역할)"), "최신 커밋 확인은 자격 증명 전에 있어야 함"
+    assert "적용 후에도 변경이 남음" in text and "exit 1 ;;" in text, "사후 plan 종료 코드 2 실패 처리 누락"
+    assert "if: failure()" in text and "plan_summary.py redact" in text, "실패 로그 마스킹 요약 누락"
+
+
+def test_apply_role_can_plan_and_denies_data_plane_like_plan_role():
+    """apply 역할은 plan을 위해 ReadOnlyAccess를 갖되, plan 역할과 같은 데이터 영역 거부를 둔다."""
+    text = CI_APPLY_ROLE_TF.read_text(encoding="utf-8")
+    assert "arn:aws:iam::aws:policy/ReadOnlyAccess" in text
+    for action in ("kms:GenerateDataKey*", "logs:StartQuery", "ec2:GetConsoleOutput", "dynamodb:Scan"):
+        assert f'"{action}"' in text, f"Deny 누락: {action}"
+    assert "DenyObjectReadOutsideState" in text
