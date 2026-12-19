@@ -182,11 +182,13 @@ jobs:
         with:
           script: |
             const fs = require('fs');
-            const path = `${process.env.RUNNER_TEMP}/tfdrift/summary.md`;
-            const summary = fs.existsSync(path)
-              ? fs.readFileSync(path, 'utf8')
-              : '요약을 생성하지 못했습니다. Actions 로그를 확인하세요.';
             const status = process.env.DRIFT_STATUS;
+            const path = `${process.env.RUNNER_TEMP}/tfdrift/summary.md`;
+            const summary = status === 'clean'
+              ? '원격 자원과 state가 일치합니다(변경 없음).'
+              : fs.existsSync(path)
+                ? fs.readFileSync(path, 'utf8')
+                : '요약을 생성하지 못했습니다. Actions 로그를 확인하세요.';
             const targetRef = process.env.TARGET_REF || '(미결정)';
             const refSource = process.env.REF_SOURCE;
             const nowUtc = new Date().toISOString();
