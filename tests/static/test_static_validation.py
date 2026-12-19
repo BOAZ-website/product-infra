@@ -5,7 +5,7 @@
 - modules/*에 잠금 파일이 혼입되지 않았는지 검증
 - CI 워크플로(.github/workflows/ci.yml)가 fmt, init(-backend=false), -lockfile=readonly,
   validate, tflint, 민감 정보·직접 ID 검사, pytest(정적·property·통합)를 모두 실행하는지 검증
-- 코드(.tf)에 AWS 계정 ID·자원 ID가 직접 입력되지 않았는지 검증
+- 직접 입력 ID 검사는 scripts/check-sensitive.sh(CI sensitive 잡)가 저장소 전체를 대상으로 수행함(기준을 한곳에 둠)
 """
 
 from __future__ import annotations
@@ -21,20 +21,6 @@ PYPROJECT_TOML = ROOT / "pyproject.toml"
 
 # 지원 대상 플랫폼 3종(linux_amd64, darwin_arm64, darwin_amd64) -> h1 해시 최소 3개
 MIN_H1_HASHES = 3
-
-# 공개 저장소 코드(.tf)에 직접 입력을 금지하는 AWS 식별자 패턴
-HARDCODED_ID_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("AWS 계정 ID(12자리 숫자)", re.compile(r'(?<![0-9A-Za-z_])[0-9]{12}(?![0-9A-Za-z_])')),
-    (
-        "AWS 자원 ID",
-        re.compile(
-            r"\b(?:vpc|subnet|sg|sgr|rtb|rtbassoc|igw|acl|eni|i|vol|snap|ami|eipalloc|eipassoc|pl|lt|nat)-[0-9a-f]{8,17}\b"
-        ),
-    ),
-    ("CloudFront 배포 ID", re.compile(r"\bE[A-Z0-9]{13}\b")),
-    ("Route53 호스팅 영역 ID", re.compile(r"\bZ[0-9A-Z]{13,32}\b")),
-]
-
 
 def _root_dirs() -> list[Path]:
     dirs = [ROOT / "bootstrap"]
@@ -113,21 +99,6 @@ def test_modules_do_not_commit_lockfiles():
     """재사용 모듈(modules/*)에는 .terraform.lock.hcl을 커밋하지 않는다."""
     found = sorted(p.relative_to(ROOT) for p in (ROOT / "modules").rglob(".terraform.lock.hcl"))
     assert found == [], f"modules 아래에 잠금 파일이 있음: {found}"
-
-
-def test_terraform_files_have_no_hardcoded_aws_ids():
-    """bootstrap·envs·modules의 .tf 파일에 AWS 계정 ID나 자원 ID가 직접 적혀 있지 않다."""
-    violations: list[str] = []
-    for base in ("bootstrap", "envs", "modules"):
-        for tf_file in sorted((ROOT / base).rglob("*.tf")):
-            rel = tf_file.relative_to(ROOT)
-            for lineno, line in enumerate(tf_file.read_text(encoding="utf-8").splitlines(), start=1):
-                # 주석 줄은 설명용 표기(예: 패턴 예시)를 제외하되 코드 영역은 엄격히 검사
-                code_part = line.split("#", 1)[0]
-                for label, pattern in HARDCODED_ID_PATTERNS:
-                    if pattern.search(code_part):
-                        violations.append(f"{rel}:{lineno}: {label} 패턴 감지")
-    assert violations == [], "하드코딩된 AWS 식별자 발견:\n" + "\n".join(violations)
 
 
 def test_ci_and_pytest_include_all_sta13_checks():
