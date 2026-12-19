@@ -1,0 +1,45 @@
+name: Deploy Contract Check
+
+# 배포 workflow 계약 검사 (STA-10, Property 8).
+# backend 저장소 main의 실제 cd.yml을 읽어 CodeDeploy 앱·배포 그룹·번들 버킷·배포 역할 이름을 Terraform 구성과 비교함.
+# - product-infra PR과 주 1회 정기 실행: 앱 저장소 쪽 변경도 1주 안에 감지함
+# - frontend·frontend_admin workflow는 버킷·역할을 secrets로 참조해 문자열 비교 대상이 아님(CDN-02 이후 output 연동 시 재검토)
+# - AWS 자격 증명 없음. 불일치 보고서는 plan_summary.redact()로 마스킹함
+
+on:
+  pull_request:
+    branches: [dev, main]
+  schedule:
+    - cron: "0 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-contract:
+    name: Deploy Contract (backend)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout backend (main)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: BOAZ-website/backend
+          ref: main
+          path: backend-src
+          sparse-checkout: .github/workflows/cd.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+
+      - name: 계약 비교
+        run: python3 scripts/check_deploy_contract.py --backend-cd-yml backend-src/.github/workflows/cd.yml
