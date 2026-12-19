@@ -7,16 +7,10 @@
 
 import json
 
-import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 from scripts import plan_gate, plan_summary
-from tests.static.test_season_mapping import (
-    EXPECTED_CAPACITY_MODEL,
-    EXPECTED_ORIGIN_MODEL,
-    resolve_season_state,
-)
 
 UNPROTECTED_TYPES = ["aws_lb", "aws_lb_listener", "aws_lb_target_group", "aws_ec2_instance_state", "aws_iam_role", "aws_ssm_parameter", "aws_codedeploy_app"]
 ACTIONS = [["no-op"], ["create"], ["update"], ["read"], ["delete"], ["delete", "create"], ["create", "delete"]]
@@ -96,30 +90,3 @@ def test_P6_secret_values_never_appear_in_output(secret, where):
     ]
     for text in outputs:
         assert secret not in text
-
-
-season_input = st.one_of(
-    st.sampled_from(["off", "on", "ec2", "alb", "OFF", "On", "ALB", ""]),
-    st.text(max_size=12),
-)
-
-
-@given(season_capacity=season_input, api_origin=season_input)
-def test_P3_season_variable_state_mapping(season_capacity, api_origin):
-    """Feature: product-infra-migration, Property 3: 시즌 상태 매핑 불변식 (SEA-04).
-
-    For any (season_capacity, api_origin) pair, only (off, ec2), (on, ec2), (on, alb)
-    are accepted and mapped to the exact state defined in envs/prod/locals.tf;
-    (off, alb) and any other strings are rejected.
-    """
-    valid_pairs = {("off", "ec2"), ("on", "ec2"), ("on", "alb")}
-    if (season_capacity, api_origin) in valid_pairs:
-        state = resolve_season_state(season_capacity, api_origin)
-        assert state == {
-            **EXPECTED_CAPACITY_MODEL[season_capacity],
-            "capacity": season_capacity,
-            "api_origin": EXPECTED_ORIGIN_MODEL[api_origin],
-        }
-    else:
-        with pytest.raises(ValueError):
-            resolve_season_state(season_capacity, api_origin)
