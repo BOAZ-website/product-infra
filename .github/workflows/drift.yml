@@ -2,7 +2,7 @@ name: Terraform Drift Check
 
 # 운영 drift 감지 CI (STA-12, docs/wbs/11-sta.md, docs/guides/operations.md 4절).
 # - 주기: 주 1회(월요일 09:00 KST = 00:00 UTC) + 시즌 시작 전·종료 후 수동 실행(workflow_dispatch)
-# - 기준 커밋: 마지막 운영 apply 커밋(입력 apply_ref > 저장소 변수 vars.LAST_APPLIED_SHA > 현재 커밋)
+# - 기준 커밋: 마지막 운영 apply 커밋(입력 apply_ref > 저장소 변수 vars.LAST_APPLIED_SHA). 둘 다 없거나 dev 이력 밖이면 실패
 # - 판정: terraform plan -refresh-only -detailed-exitcode (0=변경 없음, 2=drift 감지, 1=점검 실패)
 # - 공개 저장소 규칙: plan 원문·JSON은 출력·업로드하지 않고 scripts/plan_summary.py 마스킹 요약만 이슈에 기록함
 # - plan 잡과 같은 읽기 전용 OIDC 역할·concurrency 그룹(terraform-plan-envs-prod)을 공유함
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       apply_ref:
-        description: "마지막 운영 apply 커밋 SHA(비우면 vars.LAST_APPLIED_SHA 또는 현재 dev HEAD)"
+        description: "마지막 운영 apply 커밋 SHA(40자리, dev 이력 안. 비우면 vars.LAST_APPLIED_SHA)"
         required: false
         type: string
 
@@ -42,12 +42,25 @@ jobs:
       STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
       ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
     steps:
-      - name: 점검 기준 커밋 결정
+      # 기준 커밋은 dev에 머지된 커밋만 허용함. 미머지 브랜치 코드가 운영 state 읽기 권한으로 실행되지 않게 함
+      - name: Checkout (dev 이력)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: dev
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 점검 기준 커밋 결정·검증
         id: ref
         env:
           INPUT_REF: ${{ inputs.apply_ref }}
           VAR_REF: ${{ vars.LAST_APPLIED_SHA }}
         run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF}" != "refs/heads/dev" ]; then
+            echo "::error::drift 점검은 dev 기준으로만 실행함(현재 ${GITHUB_REF_NAME})."
+            exit 1
+          fi
           if [ -n "${INPUT_REF}" ]; then
             target="${INPUT_REF}"
             source="workflow_dispatch(apply_ref)"
@@ -55,18 +68,22 @@ jobs:
             target="${VAR_REF}"
             source="vars.LAST_APPLIED_SHA"
           else
-            target="${GITHUB_SHA}"
-            source="default(${GITHUB_REF_NAME})"
+            # 마지막 apply 기록이 없으면 운영과 무관한 커밋으로 '변경 없음'을 내지 않도록 실패 처리함
+            echo "::error::마지막 운영 apply 커밋(vars.LAST_APPLIED_SHA) 미설정. 저장소 변수를 설정하거나 apply_ref를 입력해야 함."
+            exit 1
           fi
+          if ! printf '%s' "${target}" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::기준 커밋은 40자리 SHA여야 함(${source})."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "${target}" origin/dev; then
+            echo "::error::기준 커밋이 dev 이력에 없음(${source}). 머지되지 않은 코드는 점검에 쓰지 않음."
+            exit 1
+          fi
+          git checkout --quiet --detach "${target}"
           echo "target=${target}" >> "$GITHUB_OUTPUT"
           echo "source=${source}" >> "$GITHUB_OUTPUT"
           echo "점검 기준: ${target} (${source})"
-
-      - name: Checkout (고정 커밋)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ steps.ref.outputs.target }}
-          persist-credentials: false
 
       - name: 설정 확인
         id: config
@@ -140,7 +157,7 @@ jobs:
           elif [ "${plan_rc}" -eq 2 ]; then
             terraform -chdir="${TF_DIR}" show -json "${work}/plan.bin" > "${work}/plan.json" 2> "${work}/show.log" \
               || record_failure "terraform show 실패" "${work}/show.log"
-            python3 scripts/plan_summary.py summary "${work}/plan.json" > "${summary}"
+            python3 scripts/plan_summary.py drift "${work}/plan.json" > "${summary}"
             echo "status=drift" >> "$GITHUB_OUTPUT"
             echo "exit_code=2" >> "$GITHUB_OUTPUT"
             exit 0
@@ -149,7 +166,8 @@ jobs:
           fi
 
       - name: drift·실패 결과 이슈 기록
-        if: steps.drift.outputs.status == 'drift' || steps.drift.outputs.status == 'error'
+        # 인증·설정 등 앞 단계 실패도 추적 이슈로 남김(failure())
+        if: always() && (failure() || steps.drift.outputs.status == 'drift' || steps.drift.outputs.status == 'error')
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           DRIFT_STATUS: ${{ steps.drift.outputs.status }}
@@ -163,7 +181,7 @@ jobs:
               ? fs.readFileSync(path, 'utf8')
               : '요약을 생성하지 못했습니다. Actions 로그를 확인하세요.';
             const status = process.env.DRIFT_STATUS;
-            const targetRef = process.env.TARGET_REF;
+            const targetRef = process.env.TARGET_REF || '(미결정)';
             const refSource = process.env.REF_SOURCE;
             const nowUtc = new Date().toISOString();
             const MARKER = '<!-- terraform-drift-envs-prod -->';
@@ -171,7 +189,9 @@ jobs:
 
             const statusText = status === 'drift'
               ? '원격 자원과 state 차이(drift) 감지 (종료 코드 2)'
-              : 'drift 점검 plan 실행 실패 (종료 코드 1, 점검 미완료)';
+              : status === 'error'
+                ? 'drift 점검 plan 실행 실패 (종료 코드 1, 점검 미완료)'
+                : 'drift 점검 준비 단계 실패 (기준 커밋·설정·OIDC 인증 등, 점검 미완료)';
 
             const section = [
               `### 점검 결과: ${statusText}`,

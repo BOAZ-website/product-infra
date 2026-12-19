@@ -125,7 +125,9 @@ def test_P9_drift_workflow_meets_sta12_and_operations_contract():
         "-detailed-exitcode",
         "-lock-timeout=5m",
         "-lockfile=readonly",
-        "scripts/plan_summary.py summary",
+        "scripts/plan_summary.py drift",
+        "git merge-base --is-ancestor",
+        "failure()",
         "scripts/plan_summary.py redact",
         "<!-- terraform-drift-envs-prod -->",
     ]

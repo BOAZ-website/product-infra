@@ -149,3 +149,28 @@ class SummaryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_drift_mode_summarizes_resource_drift_not_resource_changes(tmp_path):
+    """refresh-only plan은 차이를 resource_drift에 기록하므로 drift 모드가 그 주소를 요약한다."""
+    import json
+    import subprocess
+    import sys
+
+    plan = {
+        "resource_changes": [],
+        "resource_drift": [
+            {
+                "address": "module.compute.aws_instance.ec2_b",
+                "change": {"actions": ["update"], "before": {"instance_state": "stopped"}, "after": {"instance_state": "running"}},
+            }
+        ],
+    }
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    out = subprocess.run(
+        [sys.executable, "scripts/plan_summary.py", "drift", str(path)], capture_output=True, text=True, check=True
+    ).stdout
+    assert "module.compute.aws_instance.ec2_b" in out
+    assert "instance_state" in out
+    assert "running" not in out
