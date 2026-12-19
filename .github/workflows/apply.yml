@@ -1,0 +1,352 @@
+name: Terraform Apply (Approved)
+
+# 승인 후 운영 apply 워크플로 초안 (STA-11, docs/wbs/11-sta.md, docs/guides/operations.md).
+# 순서: precheck(기준 브랜치·그룹·동결 판정, 민감 정보, fmt)
+#       → plan(읽기 역할, 승인 전) : 요약·안전 게이트 결과를 실행 요약에 올리고 변경 지문을 잡 출력으로 넘김
+#       → apply(production environment 승인 뒤, 쓰기 역할) : 최신 커밋 재확인 → 다시 plan → 지문이 승인한 plan과 같을 때만
+#         저장 plan 적용 → 사후 plan "No changes" 확인
+# - 승인자는 plan 잡의 실행 요약(마스킹한 변경 요약·게이트 결과)을 보고 승인함(STA-11-01)
+# - plan 파일은 공개 저장소라 artifact로 넘기지 않음. 같은 커밋·같은 대상으로 다시 plan해 지문으로 동일성을 확인함
+# - 대상은 apply-group.sh처럼 -target=module.<그룹> 하나. 그룹·동결 그룹 판정은 apply-group.sh를 그대로 씀
+# - 동결 기간(저장소 변수 APPLY_FREEZE_PERIOD)에는 operations.md 3절 승인 기록(이슈·PR 번호)이 있어야 실행함
+
+on:
+  workflow_dispatch:
+    inputs:
+      group:
+        description: "apply할 import 그룹(-target=module.<그룹>)"
+        required: true
+        type: choice
+        options: [obs, network, iam, params, storage, compute, database, cdn, deploy]
+      reason:
+        description: "운영 apply 사유(이슈·PR 번호 포함)"
+        required: true
+        type: string
+      allow_frozen_group:
+        description: "동결 그룹(compute·database·cdn) apply 허용(동결 종료 뒤 착수 때만, apply-group.sh ALLOW_FROZEN_GROUP)"
+        required: false
+        type: boolean
+        default: false
+      freeze_approval:
+        description: "동결 기간 apply 승인 기록 이슈·PR 번호(operations.md 3절, 동결 기간에만 필요)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# plan·drift(terraform-plan-envs-prod·terraform-drift-envs-prod)와 그룹을 나눔. 같은 그룹이면 대기 중 실행이 서로 취소됨.
+# state 동시 접근은 state 잠금(-lock-timeout=5m)이 막음
+concurrency:
+  group: terraform-apply-envs-prod
+  cancel-in-progress: false
+
+env:
+  TF_VERSION: "1.15.8"
+  TF_DIR: envs/prod
+  AWS_REGION: ap-northeast-2
+
+jobs:
+  precheck:
+    name: Pre-apply Verification
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # STA-11-03: apply 기준 브랜치는 dev(apply-group.sh, operations.md 2절)
+      - name: 기준 브랜치 확인
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/dev" ]; then
+            echo "::error::apply는 dev에서만 실행할 수 있음. 현재: ${GITHUB_REF}"
+            exit 1
+          fi
+
+      - name: 그룹·동결 그룹 판정(apply-group.sh)
+        env:
+          GROUP: ${{ inputs.group }}
+          ALLOW_FROZEN: ${{ inputs.allow_frozen_group }}
+        run: |
+          if [ "${ALLOW_FROZEN}" = "true" ]; then export ALLOW_FROZEN_GROUP=1; fi
+          APPLY_GROUP_CHECK_ONLY=1 bash scripts/apply-group.sh "${GROUP}"
+
+      - name: 동결 기간 확인
+        env:
+          FREEZE_PERIOD: ${{ vars.APPLY_FREEZE_PERIOD }}
+          FREEZE_APPROVAL: ${{ inputs.freeze_approval }}
+        run: |
+          set -euo pipefail
+          # 형식: YYYY-MM-DD..YYYY-MM-DD(KST, 양 끝 포함) 또는 none
+          if [ -z "${FREEZE_PERIOD}" ]; then
+            echo "::error::저장소 변수 APPLY_FREEZE_PERIOD 미설정(동결 기간이 없으면 none)."
+            exit 1
+          fi
+          [ "${FREEZE_PERIOD}" = "none" ] && exit 0
+          if ! printf '%s' "${FREEZE_PERIOD}" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}\.\.[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
+            echo "::error::APPLY_FREEZE_PERIOD 형식 오류(YYYY-MM-DD..YYYY-MM-DD 또는 none)."
+            exit 1
+          fi
+          today="$(TZ=Asia/Seoul date +%F)"
+          from="${FREEZE_PERIOD%%..*}"
+          to="${FREEZE_PERIOD##*..}"
+          if [[ ! "${today}" < "${from}" && ! "${today}" > "${to}" ]]; then
+            if ! printf '%s' "${FREEZE_APPROVAL}" | grep -Eq '^[0-9]+$'; then
+              echo "::error::동결 기간(${from}~${to})임. operations.md 3절 승인(PM + 실행자 외 apply 권한자) 기록 이슈·PR 번호를 freeze_approval에 넣어야 함."
+              exit 1
+            fi
+            echo "동결 기간 예외 apply(승인 기록 #${FREEZE_APPROVAL})" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: 공개 저장소 민감 정보 검사
+        run: bash scripts/check-sensitive.sh
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform fmt -check
+        run: terraform fmt -check -recursive
+
+  plan:
+    name: Plan for Approval (envs/prod)
+    needs: [precheck]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      fingerprint: ${{ steps.plan.outputs.fingerprint }}
+    env:
+      PLAN_ROLE_ARN: ${{ secrets.AWS_PLAN_ROLE_ARN }}
+      STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      # 읽기 역할은 dev 브랜치 토큰(:ref:refs/heads/dev)을 허용해야 함(STA-12 #215에서 추가)
+      - name: AWS 자격 증명(OIDC plan 읽기 역할)
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
+        with:
+          role-to-assume: ${{ env.PLAN_ROLE_ARN }}
+          role-session-name: product-infra-apply-plan-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 1800
+          allowed-account-ids: ${{ env.ACCOUNT_ID }}
+          mask-aws-account-id: true
+
+      - name: plan · 요약 · 안전 게이트 · 지문
+        id: plan
+        env:
+          GROUP: ${{ inputs.group }}
+          REASON: ${{ inputs.reason }}
+          PLAN_SUMMARY_REDACT: |-
+            ${{ secrets.TF_STATE_BUCKET }}
+            ${{ secrets.AWS_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          work="${RUNNER_TEMP}/tfapply"
+          mkdir -p "${work}"
+          printf 'bucket = "%s"\nallowed_account_ids = ["%s"]\n' "${STATE_BUCKET}" "${ACCOUNT_ID}" > "${TF_DIR}/backend.hcl"
+          printf 'expected_account_id = "%s"\n' "${ACCOUNT_ID}" > "${TF_DIR}/terraform.tfvars"
+
+          terraform -chdir="${TF_DIR}" init -input=false -no-color -lockfile=readonly -backend-config=backend.hcl > "${work}/init.log" 2>&1
+          terraform -chdir="${TF_DIR}" plan -input=false -no-color -lock-timeout=5m "-target=module.${GROUP}" \
+            -out="${work}/plan.bin" > "${work}/plan.log" 2>&1
+          terraform -chdir="${TF_DIR}" show -json "${work}/plan.bin" > "${work}/plan.json" 2> "${work}/show.log"
+
+          {
+            echo "### 승인 대상 plan: \`${GROUP}\` 그룹 (커밋 \`${GITHUB_SHA:0:12}\`)"
+            echo
+            echo "사유: $(printf '%s' "${REASON}" | python3 scripts/plan_summary.py redact)"
+            echo
+            python3 scripts/plan_summary.py summary "${work}/plan.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          gate_rc=0
+          python3 scripts/plan_gate.py "${work}/plan.json" > "${work}/gate.md" || gate_rc=$?
+          { echo; cat "${work}/gate.md"; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${gate_rc}" -ne 0 ]; then
+            echo "::error::안전 게이트가 apply를 차단함."
+            exit 1
+          fi
+
+          # 다른 그룹 자원이 섞이면 중단(apply-group.sh 4단계와 같은 기준)
+          others="$(python3 - "${work}/plan.json" "module.${GROUP}." <<'PY'
+          import json, sys
+          plan = json.load(open(sys.argv[1]))
+          for rc in plan.get("resource_changes", []):
+              if (rc["change"]["actions"] != ["no-op"] or rc["change"].get("importing")) and not rc["address"].startswith(sys.argv[2]):
+                  print(rc["address"])
+          PY
+          )"
+          if [ -n "${others}" ]; then
+            echo "::error::다른 그룹 자원이 plan에 있음. dev 최신 상태부터 다시 확인."
+            exit 1
+          fi
+
+          echo "fingerprint=$(python3 scripts/plan_fingerprint.py "${work}/plan.json")" >> "$GITHUB_OUTPUT"
+
+      - name: 실패 로그 마스킹 요약
+        if: failure()
+        env:
+          PLAN_SUMMARY_REDACT: |-
+            ${{ secrets.TF_STATE_BUCKET }}
+            ${{ secrets.AWS_ACCOUNT_ID }}
+        run: |
+          work="${RUNNER_TEMP}/tfapply"
+          {
+            echo "### Plan 실패 로그(마스킹)"
+            for f in init plan show; do
+              [ -f "${work}/${f}.log" ] || continue
+              echo "#### ${f}"
+              echo '```text'
+              grep -E 'Error|error|Warning' "${work}/${f}.log" | head -n 30 | python3 scripts/plan_summary.py redact
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 임시 파일 정리
+        if: always()
+        run: rm -rf "${RUNNER_TEMP}/tfapply" "${TF_DIR}/backend.hcl" "${TF_DIR}/terraform.tfvars" "${TF_DIR}/.terraform"
+
+  apply:
+    name: Terraform Apply (envs/prod)
+    needs: [precheck, plan]
+    runs-on: ubuntu-24.04
+    # GitHub Environment 필수 검토자 승인 전까지 실행이 대기됨(본인 승인·관리자 우회 금지)
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      APPLY_ROLE_ARN: ${{ secrets.AWS_APPLY_ROLE_ARN }}
+      STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+      APPROVED_FINGERPRINT: ${{ needs.plan.outputs.fingerprint }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # 승인 대기 중 dev가 앞서가면 오래된 코드로 새 변경을 되돌릴 수 있어, 승인 뒤 최신 커밋인지 다시 확인함
+      - name: 승인 시점 최신 커밋 확인
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tip="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_REF_NAME}" --jq .sha)"
+          if [ "${tip}" != "${GITHUB_SHA}" ]; then
+            echo "::error::승인 대기 중 ${GITHUB_REF_NAME}가 갱신됨(실행 커밋이 최신 아님). 새로 실행하고 다시 승인받아야 함."
+            exit 1
+          fi
+
+      - name: apply 설정 확인
+        run: |
+          if [ -z "${APPLY_ROLE_ARN}" ] || [ -z "${STATE_BUCKET}" ] || [ -z "${ACCOUNT_ID}" ] || [ -z "${APPROVED_FINGERPRINT}" ]; then
+            echo "::error::apply 미구성(secret AWS_APPLY_ROLE_ARN·TF_STATE_BUCKET·AWS_ACCOUNT_ID 또는 승인 plan 지문 없음)."
+            exit 1
+          fi
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: AWS 자격 증명(OIDC apply 전용 역할)
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
+        with:
+          role-to-assume: ${{ env.APPLY_ROLE_ARN }}
+          role-session-name: product-infra-apply-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 1800
+          allowed-account-ids: ${{ env.ACCOUNT_ID }}
+          mask-aws-account-id: true
+
+      - name: 재plan · 지문 비교 · 안전 게이트 · 저장 plan 적용
+        env:
+          GROUP: ${{ inputs.group }}
+          PLAN_SUMMARY_REDACT: |-
+            ${{ secrets.TF_STATE_BUCKET }}
+            ${{ secrets.AWS_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          work="${RUNNER_TEMP}/tfapply"
+          mkdir -p "${work}"
+          printf 'bucket = "%s"\nallowed_account_ids = ["%s"]\n' "${STATE_BUCKET}" "${ACCOUNT_ID}" > "${TF_DIR}/backend.hcl"
+          printf 'expected_account_id = "%s"\n' "${ACCOUNT_ID}" > "${TF_DIR}/terraform.tfvars"
+
+          terraform -chdir="${TF_DIR}" init -input=false -no-color -lockfile=readonly -backend-config=backend.hcl > "${work}/init.log" 2>&1
+          terraform -chdir="${TF_DIR}" plan -input=false -no-color -lock-timeout=5m "-target=module.${GROUP}" \
+            -out="${work}/plan.bin" > "${work}/plan.log" 2>&1
+          terraform -chdir="${TF_DIR}" show -json "${work}/plan.bin" > "${work}/plan.json" 2> "${work}/show.log"
+
+          # 승인한 plan과 변경 내용이 다르면(승인 뒤 drift·다른 apply 등) 적용하지 않음
+          now="$(python3 scripts/plan_fingerprint.py "${work}/plan.json")"
+          if [ "${now}" != "${APPROVED_FINGERPRINT}" ]; then
+            echo "### 승인 뒤 plan이 달라짐" >> "$GITHUB_STEP_SUMMARY"
+            python3 scripts/plan_summary.py summary "${work}/plan.json" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::승인한 plan과 apply 직전 plan의 변경 내용이 다름. 새로 실행하고 다시 승인받아야 함."
+            exit 1
+          fi
+
+          # 안전 게이트(G1~G4) 재확인
+          gate_rc=0
+          python3 scripts/plan_gate.py "${work}/plan.json" > "${work}/gate.md" || gate_rc=$?
+          if [ "${gate_rc}" -ne 0 ]; then
+            cat "${work}/gate.md" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::안전 게이트가 apply를 차단함."
+            exit 1
+          fi
+
+          # 저장한 plan 파일만 적용(-auto-approve 없이 plan.bin 지정)
+          terraform -chdir="${TF_DIR}" apply -input=false -no-color -lock-timeout=5m "${work}/plan.bin" \
+            > "${work}/apply.log" 2>&1
+
+          # 적용 직후 변경 없음 재확인. 0만 성공으로 보고 2(변경 남음)·1(점검 실패)은 잡을 실패 처리함
+          post_rc=0
+          terraform -chdir="${TF_DIR}" plan -detailed-exitcode -input=false -no-color -lock-timeout=5m "-target=module.${GROUP}" \
+            > "${work}/post_plan.log" 2>&1 || post_rc=$?
+          case "${post_rc}" in
+            0) echo "적용 완료(사후 plan 변경 없음, 커밋 \`${GITHUB_SHA}\`). drift 점검 기준 vars.LAST_APPLIED_SHA를 이 커밋으로 갱신해야 함." >> "$GITHUB_STEP_SUMMARY" ;;
+            2) echo "::error::적용 후에도 변경이 남음(사후 plan 종료 코드 2). 수렴하지 않은 자원을 확인해야 함."; exit 1 ;;
+            *) echo "::error::사후 plan 점검 실패(종료 코드 ${post_rc})."; exit 1 ;;
+          esac
+
+      # 실패 원인 추적용. 원문 대신 마스킹한 오류 줄만 요약에 남김(공개 저장소)
+      - name: 실패 로그 마스킹 요약
+        if: failure()
+        env:
+          PLAN_SUMMARY_REDACT: |-
+            ${{ secrets.TF_STATE_BUCKET }}
+            ${{ secrets.AWS_ACCOUNT_ID }}
+        run: |
+          work="${RUNNER_TEMP}/tfapply"
+          {
+            echo "### Apply 실패 로그(마스킹)"
+            for f in init plan show apply post_plan; do
+              [ -f "${work}/${f}.log" ] || continue
+              echo "#### ${f}"
+              echo '```text'
+              grep -E 'Error|error|Warning' "${work}/${f}.log" | head -n 30 | python3 scripts/plan_summary.py redact
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 임시 파일 정리
+        if: always()
+        run: rm -rf "${RUNNER_TEMP}/tfapply" "${TF_DIR}/backend.hcl" "${TF_DIR}/terraform.tfvars" "${TF_DIR}/.terraform"
