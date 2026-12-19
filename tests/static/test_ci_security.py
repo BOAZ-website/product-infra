@@ -1,0 +1,142 @@
+"""CI 보안 불변식(Property 9) 및 drift 감지 워크플로 정적 검증 (STA-12).
+
+- 모든 .github/workflows/*.yml에서 장기 AWS 액세스 키 사용 금지 확인
+- pull_request_target 트리거 미사용 확인
+- 외부 액션 uses: 커밋 SHA(40자리 16진수) 고정 확인(같은 조직 playbook @v2 호출 제외)
+- actions/checkout의 persist-credentials: false 확인
+- AWS OIDC 인증 설정(id-token: write, role-to-assume, mask-aws-account-id: true) 확인
+- drift.yml의 -refresh-only, -detailed-exitcode, concurrency 공유, 마스킹 요약 확인
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS_DIR = ROOT / ".github" / "workflows"
+DRIFT_YML = WORKFLOWS_DIR / "drift.yml"
+CI_PLAN_ROLE_TF = ROOT / "bootstrap" / "ci_plan_role.tf"
+
+SHA_USES_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}$")
+ALLOWED_ORG_REUSABLE_RE = re.compile(
+    r"^BOAZ-website/engineering-playbook/\.github/workflows/repo-rule-keeper(?:-issue)?\.yml@v2$"
+)
+
+LONG_LIVED_AWS_CRED_PATTERNS = [
+    re.compile(r"\bAWS_ACCESS_KEY_ID\b"),
+    re.compile(r"\bAWS_SECRET_ACCESS_KEY\b"),
+    re.compile(r"\baws-access-key-id\b"),
+    re.compile(r"\baws-secret-access-key\b"),
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+]
+
+
+def _workflow_files() -> list[Path]:
+    return sorted(WORKFLOWS_DIR.glob("*.yml"))
+
+
+def _strip_yaml_comment(line: str) -> str:
+    in_single = False
+    in_double = False
+    for i, ch in enumerate(line):
+        if ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == "#" and not in_single and not in_double:
+            return line[:i]
+    return line
+
+
+@pytest.mark.parametrize("wf", _workflow_files(), ids=lambda p: p.name)
+def test_P9_no_long_lived_aws_credentials_in_workflows(wf: Path):
+    """모든 GitHub Actions 워크플로에 장기 AWS 액세스 키 설정이 없다."""
+    text = wf.read_text(encoding="utf-8")
+    for pattern in LONG_LIVED_AWS_CRED_PATTERNS:
+        assert not pattern.search(text), f"{wf.name}에 장기 AWS 자격 증명 패턴 발견: {pattern.pattern}"
+
+
+@pytest.mark.parametrize("wf", _workflow_files(), ids=lambda p: p.name)
+def test_P9_no_pull_request_target_trigger(wf: Path):
+    """모든 워크플로가 pull_request_target 트리거를 쓰지 않는다."""
+    for line in wf.read_text(encoding="utf-8").splitlines():
+        code = _strip_yaml_comment(line)
+        assert "pull_request_target" not in code, f"{wf.name}에 pull_request_target 사용 발견"
+
+
+@pytest.mark.parametrize("wf", _workflow_files(), ids=lambda p: p.name)
+def test_P9_external_actions_pinned_to_commit_sha(wf: Path):
+    """외부 액션 uses는 40자 커밋 SHA로 고정하고 latest 태그를 쓰지 않는다."""
+    for lineno, line in enumerate(wf.read_text(encoding="utf-8").splitlines(), start=1):
+        code = _strip_yaml_comment(line)
+        m = re.search(r"\buses:\s*(\S+)", code)
+        if not m:
+            continue
+        target = m.group(1).strip("'\"")
+        if target.startswith("./"):
+            continue
+        assert "@latest" not in target, f"{wf.name}:{lineno}에 @latest 사용 금지: {target}"
+        if ALLOWED_ORG_REUSABLE_RE.match(target):
+            continue
+        assert SHA_USES_RE.match(target), f"{wf.name}:{lineno}의 외부 액션이 커밋 SHA로 고정되지 않음: {target}"
+
+
+@pytest.mark.parametrize("wf", _workflow_files(), ids=lambda p: p.name)
+def test_P9_checkout_disables_persist_credentials(wf: Path):
+    """actions/checkout을 쓰는 모든 스텝은 persist-credentials: false를 지정한다."""
+    lines = wf.read_text(encoding="utf-8").splitlines()
+    for idx, line in enumerate(lines):
+        code = _strip_yaml_comment(line)
+        if "uses: actions/checkout@" not in code:
+            continue
+        window = "\n".join(_strip_yaml_comment(l) for l in lines[idx : idx + 8])
+        assert re.search(r"persist-credentials:\s*false", window), (
+            f"{wf.name}:{idx + 1}의 actions/checkout에 persist-credentials: false 누락"
+        )
+
+
+@pytest.mark.parametrize("wf", _workflow_files(), ids=lambda p: p.name)
+def test_P9_aws_workflows_use_oidc_and_account_masking(wf: Path):
+    """AWS 자격 증명을 사용하는 워크플로는 OIDC(id-token: write, role-to-assume)와 계정 마스킹을 쓴다."""
+    text = wf.read_text(encoding="utf-8")
+    if "aws-actions/configure-aws-credentials@" not in text:
+        return
+    assert re.search(r"id-token:\s*write", text), f"{wf.name}에 id-token: write 권한 누락"
+    assert re.search(r"role-to-assume:\s*\$\{\{\s*(?:env|secrets)\.", text), (
+        f"{wf.name}에 OIDC role-to-assume 설정 누락"
+    )
+    assert re.search(r"mask-aws-account-id:\s*true", text), f"{wf.name}에 mask-aws-account-id: true 누락"
+
+
+def test_P9_drift_workflow_meets_sta12_and_operations_contract():
+    """drift.yml이 STA-12 및 operations.md 4절의 기준을 모두 충족한다."""
+    assert DRIFT_YML.is_file(), "drift.yml 파일이 없음"
+    text = DRIFT_YML.read_text(encoding="utf-8")
+
+    required_snippets = [
+        "schedule:",
+        "workflow_dispatch:",
+        "group: terraform-plan-envs-prod",
+        "cancel-in-progress: false",
+        "-refresh-only",
+        "-detailed-exitcode",
+        "-lock-timeout=5m",
+        "-lockfile=readonly",
+        "scripts/plan_summary.py summary",
+        "scripts/plan_summary.py redact",
+        "<!-- terraform-drift-envs-prod -->",
+    ]
+    for snippet in required_snippets:
+        assert snippet in text, f"drift.yml에 필수 요소 누락: {snippet}"
+
+    # drift 감지는 읽기 전용이어야 하며 apply를 호출하지 않음
+    for line in text.splitlines():
+        code = _strip_yaml_comment(line)
+        assert "terraform" not in code or " apply" not in code, f"drift.yml에 terraform apply 호출 금지: {line}"
+
+    # bootstrap/ci_plan_role.tf가 dev 기준 OIDC 토큰(schedule·workflow_dispatch)을 허용하는지 확인
+    role_text = CI_PLAN_ROLE_TF.read_text(encoding="utf-8")
+    assert ":ref:refs/heads/dev" in role_text, "ci_plan_role.tf에 dev 기준 OIDC sub 조건 누락"
