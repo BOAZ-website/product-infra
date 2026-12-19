@@ -74,6 +74,7 @@
 - drift 판정: `terraform plan -refresh-only -detailed-exitcode`로 원격 자원과 state의 차이만 봄(종료 코드 2 = drift). 미배포 구성 변경은 별도 기준으로 비교함: `origin/dev` 최신 커밋의 일반 plan을 따로 실행해 마지막 apply 커밋 이후 머지된 변경을 확인하고 drift로 세지 않음. 고정 커밋의 일반 plan으로 미배포 변경을 판단하지 않음(drift 되돌림이 섞일 수 있음)
 - 방식: 별도 워크플로(schedule + workflow_dispatch). plan 잡과 같은 OIDC 읽기 전용 역할·백엔드·`-lock-timeout=5m`을 씀. concurrency 그룹은 `terraform-drift-envs-prod`로 따로 둠(같은 그룹이면 PR push가 대기 중인 정기 점검을 취소함. state 동시 접근은 state 잠금이 막음). 결과는 `plan_summary.py` 마스킹 요약만 이슈로 올림(라벨로 중복 방지). 구현 전까지는 당번이 같은 기준(고정 커밋, refresh-only)으로 주 1회 수동 점검함
 - plan 실패 처리(종료 코드 1): 인증·잠금·provider 오류 등으로 plan이 실패하면 drift 여부를 판정할 수 없으므로 그 주 점검은 미완료로 봄. 수동 점검에서도 당번이 당일 인프라 담당에게 알리고, 점검 이슈에 실행 시각·고정 커밋 SHA·마스킹한 오류 요약(`plan_summary.py`의 `redact()`를 거친 오류 첫 줄)을 증적으로 남김. 원인을 고친 뒤 같은 기준으로 다시 실행하고, 결과(종료 코드 0 또는 2)를 같은 이슈에 이어 적음
+- apply와 겹친 점검: 점검이 대기하는 동안 다른 apply가 state를 갱신하면, 점검은 시작 때의 기준 커밋으로 새 state를 읽게 되어 결과를 믿을 수 없음. 점검 실행 시간대에 apply가 끝났으면 그 점검 결과는 쓰지 않고, `LAST_APPLIED_SHA`를 새 apply 커밋으로 갱신한 뒤 다시 실행함
 - drift 처리: 당번 엔지니어가 영업일 2일 안에 판정하고 5일 안에 종결함. 콘솔 선조치 건은 사후 PR로 코드에 반영함. 원인 불명이면 CloudTrail 확인 후 코드 수용 또는 콘솔 되돌림(일반 PR → `Apply Ready` → 재plan·게이트 → apply). 보호 자원 delete·replace는 PM + apply 권한자 2인 승인 전 apply 금지
 
 ## 5. state 잠금 고착 해제 (C)

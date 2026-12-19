@@ -92,7 +92,9 @@ def test_P9_checkout_disables_persist_credentials(wf: Path):
         code = _strip_yaml_comment(line)
         if "uses: actions/checkout@" not in code:
             continue
-        window = "\n".join(_strip_yaml_comment(l) for l in lines[idx : idx + 8])
+        # 같은 스텝 안(다음 "- " 스텝 시작 전)만 검사해 다음 스텝의 문자열로 통과하지 않게 함
+        end = next((j for j in range(idx + 1, len(lines)) if lines[j].lstrip().startswith("- ")), len(lines))
+        window = "\n".join(_strip_yaml_comment(step_line) for step_line in lines[idx:end])
         assert re.search(r"persist-credentials:\s*false", window), (
             f"{wf.name}:{idx + 1}의 actions/checkout에 persist-credentials: false 누락"
         )
@@ -111,10 +113,28 @@ def test_P9_aws_workflows_use_oidc_and_account_masking(wf: Path):
     assert re.search(r"mask-aws-account-id:\s*true", text), f"{wf.name}에 mask-aws-account-id: true 누락"
 
 
+def _plan_sub_values(tf_text: str) -> list[str]:
+    """ci_plan_trust의 sub 조건 values에 실제로 적힌 값(주석 제외)."""
+    code = "\n".join(line.split("#", 1)[0] for line in tf_text.splitlines())
+    m = re.search(r'variable\s*=\s*"token\.actions\.githubusercontent\.com:sub"\s*values\s*=\s*\[(.*?)\]', code, re.S)
+    assert m, "sub 조건 values를 찾지 못함"
+    return re.findall(r'"([^"]+)"', m.group(1))
+
+
+def test_P9_plan_sub_values_ignore_comments():
+    """주석에만 dev 참조가 있으면 실패하고, values에 있으면 통과한다(회귀)."""
+    real = 'variable = "token.actions.githubusercontent.com:sub"\n values = [\n "p:pull_request",\n "p:ref:refs/heads/dev",\n ]'
+    commented = 'variable = "token.actions.githubusercontent.com:sub"\n values = [\n "p:pull_request",\n # "p:ref:refs/heads/dev",\n ]'
+    assert any(v.endswith(":ref:refs/heads/dev") for v in _plan_sub_values(real))
+    assert not any(v.endswith(":ref:refs/heads/dev") for v in _plan_sub_values(commented))
+
+
 def test_P9_drift_workflow_meets_sta12_and_operations_contract():
     """drift.yml이 STA-12 및 operations.md 4절의 기준을 모두 충족한다."""
     assert DRIFT_YML.is_file(), "drift.yml 파일이 없음"
-    text = DRIFT_YML.read_text(encoding="utf-8")
+    # 주석에 적힌 문자열로 통과하지 않도록 주석을 뺀 본문만 검사함
+    text = "\n".join(_strip_yaml_comment(line) for line in DRIFT_YML.read_text(encoding="utf-8").splitlines())
+    assert re.search(r"plan -refresh-only -detailed-exitcode[^\n]*-lock-timeout=5m", text), "drift plan 명령에 필수 옵션 누락"
 
     required_snippets = [
         "schedule:",
@@ -125,14 +145,17 @@ def test_P9_drift_workflow_meets_sta12_and_operations_contract():
         "-detailed-exitcode",
         "-lock-timeout=5m",
         "-lockfile=readonly",
-        "scripts/plan_summary.py drift",
+        'reporter/plan_summary.py" drift',
         "git merge-base --is-ancestor",
         "failure()",
-        "scripts/plan_summary.py redact",
+        'reporter/plan_summary.py" redact',
         "<!-- terraform-drift-envs-prod -->",
     ]
     for snippet in required_snippets:
         assert snippet in text, f"drift.yml에 필수 요소 누락: {snippet}"
+
+    # 요약기는 기준 커밋 checkout 전에 보존한 dev 최신 버전을 씀
+    assert text.index('cp scripts/plan_summary.py') < text.index('git checkout --quiet --detach'), "요약기 보존이 checkout보다 먼저여야 함"
 
     # drift 감지는 읽기 전용이어야 하며 apply를 호출하지 않음
     for line in text.splitlines():
@@ -141,4 +164,6 @@ def test_P9_drift_workflow_meets_sta12_and_operations_contract():
 
     # bootstrap/ci_plan_role.tf가 dev 기준 OIDC 토큰(schedule·workflow_dispatch)을 허용하는지 확인
     role_text = CI_PLAN_ROLE_TF.read_text(encoding="utf-8")
-    assert ":ref:refs/heads/dev" in role_text, "ci_plan_role.tf에 dev 기준 OIDC sub 조건 누락"
+    values = _plan_sub_values(role_text)
+    assert any(v.endswith(":ref:refs/heads/dev") for v in values), "ci_plan_role.tf sub values에 dev 기준 조건 누락"
+    assert all(v.endswith((":pull_request", ":ref:refs/heads/dev")) for v in values), f"허용 밖 sub 값: {values}"

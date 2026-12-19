@@ -81,6 +81,10 @@ jobs:
             echo "::error::기준 커밋이 dev 이력에 없음(${source}). 머지되지 않은 코드는 점검에 쓰지 않음."
             exit 1
           fi
+          # 요약·마스킹 도구는 dev 최신 버전을 보존해 씀. 기준 커밋이 오래되면 그 커밋의 plan_summary.py에 drift 명령이 없을 수 있음.
+          # Terraform 구성만 기준 커밋을 씀
+          mkdir -p "${RUNNER_TEMP}/reporter"
+          cp scripts/plan_summary.py "${RUNNER_TEMP}/reporter/plan_summary.py"
           git checkout --quiet --detach "${target}"
           echo "target=${target}" >> "$GITHUB_OUTPUT"
           echo "source=${source}" >> "$GITHUB_OUTPUT"
@@ -135,7 +139,7 @@ jobs:
               echo "${stage}"
               echo
               echo '```text'
-              grep -E 'Error|error' "${log_file}" | head -n 20 | python3 scripts/plan_summary.py redact
+              grep -E 'Error|error' "${log_file}" | head -n 20 | python3 "${RUNNER_TEMP}/reporter/plan_summary.py" redact
               echo '```'
             } > "${summary}"
             echo "status=error" >> "$GITHUB_OUTPUT"
@@ -158,7 +162,7 @@ jobs:
           elif [ "${plan_rc}" -eq 2 ]; then
             terraform -chdir="${TF_DIR}" show -json "${work}/plan.bin" > "${work}/plan.json" 2> "${work}/show.log" \
               || record_failure "terraform show 실패" "${work}/show.log"
-            python3 scripts/plan_summary.py drift "${work}/plan.json" > "${summary}"
+            python3 "${RUNNER_TEMP}/reporter/plan_summary.py" drift "${work}/plan.json" > "${summary}"
             echo "status=drift" >> "$GITHUB_OUTPUT"
             echo "exit_code=2" >> "$GITHUB_OUTPUT"
             exit 0
@@ -168,7 +172,8 @@ jobs:
 
       - name: drift·실패 결과 이슈 기록
         # 인증·설정 등 앞 단계 실패도 추적 이슈로 남김(failure())
-        if: always() && (failure() || steps.drift.outputs.status == 'drift' || steps.drift.outputs.status == 'error')
+        # 정상(clean) 결과는 열린 추적 이슈가 있을 때만 그 이슈에 복구 결과로 남김(operations.md 4절 재점검 기록)
+        if: always() && (failure() || steps.drift.outputs.status != '')
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           DRIFT_STATUS: ${{ steps.drift.outputs.status }}
@@ -188,7 +193,9 @@ jobs:
             const MARKER = '<!-- terraform-drift-envs-prod -->';
             const { owner, repo } = context.repo;
 
-            const statusText = status === 'drift'
+            const statusText = status === 'clean'
+              ? '재점검 결과 drift 없음 (종료 코드 0)'
+              : status === 'drift'
               ? '원격 자원과 state 차이(drift) 감지 (종료 코드 2)'
               : status === 'error'
                 ? 'drift 점검 plan 실행 실패 (종료 코드 1, 점검 미완료)'
@@ -216,6 +223,11 @@ jobs:
             const existing = openIssues.find(
               (issue) => !issue.pull_request && issue.body && issue.body.includes(MARKER)
             );
+
+            if (status === 'clean' && !existing) {
+              core.info('drift 없음. 열린 추적 이슈가 없어 기록하지 않습니다.');
+              return;
+            }
 
             if (existing) {
               await github.rest.issues.createComment({
