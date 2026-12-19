@@ -22,24 +22,53 @@ def test_apply_workflow_requires_environment_approval_and_separate_role():
     text = APPLY_YML.read_text(encoding="utf-8")
     assert re.search(r"environment:\s*production\b", text)
     assert "secrets.AWS_APPLY_ROLE_ARN" in text
-    assert "secrets.AWS_PLAN_ROLE_ARN" not in text
-    assert "group: terraform-plan-envs-prod" in text
+    # plan·drift와 그룹을 나눠 대기 중 실행이 서로 취소되지 않게 함
+    assert "group: terraform-apply-envs-prod" in text
+    assert "group: terraform-plan-envs-prod" not in text
     assert "cancel-in-progress: false" in text
     assert re.search(r"id-token:\s*write", text)
     assert re.search(r"mask-aws-account-id:\s*true", text)
     assert "pull_request_target" not in text
 
 
+def _code(text: str) -> str:
+    """YAML 주석 줄을 뺀 본문(주석 속 문자열로 순서 검사가 통과하지 않게 함)."""
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
 def test_apply_workflow_runs_plan_gate_before_saved_plan_apply():
-    """apply.yml은 plan_gate.py를 먼저 통과시킨 뒤 저장된 plan.bin만 apply한다."""
-    text = APPLY_YML.read_text(encoding="utf-8")
-    gate_pos = text.find("scripts/plan_gate.py")
-    apply_pos = text.find('apply -input=false -no-color -lock-timeout=5m "${work}/plan.bin"')
-    assert gate_pos != -1, "plan_gate.py 호출 누락"
-    assert apply_pos != -1, "저장된 plan.bin 적용 명령 누락"
-    assert gate_pos < apply_pos, "plan_gate.py는 terraform apply보다 먼저 실행돼야 함"
-    non_comment = "\n".join(line.split("#", 1)[0] for line in text.splitlines())
-    assert "-auto-approve" not in non_comment, "저장 plan 없이 -auto-approve를 쓰지 않음"
+    """apply 잡은 지문 비교와 plan_gate.py를 먼저 통과시킨 뒤 저장된 plan.bin만 apply한다."""
+    code = _code(APPLY_YML.read_text(encoding="utf-8"))
+    apply_job = code[code.index("\n  apply:"):]
+    fp_pos = apply_job.find('"${now}" != "${APPROVED_FINGERPRINT}"')
+    gate_pos = apply_job.find("python3 scripts/plan_gate.py")
+    apply_pos = apply_job.find('apply -input=false -no-color -lock-timeout=5m "${work}/plan.bin"')
+    assert -1 not in (fp_pos, gate_pos, apply_pos), "지문 비교·게이트·저장 plan 적용 중 누락"
+    assert fp_pos < gate_pos < apply_pos, "지문 비교 → 게이트 → apply 순서여야 함"
+    assert "-auto-approve" not in code, "저장 plan 없이 -auto-approve를 쓰지 않음"
+
+
+def test_approval_waits_after_plan_summary():
+    """승인 전 plan 잡이 요약·게이트·지문을 만들고, 승인(environment)은 apply 잡에만 있다."""
+    code = _code(APPLY_YML.read_text(encoding="utf-8"))
+    plan_job = code[code.index("\n  plan:"):code.index("\n  apply:")]
+    apply_job = code[code.index("\n  apply:"):]
+    assert "environment:" not in plan_job
+    assert "secrets.AWS_PLAN_ROLE_ARN" in plan_job and "secrets.AWS_APPLY_ROLE_ARN" not in plan_job
+    assert "plan_summary.py summary" in plan_job and "plan_gate.py" in plan_job
+    assert "plan_fingerprint.py" in plan_job and "fingerprint:" in plan_job
+    assert re.search(r"environment:\s*production\b", apply_job)
+    assert "needs: [precheck, plan]" in apply_job
+
+
+def test_apply_workflow_enforces_dev_branch_group_and_freeze():
+    """dev만 허용, -target 그룹 하나, apply-group.sh 동결 그룹 판정, 동결 기간 승인 기록 필요."""
+    code = _code(APPLY_YML.read_text(encoding="utf-8"))
+    assert '"${GITHUB_REF}" != "refs/heads/dev"' in code
+    assert "refs/heads/main" not in code
+    assert "APPLY_GROUP_CHECK_ONLY=1 bash scripts/apply-group.sh" in code
+    assert code.count('"-target=module.${GROUP}"') == 3, "plan 잡·apply 잡·사후 plan 모두 같은 대상"
+    assert "vars.APPLY_FREEZE_PERIOD" in code and "FREEZE_APPROVAL" in code
 
 
 def test_ci_apply_role_pins_production_environment_without_wildcard():
@@ -68,3 +97,18 @@ def test_apply_role_can_plan_and_denies_data_plane_like_plan_role():
     for action in ("kms:GenerateDataKey*", "logs:StartQuery", "ec2:GetConsoleOutput", "dynamodb:Scan"):
         assert f'"{action}"' in text, f"Deny 누락: {action}"
     assert "DenyObjectReadOutsideState" in text
+
+
+def test_apply_group_check_only_mode_shares_frozen_rule(tmp_path):
+    """apply.yml이 쓰는 check-only 모드가 동결 그룹을 막고 일반 그룹은 통과시킨다."""
+    import os
+    import subprocess
+
+    script = ROOT / "scripts" / "apply-group.sh"
+    env = {**os.environ, "APPLY_GROUP_CHECK_ONLY": "1"}
+    env.pop("ALLOW_FROZEN_GROUP", None)
+    run = lambda g, **e: subprocess.run(["bash", str(script), g], env={**env, **e}, capture_output=True).returncode  # noqa: E731
+    assert run("iam") == 0
+    assert run("compute") == 3
+    assert run("compute", ALLOW_FROZEN_GROUP="1") == 0
+    assert run("unknown") == 2
