@@ -1,0 +1,118 @@
+"""시즌 종료(off) 2단계 apply 순서 제어 통합 테스트 (SEA-03, Property 5).
+
+- SEA-03-01: 1단계(origin EC2-A 복귀) 완료 및 CloudFront Deployed 확인 전 2단계(ALB 삭제) 차단
+- SEA-03-02: 최종 off 상태가 SEA-01 모델(EC2-B stopped·기능 태그 없음·EC2-A만 대상·Multi-AZ 꺼짐)과 일치
+- SEA-03-04: Property 5 통합 테스트 및 출력 마스킹 검증
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from scripts import check_season_off_gate as off_gate
+
+ROOT = Path(__file__).resolve().parents[2]
+LOCALS_TF = ROOT / "envs" / "prod" / "locals.tf"
+
+FAKE_EC2_DOMAIN = "fake-ec2-origin.example.invalid"
+FAKE_ALB_DOMAIN = "fake-alb-origin.example.invalid"
+FAKE_DIST_ID = "fake-dist-id"
+
+
+def _ready_facts() -> off_gate.OffGateFacts:
+    return off_gate.OffGateFacts(
+        configured_api_origin="ec2",
+        distribution_status="Deployed",
+        origin_domains=(FAKE_EC2_DOMAIN,),
+        origin_ports=(8080,),
+        expected_ec2_domain=FAKE_EC2_DOMAIN,
+        expected_ec2_port=8080,
+    )
+
+
+def test_P5_stage2_passes_only_after_ec2_origin_and_deployed_status():
+    """Property 5: origin이 EC2-A:8080으로 복귀하고 CloudFront가 Deployed일 때만 2단계가 통과한다."""
+    violations = off_gate.evaluate(_ready_facts())
+    assert violations == []
+    assert "통과" in off_gate.render(violations)
+
+
+@pytest.mark.parametrize("status", ["InProgress", "", "Pending"])
+def test_P5_stage2_is_blocked_before_cloudfront_deployed(status: str):
+    """Property 5: CloudFront 배포가 Deployed가 아니면(InProgress 등) ALB 삭제 2단계를 차단한다."""
+    facts = off_gate.OffGateFacts(**{**_ready_facts().__dict__, "distribution_status": status})
+    violations = off_gate.evaluate(facts)
+    assert [v.rule for v in violations] == ["O2"]
+    assert "502" in off_gate.render(violations)
+
+
+def test_P5_stage2_is_blocked_if_api_origin_variable_is_still_alb():
+    """Property 5: season.auto.tfvars의 api_origin이 아직 alb이면 2단계를 차단한다."""
+    facts = off_gate.OffGateFacts(**{**_ready_facts().__dict__, "configured_api_origin": "alb"})
+    violations = off_gate.evaluate(facts)
+    assert [v.rule for v in violations] == ["O1"]
+
+
+def test_P5_stage2_is_blocked_if_live_origin_still_points_to_alb_or_wrong_port():
+    """Property 5: 실제 CloudFront origin이 ALB이거나 포트가 8080이 아니면 2단계를 차단한다."""
+    alb_origin = off_gate.OffGateFacts(
+        **{**_ready_facts().__dict__, "origin_domains": (FAKE_ALB_DOMAIN,), "origin_ports": (80,)}
+    )
+    violations = off_gate.evaluate(alb_origin)
+    assert [v.rule for v in violations] == ["O3"]
+    rendered = off_gate.render(violations)
+    assert FAKE_ALB_DOMAIN not in rendered
+    assert FAKE_EC2_DOMAIN not in rendered
+
+    multi_origin = off_gate.OffGateFacts(
+        **{**_ready_facts().__dict__, "origin_domains": (FAKE_EC2_DOMAIN, FAKE_ALB_DOMAIN), "origin_ports": (8080, 80)}
+    )
+    assert [v.rule for v in off_gate.evaluate(multi_origin)] == ["O3"]
+
+
+def test_P5_collect_reads_ssm_and_cloudfront_status(tmp_path: Path):
+    """collect()가 season.auto.tfvars·SSM·CloudFront get-distribution을 조합해 OffGateFacts를 만든다."""
+    tfvars = tmp_path / "season.auto.tfvars"
+    tfvars.write_text('season_capacity = "on"\napi_origin      = "ec2"\n', encoding="utf-8")
+
+    def fake_run(args: list[str]) -> dict:
+        if args[:2] == ["ssm", "get-parameters"]:
+            return {
+                "Parameters": [
+                    {"Name": "/boaz/infra/CLOUDFRONT_DIST_ID", "Type": "String", "Value": FAKE_DIST_ID},
+                    {"Name": "/boaz/infra/EC2_A_DOMAIN", "Type": "String", "Value": FAKE_EC2_DOMAIN},
+                    {"Name": "/boaz/infra/EC2_A_PORT", "Type": "String", "Value": "8080"},
+                ]
+            }
+        if args[:2] == ["cloudfront", "get-distribution"]:
+            return {
+                "Distribution": {
+                    "Status": "Deployed",
+                    "DistributionConfig": {
+                        "Origins": {
+                            "Items": [
+                                {
+                                    "DomainName": FAKE_EC2_DOMAIN,
+                                    "CustomOriginConfig": {"HTTPPort": 8080},
+                                }
+                            ]
+                        }
+                    },
+                }
+            }
+        raise AssertionError(f"예상하지 못한 호출: {args}")
+
+    facts = off_gate.collect(run=fake_run, tfvars_path=tfvars)
+    assert off_gate.evaluate(facts) == []
+
+
+def test_P5_locals_off_state_matches_sea03_final_state():
+    """SEA-03-02: envs/prod/locals.tf의 off 상태 정의가 최종 평시 기대 상태와 일치한다."""
+    text = LOCALS_TF.read_text(encoding="utf-8")
+    assert "alb_enabled           = false" in text
+    assert 'ec2_b_state           = "stopped"' in text
+    assert "ec2_b_functional_tags = {}" in text
+    assert 'target_keys           = ["ec2_a"]' in text
+    assert "rds_multi_az          = false" in text
