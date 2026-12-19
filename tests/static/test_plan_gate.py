@@ -140,6 +140,40 @@ def test_G4_obs_exception_does_not_cover_other_obs_resources():
     assert rules(plan_gate.evaluate(plan(change))) == ["G4"]
 
 
+def season_alb(rtype="aws_lb", actions=None, reason="delete_because_count_index", address=None):
+    change = rc(rtype, actions or ["delete"], name="api[0]")
+    change["address"] = address or f"module.compute.{rtype}.api[0]"
+    change["action_reason"] = reason
+    return change
+
+
+def season_plan(*changes, capacity="off", origin="ec2"):
+    p = plan(*changes)
+    p["variables"] = {"season_capacity": {"value": capacity}, "api_origin": {"value": origin}}
+    return p
+
+
+def test_G4_season_off_alb_and_listener_delete_passes():
+    # SEA-03 2단계: off·ec2 최종 상태에서 count 감소로 ALB·리스너만 지우는 plan은 통과
+    assert plan_gate.evaluate(season_plan(season_alb(), season_alb("aws_lb_listener"))) == []
+
+
+@pytest.mark.parametrize(
+    "p",
+    [
+        season_plan(season_alb(), capacity="on"),  # 시즌 중
+        season_plan(season_alb(), origin="alb"),  # origin이 아직 ALB
+        plan(season_alb()),  # 변수 정보 없음
+        season_plan(season_alb(actions=["delete", "create"])),  # 교체
+        season_plan(season_alb(reason="delete_because_no_resource_config")),  # 다른 사유
+        season_plan(season_alb(address="module.net.aws_lb.api[0]")),  # 다른 모듈
+        season_plan(season_alb("aws_lb_target_group")),  # Target Group은 예외 아님
+    ],
+)
+def test_G4_season_alb_exception_is_narrow(p):
+    assert rules(plan_gate.evaluate(p)) == ["G4"]
+
+
 def test_G1_data_source_ignored():
     assert plan_gate.evaluate(plan(rc("aws_instance", ["delete"], mode="data"))) == []
 
