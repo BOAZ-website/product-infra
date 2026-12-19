@@ -1,0 +1,192 @@
+"""배포 workflow 계약 검사 스크립트 (STA-10, Property 8).
+
+backend·frontend·frontend_admin 배포 workflow가 참조하는 AWS 자원 이름·ARN이
+Terraform 구성(또는 terraform output -json)과 일치하는지 비교한다.
+
+- 비교 대상은 자원 이름·ARN으로 한정한다(배포 방식 변경과 충돌 방지, STA-10-01).
+- 공개 저장소 규칙에 따라 출력 시 scripts/plan_summary.py의 redact()로 민감 식별자를 마스킹한다.
+- cdn(CloudFront 배포 ID) 항목은 CDN-02 완료 후 output과 연결한다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from scripts import plan_summary
+
+ROOT = Path(__file__).resolve().parents[1]
+PROD_DIR = ROOT / "envs" / "prod"
+
+# 현재 import 완료된 iam·storage·deploy 그룹 기준 배포 계약 키(자원 이름·ARN만 비교)
+CONTRACT_KEYS = (
+    "backend_codedeploy_app",
+    "backend_codedeploy_group",
+    "backend_bundle_bucket",
+    "backend_deploy_role_name",
+    "frontend_www_bucket",
+    "frontend_deploy_role_name",
+    "frontend_admin_bucket",
+    "frontend_admin_deploy_role_name",
+)
+
+# CDN-02 완료 뒤 추가되는 선택 계약 키(output/workflow 양쪽에 모두 있을 때 비교)
+OPTIONAL_CONTRACT_KEYS = (
+    "frontend_www_distribution_id",
+    "frontend_admin_distribution_id",
+    "backend_deploy_role_arn",
+    "frontend_deploy_role_arn",
+    "frontend_admin_deploy_role_arn",
+)
+
+
+@dataclass(frozen=True)
+class ContractMismatch:
+    key: str
+    expected: str | None
+    actual: str | None
+    reason: str
+
+
+def _extract_hcl_string(text: str, pattern: str, label: str) -> str:
+    m = re.search(pattern, text)
+    if not m:
+        raise ValueError(f"Terraform 구성에서 {label} 값을 찾지 못함")
+    return m.group(1)
+
+
+def load_terraform_contract_from_code(prod_dir: Path = PROD_DIR) -> dict[str, str]:
+    """envs/prod/{deploy,storage,iam}.tf에서 현재 배포 계약 자원 이름을 추출한다."""
+    deploy_tf = (prod_dir / "deploy.tf").read_text(encoding="utf-8")
+    storage_tf = (prod_dir / "storage.tf").read_text(encoding="utf-8")
+    iam_tf = (prod_dir / "iam.tf").read_text(encoding="utf-8")
+
+    return {
+        "backend_codedeploy_app": _extract_hcl_string(
+            deploy_tf, r'application\s*=\s*"([^"]+)"', "deploy.application"
+        ),
+        "backend_codedeploy_group": _extract_hcl_string(
+            deploy_tf, r'deployment_group\s*=\s*"([^"]+)"', "deploy.deployment_group"
+        ),
+        "backend_bundle_bucket": _extract_hcl_string(
+            storage_tf, r'bundle\s*=\s*\{\s*name\s*=\s*"([^"]+)"', "storage.bundle.name"
+        ),
+        "frontend_www_bucket": _extract_hcl_string(
+            storage_tf, r'www\s*=\s*\{\s*name\s*=\s*"([^"]+)"', "storage.www.name"
+        ),
+        "frontend_admin_bucket": _extract_hcl_string(
+            storage_tf, r'admin\s*=\s*\{\s*name\s*=\s*"([^"]+)"', "storage.admin.name"
+        ),
+        "backend_deploy_role_name": _extract_hcl_string(
+            iam_tf, r'backend\s*=\s*"([^"]+)"', "iam.roles.backend"
+        ),
+        "frontend_deploy_role_name": _extract_hcl_string(
+            iam_tf, r'frontend\s*=\s*"([^"]+)"', "iam.roles.frontend"
+        ),
+        "frontend_admin_deploy_role_name": _extract_hcl_string(
+            iam_tf, r'frontend_admin\s*=\s*"([^"]+)"', "iam.roles.frontend_admin"
+        ),
+    }
+
+
+def extract_backend_cd_contract(cd_yml_text: str) -> dict[str, str]:
+    """backend/.github/workflows/cd.yml 본문에서 이름·ARN 참조 값만 추출한다.
+
+    배포 방식(--deployment-config-name 등)은 비교 대상에서 제외한다(STA-10-01).
+    """
+    result: dict[str, str] = {}
+
+    if m := re.search(r"--application-name\s+([A-Za-z0-9._-]+)", cd_yml_text):
+        result["backend_codedeploy_app"] = m.group(1)
+    if m := re.search(r"--deployment-group-name\s+([A-Za-z0-9._-]+)", cd_yml_text):
+        result["backend_codedeploy_group"] = m.group(1)
+    if m := re.search(r"s3://([a-z0-9.-]+)/", cd_yml_text):
+        result["backend_bundle_bucket"] = m.group(1)
+    elif m := re.search(r"--s3-location\s+bucket=([a-z0-9.-]+)", cd_yml_text):
+        result["backend_bundle_bucket"] = m.group(1)
+    if m := re.search(r"role-to-assume:\s*(arn:aws:iam::[0-9]{12}:role/([A-Za-z0-9+=,.@_-]+))", cd_yml_text):
+        result["backend_deploy_role_arn"] = m.group(1)
+        result["backend_deploy_role_name"] = m.group(2)
+
+    return result
+
+
+def normalize_tf_outputs(raw_outputs: dict[str, object]) -> dict[str, str]:
+    """`terraform output -json` 형식({"key": {"value": ...}}) 또는 평탄한 dict를 표준화한다."""
+    normalized: dict[str, str] = {}
+    for key, val in raw_outputs.items():
+        if isinstance(val, dict) and "value" in val:
+            val = val["value"]
+        if isinstance(val, str):
+            normalized[key] = val
+    return normalized
+
+
+def compare_contracts(
+    terraform_values: dict[str, str],
+    workflow_values: dict[str, str],
+    required_keys: tuple[str, ...] = CONTRACT_KEYS,
+) -> list[ContractMismatch]:
+    """Terraform 기준 값과 workflow 참조 값을 비교해 불일치 목록을 반환한다."""
+    mismatches: list[ContractMismatch] = []
+
+    for key in required_keys:
+        tf_val = terraform_values.get(key)
+        wf_val = workflow_values.get(key)
+        if tf_val is None:
+            mismatches.append(ContractMismatch(key, None, wf_val, "Terraform 기준 값 누락"))
+        elif wf_val is None:
+            mismatches.append(ContractMismatch(key, tf_val, None, "workflow 참조 값 누락"))
+        elif tf_val != wf_val:
+            mismatches.append(ContractMismatch(key, tf_val, wf_val, "값 불일치"))
+
+    # 선택 계약 키는 양쪽 중 하나라도 ARN/ID가 지정돼 비교 가능한 경우에만 검증
+    for key in OPTIONAL_CONTRACT_KEYS:
+        if key in terraform_values and key in workflow_values:
+            if terraform_values[key] != workflow_values[key]:
+                mismatches.append(
+                    ContractMismatch(key, terraform_values[key], workflow_values[key], "선택 계약 값 불일치")
+                )
+
+    return mismatches
+
+
+def render_report(mismatches: list[ContractMismatch]) -> str:
+    """불일치 보고서를 공개 저장소 마스킹 규칙에 맞춰 문자열로 만든다."""
+    if not mismatches:
+        return "배포 workflow 계약 검사 통과: 불일치 0건"
+    lines = [f"배포 workflow 계약 불일치 {len(mismatches)}건:"]
+    for item in mismatches:
+        exp = plan_summary.redact(str(item.expected)) if item.expected is not None else "<없음>"
+        act = plan_summary.redact(str(item.actual)) if item.actual is not None else "<없음>"
+        lines.append(f"- {item.key}: {item.reason} (terraform={exp}, workflow={act})")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Terraform 배포 workflow 계약 검사 (STA-10)")
+    parser.add_argument("--workflow-json", type=Path, required=True, help="workflow 참조 값 JSON 파일")
+    parser.add_argument(
+        "--tf-output-json",
+        type=Path,
+        help="terraform output -json 파일(생략 시 envs/prod/*.tf에서 추출)",
+    )
+    args = parser.parse_args(argv)
+
+    tf_values = (
+        normalize_tf_outputs(json.loads(args.tf_output_json.read_text(encoding="utf-8")))
+        if args.tf_output_json
+        else load_terraform_contract_from_code()
+    )
+    wf_values = json.loads(args.workflow_json.read_text(encoding="utf-8"))
+    mismatches = compare_contracts(tf_values, wf_values)
+    print(render_report(mismatches))
+    return 0 if not mismatches else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
