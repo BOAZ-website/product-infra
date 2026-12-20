@@ -4,6 +4,7 @@
 # - 시즌 상태(var.alb_enabled)를 따름. 시즌이 아니면 season-down 뒤 모양이고, 시즌이면 "6. ALB" 구역과 경보 상태 위젯의 시즌 경보 2개(ALB 정상 서버 수, EC2-B 에이전트 데이터 누락)를 더 그림
 #   ALB·대상 그룹은 season-up.sh가 만들어 Terraform 자원이 아니므로 시즌일 때만 이름으로 조회해 ARN 접미사를 템플릿에 넘김(접미사는 ALB를 다시 만들 때마다 바뀜). 시즌 경보 2개는 콘솔로 만들고 지우며, 대시보드는 이름만 참조함(런북 6-2)
 # - 무료 범위(대시보드마다 수식을 뺀 지표 50개)를 넘지 않게 함. 위젯·지표를 더할 때 이 수를 확인함
+#   예외: 시즌 모양은 위젯별로 세면 53개(평시 50개). 시즌 동안만 허용함(decisions.md "응답 지연 경보·임시 SLO·평가 저장 지표", 2026-12-20 #174)
 
 # www 웹 ACL 이름을 찾으려고 조회만 함(api는 alarms.tf의 data.aws_cloudfront_distribution.api)
 data "aws_cloudfront_distribution" "www" {
