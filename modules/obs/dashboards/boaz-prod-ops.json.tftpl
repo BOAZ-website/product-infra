@@ -33,13 +33,73 @@
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-ec2-a-agent-data-missing",
           "arn:aws:cloudwatch:us-east-1:${account_id}:alarm:boaz-prod-cloudfront-api-502-504-count",
           "arn:aws:cloudwatch:us-east-1:${account_id}:alarm:boaz-prod-cloudfront-api-5xx-rate-high",
-          "arn:aws:cloudwatch:us-east-1:${account_id}:alarm:boaz-prod-waf-api-rate-limit-blocked"
+          "arn:aws:cloudwatch:us-east-1:${account_id}:alarm:boaz-prod-waf-api-rate-limit-blocked",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-api-latency-p95-high",
+          "arn:aws:cloudwatch:us-east-1:${account_id}:alarm:boaz-prod-cloudfront-www-4xx-count"
         ],
         "sortBy": "stateUpdatedTimestamp"
       },
       "x": 0,
       "y": 2,
-      "width": 24,
+      "width": 14,
+      "height": 4
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "가용성 SLI (선택한 기간 전체, 임시 SLO)",
+        "region": "ap-northeast-2",
+        "view": "singleValue",
+        "setPeriodToTimeRange": true,
+        "sparkline": false,
+        "period": 300,
+        "metrics": [
+          [
+            "BOAZ/Api",
+            "ApiRoutedRequests",
+            {
+              "id": "m1",
+              "stat": "Sum",
+              "visible": false
+            }
+          ],
+          [
+            "BOAZ/Api",
+            "Api5xx",
+            {
+              "id": "m2",
+              "stat": "Sum",
+              "visible": false
+            }
+          ],
+          [
+            "BOAZ/HealthCheck",
+            "ApiHealthy",
+            {
+              "id": "m3",
+              "stat": "Average",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "100 * (m1 - FILL(m2, 0)) / m1",
+              "id": "e1",
+              "label": "요청 성공률 % (시즌 목표 99.9, 앱 기준)"
+            }
+          ],
+          [
+            {
+              "expression": "100 * m3",
+              "id": "e2",
+              "label": "헬스체크 성공 시간 % (평시 목표 99.5)"
+            }
+          ]
+        ]
+      },
+      "x": 14,
+      "y": 2,
+      "width": 10,
       "height": 4
     },
     {
@@ -272,7 +332,7 @@
       },
       "x": 0,
       "y": 13,
-      "width": 6,
+      "width": 5,
       "height": 5
     },
     {
@@ -322,9 +382,9 @@
           }
         }
       },
-      "x": 6,
+      "x": 5,
       "y": 13,
-      "width": 6,
+      "width": 5,
       "height": 5
     },
     {
@@ -374,9 +434,9 @@
           }
         }
       },
-      "x": 12,
+      "x": 10,
       "y": 13,
-      "width": 6,
+      "width": 4,
       "height": 5
     },
     {
@@ -426,9 +486,61 @@
           }
         }
       },
-      "x": 18,
+      "x": 14,
       "y": 13,
-      "width": 6,
+      "width": 5,
+      "height": 5
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "평가 저장(개인 평가·최종 결정)",
+        "region": "ap-northeast-2",
+        "stat": "Sum",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          [
+            "BOAZ/Api",
+            "EvalWriteRequests",
+            {
+              "id": "m1",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m1, 0)",
+              "id": "f1",
+              "label": "요청"
+            }
+          ],
+          [
+            "BOAZ/Api",
+            "EvalWrite5xx",
+            {
+              "id": "m2",
+              "visible": false
+            }
+          ],
+          [
+            {
+              "expression": "FILL(m2, 0)",
+              "id": "f2",
+              "label": "5xx·예외",
+              "color": "#d62728"
+            }
+          ]
+        ],
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      },
+      "x": 19,
+      "y": 13,
+      "width": 5,
       "height": 5
     },
     {

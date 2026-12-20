@@ -159,6 +159,9 @@ mock_provider "aws" {
     target = module.obs.aws_cloudwatch_metric_alarm.ec2_a_agent_data_missing
   }
   override_resource {
+    target = module.obs.aws_cloudwatch_metric_alarm.api_latency_p95_high
+  }
+  override_resource {
     target = module.obs.aws_cloudwatch_dashboard.ops
   }
 

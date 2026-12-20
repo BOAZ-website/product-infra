@@ -319,11 +319,12 @@ ap-northeast-2에는 인증서가 없음
 
 | 자원 | 식별자·현재 설정 | ownership |
 |---|---|---|
-| 지표 필터 12개 | 로그 그룹 `/boaz/api/application`, 네임스페이스 `BOAZ/Api`, 2026-12-05 생성. `boaz-api-requests`·`boaz-api-routed-requests`·`boaz-api-5xx`·`boaz-api-latency`(값 `$.durationMs`, 단위 Milliseconds), 경로별 요청·5xx 쌍 4개(`submit`·`draft`·`admin-login`·`eval-view`). latency 외에는 일치 시 1, 기본값 0, 단위 Count | managed (#174에서 import) |
-| 지표 필터 2개 | `boaz-api-eval-write-requests`·`boaz-api-eval-write-5xx`(지표 `EvalWriteRequests`·`EvalWrite5xx`), 2026-12-11 생성 | unconfirmed (#174 코드에 없음, 운영 대시보드가 이 지표를 씀) |
+| 지표 필터 12개(2026-12-05 생성분) | 로그 그룹 `/boaz/api/application`, 네임스페이스 `BOAZ/Api`, 2026-12-05 생성. `boaz-api-requests`·`boaz-api-routed-requests`·`boaz-api-5xx`·`boaz-api-latency`(값 `$.durationMs`, 단위 Milliseconds), 경로별 요청·5xx 쌍 4개(`submit`·`draft`·`admin-login`·`eval-view`). latency 외에는 일치 시 1, 기본값 0, 단위 Count | managed (#174에서 import) |
+| 지표 필터 2개 | `boaz-api-eval-write-requests`·`boaz-api-eval-write-5xx`(지표 `EvalWriteRequests`·`EvalWrite5xx`, PUT 개인 평가·PATCH 최종 결정 경로), 2026-12-11 생성 | managed (#174에서 import) |
 | 경보 | `boaz-prod-api-5xx-count`: `BOAZ/Api` Api5xx 합계 ≥ 1, 300초 1회, 데이터 없음은 정상, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
 | 경보 | `boaz-prod-ec2-a-agent-data-missing`: `BOAZ/Backend` mem_used_percent(EC2-A) 표본 수 < 1, 300초 2회 중 2회, 데이터 없음은 경보, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
-| 대시보드 | `boaz-prod-ops`, 위젯 39개(서비스 상태·API·EC2·ALB·RDS), 마지막 수정 2026-12-11. 콘솔 본문에 eval-write 지표 위젯이 있어 코드 템플릿과 다름 | managed (#174에서 import, 본문 차이는 위 unconfirmed 필터와 함께 정리 필요) |
+| 경보 | `boaz-prod-api-latency-p95-high`(2026-12-11 생성): `BOAZ/Api` ApiLatencyMs 수식 `IF(cnt >= 10, p95, 0)` > 1000, 300초 3회 중 2회, 데이터 없음은 정상, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
+| 대시보드 | `boaz-prod-ops`, 위젯 39개(서비스 상태·가용성 SLI·API·EC2·ALB·RDS), 마지막 수정 2026-12-11 | managed (#174에서 import). 코드는 season-down 뒤 모양(ALB 구역 3개 위젯, 경보 상태의 시즌 경보 2개 제외)이라 시즌 중 plan에는 이 차이만 나옴 |
 
 ## 계획서와의 차이 (요약)
 

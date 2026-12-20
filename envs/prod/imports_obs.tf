@@ -43,6 +43,7 @@ import {
     "boaz-api-5xx", "boaz-api-requests", "boaz-api-routed-requests", "boaz-api-latency",
     "boaz-api-submit-requests", "boaz-api-submit-5xx", "boaz-api-draft-requests", "boaz-api-draft-5xx",
     "boaz-api-admin-login-requests", "boaz-api-admin-login-5xx", "boaz-api-eval-view-requests", "boaz-api-eval-view-5xx",
+    "boaz-api-eval-write-requests", "boaz-api-eval-write-5xx",
   ])
   to = module.obs.aws_cloudwatch_log_metric_filter.api[each.key]
   id = "/boaz/api/application:${each.key}"
@@ -61,4 +62,9 @@ import {
 import {
   to = module.obs.aws_cloudwatch_dashboard.ops
   id = "boaz-prod-ops"
+}
+
+import {
+  to = module.obs.aws_cloudwatch_metric_alarm.api_latency_p95_high
+  id = "boaz-prod-api-latency-p95-high"
 }
