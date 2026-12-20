@@ -73,7 +73,7 @@ CI는 자격증명 없이 민감 정보 검사(`check-sensitive.sh`·gitleaks) /
 | 구분 | 금지 대상 | 허용 위치 |
 | --- | --- | --- |
 | 절대 금지 | 공인 IP 주소(개인·사무실·서버 모두, EC2 퍼블릭 DNS 포함), SSH 허용 IP, 비밀번호·토큰·시크릿 값, AWS 액세스 키, 개인 키, 개인 계정명(IAM 사용자명 등) | 없음 |
-| 제한 | AWS 계정 ID, 계정 ID가 들어간 ARN, 자원 ID(VPC·서브넷·보안 그룹·인스턴스·EIP·CloudFront 배포·Route53 영역 등) | `docs/records/`(조사·import 기록)에만 |
+| 제한 | AWS 계정 ID, 계정 ID가 들어간 ARN, 자원 ID(VPC·서브넷·보안 그룹·인스턴스·EIP·CloudFront 배포·Route53 영역 등), IAM 고유 ID, ELB·RDS·CloudFront 엔드포인트 주소, KMS 키 ID | `docs/records/`(조사·import 기록)에만 |
 | 허용 | 자원 이름(버킷명·롤 이름·Target Group 이름 등), 사설 IP 대역(`10.0.0.0/16` 등), 리전 | 어디든 |
 
 - 다른 문서에는 역할명으로 쓴다. 예: "EC2-A", "api CloudFront 배포", "운영진 개인 IP 2개"
@@ -132,7 +132,7 @@ BOAZ 공통 규약을 따릅니다.
 
 `type: 내용 (#이슈번호)` 양식을 강제합니다. (예: `feat: bootstrap state bucket 구성 (#3)`)
 
-- 허용 type(소문자): `feat fix docs style refactor test chore`
+- 허용 type(소문자): `feat fix docs style refactor test chore ci build perf revert`
 - 끝에 `(#이슈번호)`가 없으면 커밋이 거부됩니다.
 - 훅은 건너뛰지 않습니다(`git commit --no-verify` 금지). 커밋 메시지 훅과 함께 민감 정보 검사 훅도 우회되기 때문입니다.
 
