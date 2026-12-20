@@ -72,6 +72,9 @@ module "obs" {
   # 운영 대시보드의 admin 5xx 비율 위젯용. storage 그룹 값의 admin 배포 ID를 같이 씀(#174)
   dashboard_admin_distribution_id = local.group_vars.storage.frontend_distribution_ids["admin"]
 
+  # 시즌 상태에 따라 운영 대시보드의 ALB 구역·시즌 경보를 넣고 뺌(#174). ALB는 season-up.sh가 만든 것을 이름으로 조회함
+  alb_enabled = local.season.alb_enabled
+
   existing_alarms = local.obs_existing_alarms
   group_vars      = local.group_vars.obs
 }

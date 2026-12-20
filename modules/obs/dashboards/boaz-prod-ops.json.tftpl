@@ -23,14 +23,16 @@
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-A-StatusCheckFailed",
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-A-디스크 과부하",
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-B-디스크 과부하",
-          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-B-메모리 과부하",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-B-메모리 과부하",%{ if alb_enabled }
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-alb-healthy-hosts-low",%{ endif }
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-api-5xx-count",
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-api-health-check-failed",
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-db-High-CPUUtilization",
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-db-High-DatabaseConnections",
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-db-Low-FreeStorageSpace",
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-db-Low-FreeableMemory",
-          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-ec2-a-agent-data-missing",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-ec2-a-agent-data-missing",%{ if alb_enabled }
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-ec2-b-agent-data-missing",%{ endif }
           "arn:aws:cloudwatch:us-east-1:${account_id}:alarm:boaz-prod-cloudfront-api-502-504-count",
           "arn:aws:cloudwatch:us-east-1:${account_id}:alarm:boaz-prod-cloudfront-api-5xx-rate-high",
           "arn:aws:cloudwatch:us-east-1:${account_id}:alarm:boaz-prod-waf-api-rate-limit-blocked",
@@ -1231,7 +1233,55 @@
       "y": 40,
       "width": 4,
       "height": 6
+    },%{ if alb_enabled }
+    {
+      "type": "text",
+      "x": 0,
+      "y": 46,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "## 6. ALB (시즌 전용, season-down 때 이 줄 삭제)"
+      }
     },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "정상·비정상 서버 수",
+        "region": "ap-northeast-2",
+        "stat": "Minimum",
+        "period": 60,
+        "view": "timeSeries",
+        "metrics": [
+          ["AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", "${alb_target_group_arn_suffix}", "LoadBalancer", "${alb_arn_suffix}", { "label": "정상", "stat": "Minimum" }],
+          ["AWS/ApplicationELB", "UnHealthyHostCount", "TargetGroup", "${alb_target_group_arn_suffix}", "LoadBalancer", "${alb_arn_suffix}", { "label": "비정상", "stat": "Maximum" }]
+        ],
+        "yAxis": { "left": { "min": 0 } },
+        "annotations": { "horizontal": [{ "value": 2, "label": "경보 < 2 (3분 연속)", "color": "#d62728" }] }
+      },
+      "x": 0,
+      "y": 47,
+      "width": 12,
+      "height": 6
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "title": "ALB 자체 5xx (5분 합계)",
+        "region": "ap-northeast-2",
+        "stat": "Sum",
+        "period": 300,
+        "view": "timeSeries",
+        "metrics": [
+          ["AWS/ApplicationELB", "HTTPCode_ELB_5XX_Count", "LoadBalancer", "${alb_arn_suffix}", { "label": "ALB 자체 5xx", "stat": "Sum" }]
+        ],
+        "yAxis": { "left": { "min": 0 } }
+      },
+      "x": 12,
+      "y": 47,
+      "width": 12,
+      "height": 6
+    },%{ endif }
     {
       "type": "text",
       "x": 0,
