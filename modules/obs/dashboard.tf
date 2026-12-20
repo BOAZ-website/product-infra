@@ -14,6 +14,7 @@ data "aws_cloudfront_distribution" "www" {
 }
 
 # 시즌일 때만 조회함. 이름은 season-up.sh가 만드는 값(ALB가 없는데 시즌이면 plan이 실패함)
+# compute 그룹이 ALB를 만들게 되면(SEA-02, #212) 같은 apply에서 만들 ALB를 plan 단계에서 찾지 못하므로, 그때 이 조회 2개를 compute output(ALB·대상 그룹 ARN 접미사)으로 바꿈
 data "aws_lb" "season" {
   count = var.alb_enabled ? 1 : 0
 
