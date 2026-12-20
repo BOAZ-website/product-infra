@@ -37,6 +37,8 @@ resource "aws_cloudwatch_dashboard" "ops" {
     api_web_acl_name      = local.api_web_acl_name
     www_web_acl_name      = split("/", data.aws_cloudfront_distribution.www.web_acl_id)[2]
 
+    app_log_group_name = var.app_log_group_name
+
     alb_enabled                 = var.alb_enabled
     alb_arn_suffix              = one(data.aws_lb.season[*].arn_suffix)
     alb_target_group_arn_suffix = one(data.aws_lb_target_group.season[*].arn_suffix)

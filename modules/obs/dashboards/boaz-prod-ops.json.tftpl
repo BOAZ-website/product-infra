@@ -957,7 +957,7 @@
         "title": "5xx·예외 경로 (비어 있으면 5xx 없음, 시험 스트림 제외)",
         "region": "ap-northeast-2",
         "view": "table",
-        "query": "SOURCE '/boaz/api/application' | filter @logStream != 'arrival-test-172' and (status >= 500 or failed = 1) | stats count(*) as cnt by method, path, status | sort cnt desc | limit 20"
+        "query": "SOURCE '${app_log_group_name}' | filter @logStream != 'arrival-test-172' and (status >= 500 or failed = 1) | stats count(*) as cnt by method, path, status | sort cnt desc | limit 20"
       },
       "x": 8,
       "y": 33,
@@ -970,7 +970,7 @@
         "title": "느린 API 상위 10 (p95 ms)",
         "region": "ap-northeast-2",
         "view": "table",
-        "query": "SOURCE '/boaz/api/application' | filter ispresent(path) | stats count(*) as cnt, pct(durationMs, 95) as p95, max(durationMs) as maxMs by method, path | sort p95 desc | limit 10"
+        "query": "SOURCE '${app_log_group_name}' | filter ispresent(path) | stats count(*) as cnt, pct(durationMs, 95) as p95, max(durationMs) as maxMs by method, path | sort p95 desc | limit 10"
       },
       "x": 16,
       "y": 33,
