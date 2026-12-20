@@ -1,15 +1,24 @@
 """그룹 간 모듈 연결 및 순환 참조 점검 테스트 (STA-08, DEP-02-03).
 
 - envs/prod/*.tf의 module 호출 그래프에 순환이 없는지 확인(STA-08-01)
-- 계층 방향(network -> iam·params·storage·obs -> compute·database -> cdn·deploy) 준수 확인
-- compute·deploy가 다른 그룹 output으로만 참조하고 하드코딩 DNS·ID를 쓰지 않는지 확인(STA-08-02, DEP-02-03)
-- params·코드 실행 경로에서 구 register-ssm-params.sh를 참조하지 않는지 확인(IAM-03-04)
+- 계층 방향(network -> iam·storage -> compute·database -> cdn·deploy -> obs) 준수 확인
+  - params는 현재 iam·storage와 같은 계층. IAM-03 P7 이후 값 출처가 compute·database·cdn·deploy가 되면 obs와 같은 최상위로 올림
+  - 이슈 #209 문구("network -> iam·params·storage·compute·database -> cdn·deploy")와 다른 점
+    1) compute는 iam output(instance profile)을 참조하므로 iam보다 위 계층임
+    2) obs는 compute·database·cdn output을 참조할 예정이라 cdn·deploy보다 위 계층임
+- compute·deploy가 다른 그룹 output으로만 참조하는지 확인(STA-08-02, DEP-02-03)
+- modules/·envs/prod/*.tf에 자원 ID·계정 ID·ELB·CloudFront 도메인·리터럴 DNS가 없는지 확인(STA-08-02)
+  - imports_*.tf는 import 절차상 id 조립이 허용되어 제외함(docs/guides/import-procedure.md 1-1절: 자원 ID는 그룹 값 또는 data source로 받음)
+- IAM-03 P7(SSM 파라미터 값을 관리 자원 속성에서 가져옴) 검사. 2차 그룹 import 뒤에 통과(xfail)
+- 구 register-ssm-params.sh를 참조하지 않는지 확인(IAM-03-04)
 """
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 PROD_DIR = ROOT / "envs" / "prod"
@@ -20,11 +29,11 @@ MODULE_LAYERS: dict[str, int] = {
     "iam": 1,
     "params": 1,
     "storage": 1,
-    "obs": 1,
     "compute": 2,
     "database": 2,
     "cdn": 3,
     "deploy": 3,
+    "obs": 4,
 }
 
 
@@ -180,3 +189,88 @@ def test_sta08_no_legacy_register_ssm_script_referenced_in_code():
                 continue
             text = path.read_text(encoding="utf-8")
             assert "register-ssm-params.sh" not in text, f"구 스크립트 참조 발견: {path.relative_to(ROOT)}"
+
+
+# STA-08-02 하드코딩 검사. 주석을 뺀 코드에서 아래 패턴을 찾는다
+_HARDCODE_PATTERNS: dict[str, re.Pattern[str]] = {
+    "자원 ID": re.compile(r"\b(?:i|sg|subnet|vpc|vol|eni|eipalloc|eipassoc|ami|rtb|igw|nat|acl|snap)-[0-9a-f]{8,17}\b"),
+    "계정 ID": re.compile(r"(?<![0-9A-Za-z])[0-9]{12}(?![0-9A-Za-z])"),
+    "ELB 도메인": re.compile(r"[A-Za-z0-9.-]+\.elb\.[A-Za-z0-9.-]*amazonaws\.com"),
+    "CloudFront 도메인": re.compile(r"\b[a-z0-9]+\.cloudfront\.net\b"),
+    "CloudFront 배포 ID": re.compile(r"\bE[0-9A-Z]{12,13}\b"),
+    # 리터럴 DNS. AWS 서비스 주소(*.amazonaws.com)와 OIDC 발급자 도메인은 자원 주소가 아니라 제외
+    "리터럴 DNS": re.compile(
+        r"(?<![\w.-])(?!(?:[\w-]+\.)*(?:amazonaws\.com|githubusercontent\.com))[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|kr|co\.kr)(?![\w-])"
+    ),
+}
+
+# 허용 목록: (저장소 기준 경로, 일치한 문자열). 근거는 해당 코드의 주석에 적음
+HARDCODE_ALLOWLIST: set[tuple[str, str]] = {
+    # 공개 API 도메인. 이를 내보내는 cdn output이 생기면(CDN-03) 참조로 바꾸고 이 항목을 지움
+    ("envs/prod/obs.tf", "api.bigdataboaz.com"),
+}
+
+
+def _hardcode_scan_files(root: Path = ROOT) -> list[Path]:
+    """modules/**/*.tf와 envs/prod/*.tf(imports_*.tf 제외)."""
+    files = list((root / "modules").rglob("*.tf"))
+    files += [p for p in (root / "envs" / "prod").glob("*.tf") if not p.name.startswith("imports_")]
+    return sorted(files)
+
+
+def _find_hardcoded(files: list[Path], root: Path = ROOT) -> list[str]:
+    found: list[str] = []
+    for path in files:
+        rel = path.relative_to(root).as_posix()
+        code = _strip_hcl_comments(path.read_text(encoding="utf-8"))
+        for label, pattern in _HARDCODE_PATTERNS.items():
+            for m in pattern.finditer(code):
+                if (rel, m.group(0)) not in HARDCODE_ALLOWLIST:
+                    found.append(f"{rel}: {label} {m.group(0)}")
+    return found
+
+
+def test_sta08_no_hardcoded_ids_or_dns_in_modules_and_envs():
+    """코드에 직접 적은 자원 ID·계정 ID·ELB·CloudFront 도메인·DNS가 없다(STA-08-02)."""
+    files = _hardcode_scan_files()
+    assert files, "검사 대상 .tf 파일이 없음"
+    assert _find_hardcoded(files) == []
+
+
+@pytest.mark.parametrize(
+    "literal",
+    [
+        # 민감 정보 검사(scripts/check-sensitive.sh)에 걸리지 않게 조각을 이어 붙여 만듦(test_plan_summary.py와 같은 방식)
+        '"' + "i-" + "0a" * 8 + "1" + '"',
+        '"' + "subnet-" + "0a" * 8 + "1" + '"',
+        '"' + "1234" * 3 + '"',
+        '"' + "my-alb-" + "1234567890" + ".ap-northeast-2." + "elb.amazonaws.com" + '"',
+        '"' + "d111111abcdef8" + ".cloudfront.net" + '"',
+        '"' + "E" + "2ABCDEF3GHIJ" + '"',
+        '"https://example.bigdataboaz.com/health"',
+    ],
+)
+def test_sta08_hardcode_scan_detects_injected_literal(tmp_path, literal):
+    """검사기가 실제로 하드코딩을 잡는지 확인한다. 주석 안의 값은 무시한다."""
+    (tmp_path / "x.tf").write_text(f"locals {{\n  v = {literal}\n}}\n", encoding="utf-8")
+    assert _find_hardcoded([tmp_path / "x.tf"], tmp_path)
+    (tmp_path / "x.tf").write_text(f"locals {{\n  # v = {literal}\n}}\n", encoding="utf-8")
+    assert _find_hardcoded([tmp_path / "x.tf"], tmp_path) == []
+
+
+@pytest.mark.xfail(
+    reason="IAM-03 P7: 2차 그룹(database·cdn) 모듈 호출과 params 값 연결이 아직 없음. 연결 PR에서 xfail을 지움",
+)
+def test_P7_ssm_param_values_come_from_managed_resource_attributes():
+    """Feature: product-infra-migration, Property 7: SSM 파라미터 값은 관리 자원 속성에서 가져온다(IAM-03-03).
+
+    값을 고정 문자열로 두거나 ignore_changes로 막지 않고, params 모듈 호출이
+    2차 그룹(compute·database·cdn·deploy) output을 받는다.
+    """
+    params_main = _strip_hcl_comments((ROOT / "modules" / "params" / "main.tf").read_text(encoding="utf-8"))
+    assert "ignore_changes" not in params_main, "params 모듈이 value를 ignore_changes로 막고 있음"
+    assert not re.search(r'\bvalue\s*=\s*"', params_main), "params 모듈 value가 고정 문자열임"
+
+    params_call = _extract_module_blocks()["params"]
+    for group in ("compute", "database", "cdn", "deploy"):
+        assert f"module.{group}." in params_call, f"params 값 출처에 {group} output이 없음"

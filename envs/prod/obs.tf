@@ -50,8 +50,9 @@ module "obs" {
   name_prefix      = "boaz-prod"
   alert_topic_name = local.obs_alert_topic_name
 
-  # 경보 대상 이름(inventory.md 4·5절). compute·database import 뒤 output 참조로 바꿈
-  ec2_names              = { ec2_a = "boaz-api-prod-A", ec2_b = "boaz-api-prod-B" }
+  # 경보 대상 이름. EC2는 compute output 참조
+  # RDS 식별자는 database 모듈 호출이 아직 없어 local로 둠. RDB-01 import 뒤 module.database.db_instance_identifier 참조로 바꿈(STA-08 후속)
+  ec2_names              = module.compute.ec2_names
   db_instance_identifier = local.obs_db_instance_identifier
 
   # CloudWatch Agent가 쓰는 기존 로그 그룹(2026-05-16 생성). 2026-11-24 30일에서 90일로 변경(OBS-01-03, 사후 원인 조사용)
@@ -67,6 +68,8 @@ module "obs" {
   lambda_log_retention_days      = 30
 
   # api 헬스체크(OBS-01-08). 사용자와 같은 경로(api CloudFront)로 부름
+  # 예외: 공개 API 도메인이며 이를 내보내는 cdn 그룹 output이 아직 없어 직접 적음.
+  # tests/static/test_module_wiring.py의 하드코딩 검사 허용 목록에 이 값만 등록돼 있음. CDN-03 뒤 output 참조로 바꾸고 허용 항목도 지움
   health_check_url = "https://api.bigdataboaz.com/actuator/health"
 
   existing_alarms = local.obs_existing_alarms
