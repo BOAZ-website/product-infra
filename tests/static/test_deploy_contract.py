@@ -129,30 +129,40 @@ def test_P8_cli_exit_codes(tmp_path: Path, capsys):
     assert "frontend_www_bucket" in capsys.readouterr().out
 
 
-def _backend_cd_yml(values: dict[str, str]) -> str:
-    """backend cd.yml과 같은 형태의 본문(계정 ID는 가짜 값)."""
+FAKE_ACCT = "0" * 12
+
+
+def _backend_cd_yml(
+    values: dict[str, str],
+    *,
+    s3_location_bucket: str | None = None,
+    account_id: str = FAKE_ACCT,
+) -> str:
+    """backend cd.yml과 같은 형태의 본문(계정 ID는 가짜 값). 업로드·--s3-location 버킷은 따로 바꿀 수 있다."""
+    s3_location_bucket = s3_location_bucket or values["backend_bundle_bucket"]
     return (
         "      - uses: aws-actions/configure-aws-credentials@v4\n"
         "        with:\n"
-        f"          role-to-assume: arn:aws:iam::{'0' * 12}:role/{values['backend_deploy_role_name']}\n"
+        f"          role-to-assume: arn:aws:iam::{account_id}:role/{values['backend_deploy_role_name']}\n"
         f"      - run: aws s3 cp bundle.zip s3://{values['backend_bundle_bucket']}/deploy-bundle-x.zip\n"
         "      - run: |\n"
         "          aws deploy create-deployment \\\n"
         f"            --application-name {values['backend_codedeploy_app']} \\\n"
         f"            --deployment-group-name {values['backend_codedeploy_group']} \\\n"
         "            --deployment-config-name CodeDeployDefault.AllAtOnce \\\n"
-        f"            --s3-location bucket={values['backend_bundle_bucket']},key=deploy-bundle-x.zip,bundleType=zip\n"
+        f"            --s3-location bucket={s3_location_bucket},key=deploy-bundle-x.zip,bundleType=zip\n"
     )
 
 
-def _run_cli(cd_yml: Path) -> int:
+def _run_cli(cd_yml: Path, account_id: str | None = None) -> int:
     import subprocess
     import sys
 
     root = Path(__file__).resolve().parents[2]
     # 직접 경로 실행(python3 scripts/...)이 ImportError 없이 동작하는지도 함께 확인함
     return subprocess.run(
-        [sys.executable, str(root / "scripts" / "check_deploy_contract.py"), "--backend-cd-yml", str(cd_yml)],
+        [sys.executable, str(root / "scripts" / "check_deploy_contract.py"), "--backend-cd-yml", str(cd_yml)]
+        + (["--expected-account-id", account_id] if account_id else []),
         capture_output=True,
         text=True,
         cwd=root,
@@ -172,3 +182,40 @@ def test_P8_cli_fails_when_real_workflow_reference_changes(tmp_path, key):
     cd_yml = tmp_path / "cd.yml"
     cd_yml.write_text(_backend_cd_yml(values), encoding="utf-8")
     assert _run_cli(cd_yml) == 1
+
+
+def test_P8_cli_fails_when_only_s3_location_bucket_differs(tmp_path):
+    """업로드 버킷은 맞고 --s3-location 버킷만 다르면 실패한다."""
+    cd_yml = tmp_path / "cd.yml"
+    cd_yml.write_text(
+        _backend_cd_yml(contract.load_terraform_contract_from_code(), s3_location_bucket="other-bucket"),
+        encoding="utf-8",
+    )
+    assert _run_cli(cd_yml) == 1
+
+
+def test_P8_cli_fails_when_only_upload_bucket_differs(tmp_path):
+    """--s3-location 버킷은 맞고 업로드(s3://) 버킷만 다르면 실패한다."""
+    values = contract.load_terraform_contract_from_code()
+    text = _backend_cd_yml(values).replace(f"s3://{values['backend_bundle_bucket']}/", "s3://other-bucket/")
+    cd_yml = tmp_path / "cd.yml"
+    cd_yml.write_text(text, encoding="utf-8")
+    assert _run_cli(cd_yml) == 1
+
+
+def test_P8_extract_reports_all_distinct_buckets():
+    values = contract.load_terraform_contract_from_code()
+    got = contract.extract_backend_cd_contract(_backend_cd_yml(values, s3_location_bucket="other-bucket"))
+    assert got["backend_bundle_bucket"] == f"{values['backend_bundle_bucket']},other-bucket"
+
+
+def test_P8_cli_checks_role_arn_account(tmp_path):
+    """기대 계정 ID와 ARN의 계정 ID가 같으면 통과, 다르면 실패한다."""
+    values = contract.load_terraform_contract_from_code()
+    cd_yml = tmp_path / "cd.yml"
+    cd_yml.write_text(_backend_cd_yml(values), encoding="utf-8")
+    assert _run_cli(cd_yml, account_id=FAKE_ACCT) == 0
+    assert _run_cli(cd_yml, account_id="1" * 12) == 1
+
+    cd_yml.write_text(_backend_cd_yml(values, account_id="9" * 12), encoding="utf-8")
+    assert _run_cli(cd_yml, account_id=FAKE_ACCT) == 1

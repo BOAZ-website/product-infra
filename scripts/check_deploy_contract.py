@@ -4,6 +4,9 @@ backend·frontend·frontend_admin 배포 workflow가 참조하는 AWS 자원 이
 Terraform 구성(또는 terraform output -json)과 일치하는지 비교한다.
 
 - 비교 대상은 자원 이름·ARN으로 한정한다(배포 방식 변경과 충돌 방지, STA-10-01).
+- backend cd.yml은 번들 버킷 참조(s3:// 업로드, --s3-location bucket=)를 전부 추출해 각각 비교함. 서로 다르면 값이 쉼표로 합쳐져 불일치로 보고됨.
+- 배포 역할은 이름과 ARN의 계정 ID를 따로 비교함. 계정 ID는 공개 저장소에 적을 수 없어 Terraform 구성에는 없으므로
+  --expected-account-id(또는 환경 변수 EXPECTED_ACCOUNT_ID)로 외부에서 받음. 지정하지 않으면 계정 ID 비교는 건너뜀(경고 출력).
 - 공개 저장소 규칙에 따라 출력 시 scripts/plan_summary.py의 redact()로 민감 식별자를 마스킹한다.
 - cdn(CloudFront 배포 ID) 항목은 CDN-02 완료 후 output과 연결한다.
 """
@@ -12,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -100,6 +104,11 @@ def load_terraform_contract_from_code(prod_dir: Path = PROD_DIR) -> dict[str, st
     }
 
 
+def _join_unique(values: list[str]) -> str:
+    """같은 값이면 그대로, 서로 다른 값이 섞여 있으면 쉼표로 합쳐 어떤 비교와도 일치하지 않게 한다."""
+    return ",".join(sorted(set(values)))
+
+
 def extract_backend_cd_contract(cd_yml_text: str) -> dict[str, str]:
     """backend/.github/workflows/cd.yml 본문에서 이름·ARN 참조 값만 추출한다.
 
@@ -111,13 +120,17 @@ def extract_backend_cd_contract(cd_yml_text: str) -> dict[str, str]:
         result["backend_codedeploy_app"] = m.group(1)
     if m := re.search(r"--deployment-group-name\s+([A-Za-z0-9._-]+)", cd_yml_text):
         result["backend_codedeploy_group"] = m.group(1)
-    if m := re.search(r"s3://([a-z0-9.-]+)/", cd_yml_text):
-        result["backend_bundle_bucket"] = m.group(1)
-    elif m := re.search(r"--s3-location\s+bucket=([a-z0-9.-]+)", cd_yml_text):
-        result["backend_bundle_bucket"] = m.group(1)
-    if m := re.search(r"role-to-assume:\s*(arn:aws:iam::[0-9]{12}:role/([A-Za-z0-9+=,.@_-]+))", cd_yml_text):
-        result["backend_deploy_role_arn"] = m.group(1)
-        result["backend_deploy_role_name"] = m.group(2)
+    # 번들 버킷 참조는 업로드(s3://)와 --s3-location bucket= 모두 읽음. 하나라도 다르면 쉼표로 합쳐 불일치로 드러냄
+    buckets = re.findall(r"s3://([a-z0-9.-]+)/", cd_yml_text) + re.findall(
+        r"--s3-location\s+bucket=([a-z0-9.-]+)", cd_yml_text
+    )
+    if buckets:
+        result["backend_bundle_bucket"] = _join_unique(buckets)
+    roles = re.findall(r"role-to-assume:\s*(arn:aws:iam::([0-9]{12}):role/([A-Za-z0-9+=,.@_-]+))", cd_yml_text)
+    if roles:
+        result["backend_deploy_role_arn"] = _join_unique([r[0] for r in roles])
+        result["backend_deploy_account_id"] = _join_unique([r[1] for r in roles])
+        result["backend_deploy_role_name"] = _join_unique([r[2] for r in roles])
 
     return result
 
@@ -184,6 +197,11 @@ def main(argv: list[str] | None = None) -> int:
         help="backend 저장소의 .github/workflows/cd.yml(실제 배포 workflow에서 계약 값을 추출해 비교)",
     )
     parser.add_argument(
+        "--expected-account-id",
+        default=os.environ.get("EXPECTED_ACCOUNT_ID") or None,
+        help="배포 역할 ARN의 기대 계정 ID(12자리, 저장소에 적지 않고 CI secret 등으로 전달). 생략 시 계정 비교 건너뜀",
+    )
+    parser.add_argument(
         "--tf-output-json",
         type=Path,
         help="terraform output -json 파일(생략 시 envs/prod/*.tf에서 추출)",
@@ -197,7 +215,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     if args.backend_cd_yml:
         wf_values = extract_backend_cd_contract(args.backend_cd_yml.read_text(encoding="utf-8"))
-        mismatches = compare_contracts(tf_values, wf_values, BACKEND_CONTRACT_KEYS)
+        keys = BACKEND_CONTRACT_KEYS
+        if args.expected_account_id:
+            tf_values = {**tf_values, "backend_deploy_account_id": args.expected_account_id}
+            keys = (*keys, "backend_deploy_account_id")
+        else:
+            print("경고: --expected-account-id 미지정, 배포 역할 ARN의 계정 ID 비교를 건너뜀", file=sys.stderr)
+        mismatches = compare_contracts(tf_values, wf_values, keys)
     else:
         wf_values = json.loads(args.workflow_json.read_text(encoding="utf-8"))
         mismatches = compare_contracts(tf_values, wf_values)

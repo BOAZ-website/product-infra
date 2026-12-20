@@ -1,7 +1,8 @@
 name: Deploy Contract Check
 
 # 배포 workflow 계약 검사 (STA-10, Property 8).
-# backend 저장소 main의 실제 cd.yml을 읽어 CodeDeploy 앱·배포 그룹·번들 버킷·배포 역할 이름을 Terraform 구성과 비교함.
+# backend 저장소 main의 실제 cd.yml을 읽어 CodeDeploy 앱·배포 그룹·번들 버킷(업로드·--s3-location 전부)·배포 역할 이름·ARN 계정 ID를 Terraform 구성과 비교함.
+# - 계정 ID는 secret AWS_ACCOUNT_ID로 전달(미구성이면 계정 비교는 건너뜀)
 # - product-infra PR과 주 1회 정기 실행: 앱 저장소 쪽 변경도 1주 안에 감지함
 # - frontend·frontend_admin workflow는 버킷·역할을 secrets로 참조해 문자열 비교 대상이 아님(CDN-02 이후 output 연동 시 재검토)
 # - AWS 자격 증명 없음. 불일치 보고서는 plan_summary.redact()로 마스킹함
@@ -42,4 +43,6 @@ jobs:
           python-version: "3.12"
 
       - name: 계약 비교
+        env:
+          EXPECTED_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
         run: python3 scripts/check_deploy_contract.py --backend-cd-yml backend-src/.github/workflows/cd.yml
