@@ -115,18 +115,26 @@ def extract_backend_cd_contract(cd_yml_text: str) -> dict[str, str]:
     배포 방식(--deployment-config-name 등)은 비교 대상에서 제외한다(STA-10-01).
     """
     result: dict[str, str] = {}
+    # 주석 줄과 줄 끝 주석(공백 뒤 #)을 지운 본문에서만 읽음. 주석 속 값이 실제 실행 값을 가리지 않게 함
+    text = "\n".join(re.sub(r"(^|\s)#.*$", "", line) for line in cd_yml_text.splitlines())
 
-    if m := re.search(r"--application-name\s+([A-Za-z0-9._-]+)", cd_yml_text):
-        result["backend_codedeploy_app"] = m.group(1)
-    if m := re.search(r"--deployment-group-name\s+([A-Za-z0-9._-]+)", cd_yml_text):
-        result["backend_codedeploy_group"] = m.group(1)
-    # 번들 버킷 참조는 업로드(s3://)와 --s3-location bucket= 모두 읽음. 하나라도 다르면 쉼표로 합쳐 불일치로 드러냄
-    buckets = re.findall(r"s3://([a-z0-9.-]+)/", cd_yml_text) + re.findall(
-        r"--s3-location\s+bucket=([a-z0-9.-]+)", cd_yml_text
+    # 같은 인자가 여러 번 나오면 모두 읽고, 서로 다르면 쉼표로 합쳐 불일치로 드러냄
+    apps = re.findall(r"--application-name\s+[\"']?([A-Za-z0-9._-]+)", text)
+    if apps:
+        result["backend_codedeploy_app"] = _join_unique(apps)
+    groups = re.findall(r"--deployment-group-name\s+[\"']?([A-Za-z0-9._-]+)", text)
+    if groups:
+        result["backend_codedeploy_group"] = _join_unique(groups)
+    # 번들 버킷 참조는 업로드(s3://)와 --s3-location bucket= 모두 읽음(따옴표로 감싼 인자 포함)
+    buckets = re.findall(r"s3://([a-z0-9.-]+)/", text) + re.findall(
+        r"--s3-location\s+[\"']?bucket=([a-z0-9.-]+)", text
     )
     if buckets:
         result["backend_bundle_bucket"] = _join_unique(buckets)
-    roles = re.findall(r"role-to-assume:\s*(arn:aws:iam::([0-9]{12}):role/([A-Za-z0-9+=,.@_-]+))", cd_yml_text)
+    # 역할 이름은 경로(role/ci/...)가 있어도 마지막 / 뒤 이름을 씀
+    roles = re.findall(
+        r"role-to-assume:\s*[\"']?(arn:aws:iam::([0-9]{12}):role/(?:[A-Za-z0-9+=,.@_-]+/)*([A-Za-z0-9+=,.@_-]+))", text
+    )
     if roles:
         result["backend_deploy_role_arn"] = _join_unique([r[0] for r in roles])
         result["backend_deploy_account_id"] = _join_unique([r[1] for r in roles])

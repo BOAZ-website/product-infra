@@ -219,3 +219,47 @@ def test_P8_cli_checks_role_arn_account(tmp_path):
 
     cd_yml.write_text(_backend_cd_yml(values, account_id="9" * 12), encoding="utf-8")
     assert _run_cli(cd_yml, account_id=FAKE_ACCT) == 1
+
+
+# --- CodeRabbit 지적(2026-12-20): 주석 값, 따옴표 인자, 경로 있는 역할 ARN ---
+
+
+def test_P8_comment_value_does_not_hide_real_app_name(tmp_path):
+    values = contract.load_terraform_contract_from_code()
+    body = "      # --application-name " + values["backend_codedeploy_app"] + "\n" + _backend_cd_yml(
+        {**values, "backend_codedeploy_app": "other-app"}
+    )
+    cd = tmp_path / "cd.yml"
+    cd.write_text(body)
+    assert _run_cli(cd) == 1
+
+
+def test_P8_trailing_comment_value_does_not_hide_real_group(tmp_path):
+    values = contract.load_terraform_contract_from_code()
+    body = _backend_cd_yml({**values, "backend_codedeploy_group": "other-group"}).replace(
+        "--deployment-group-name other-group \\",
+        "--deployment-group-name other-group \\ # --deployment-group-name " + values["backend_codedeploy_group"],
+    )
+    cd = tmp_path / "cd.yml"
+    cd.write_text(body)
+    assert contract.extract_backend_cd_contract(body)["backend_codedeploy_group"] == "other-group"
+    assert _run_cli(cd) == 1
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_P8_quoted_s3_location_bucket_mismatch_fails(tmp_path, quote):
+    values = contract.load_terraform_contract_from_code()
+    body = _backend_cd_yml(values).replace(
+        f"--s3-location bucket={values['backend_bundle_bucket']},key=deploy-bundle-x.zip,bundleType=zip",
+        f"--s3-location {quote}bucket=other-bucket,key=deploy-bundle-x.zip,bundleType=zip{quote}",
+    )
+    cd = tmp_path / "cd.yml"
+    cd.write_text(body)
+    assert "other-bucket" in contract.extract_backend_cd_contract(body)["backend_bundle_bucket"]
+    assert _run_cli(cd) == 1
+
+
+def test_P8_role_arn_with_path_uses_last_segment():
+    values = contract.load_terraform_contract_from_code()
+    body = _backend_cd_yml(values).replace(":role/", ":role/ci/")
+    assert contract.extract_backend_cd_contract(body)["backend_deploy_role_name"] == values["backend_deploy_role_name"]
