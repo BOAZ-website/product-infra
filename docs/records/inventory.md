@@ -315,6 +315,17 @@ ap-northeast-2에는 인증서가 없음
 - 경보 이름의 공백·한글은 콘솔 생성 그대로임. 이름이 import id라 바꾸면 교체가 됨
 - 수신 이메일 주소는 SSM 그룹 값 `obs.alert_emails`에만 둠(이 문서에 적지 않음)
 
+시즌 중 콘솔로 만든 자원(2026-12, #174). 조사 시점 2026-12-20, 모두 ap-northeast-2
+
+| 자원 | 식별자·현재 설정 | ownership |
+|---|---|---|
+| 지표 필터 12개(2026-12-05 생성분) | 로그 그룹 `/boaz/api/application`, 네임스페이스 `BOAZ/Api`, 2026-12-05 생성. `boaz-api-requests`·`boaz-api-routed-requests`·`boaz-api-5xx`·`boaz-api-latency`(값 `$.durationMs`, 단위 Milliseconds), 경로별 요청·5xx 쌍 4개(`submit`·`draft`·`admin-login`·`eval-view`). latency 외에는 일치 시 1, 기본값 0, 단위 Count | managed (#174에서 import) |
+| 지표 필터 2개 | `boaz-api-eval-write-requests`·`boaz-api-eval-write-5xx`(지표 `EvalWriteRequests`·`EvalWrite5xx`, PUT 개인 평가·PATCH 최종 결정 경로), 2026-12-11 생성 | managed (#174에서 import) |
+| 경보 | `boaz-prod-api-5xx-count`: `BOAZ/Api` Api5xx 합계 ≥ 1, 300초 1회, 데이터 없음은 정상, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
+| 경보 | `boaz-prod-ec2-a-agent-data-missing`: `BOAZ/Backend` mem_used_percent(EC2-A) 표본 수 < 1, 300초 2회 중 2회, 데이터 없음은 경보, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
+| 경보 | `boaz-prod-api-latency-p95-high`(2026-12-11 생성): `BOAZ/Api` ApiLatencyMs 수식 `IF(cnt >= 10, p95, 0)` > 1000, 300초 3회 중 2회, 데이터 없음은 정상, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
+| 대시보드 | `boaz-prod-ops`, 위젯 39개(서비스 상태·가용성 SLI·API·EC2·ALB·RDS), 마지막 수정 2026-12-11 | managed (#174에서 import). `season_capacity`가 `on`이면 시즌 모양(위젯 39개), `off`면 ALB 구역 위젯 3개와 경보 상태 위젯의 시즌 경보 참조 2개를 뺀 모양(위젯 36개)으로 렌더함 |
+
 ## 계획서와의 차이 (요약)
 
 | 항목 | 계획서 | 실측 | 처리 |
