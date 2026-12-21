@@ -53,7 +53,7 @@
 선행: 관리자가 IAM 사용자를 만든 상태. 역할·질문 대상·리뷰어·마감은 GitHub Milestone 설명 참조. 처음 하루에 아래를 끝냄. 질문은 해당 티켓의 GitHub 이슈 코멘트에 남김
 
 - [ ] 도구 설치·버전 확인(0-3절)
-- [ ] IAM 사용자 첫 로그인과 비밀번호 변경, 액세스 키로 `boaz` 프로필 등록(0-1절)
+- [ ] IAM 사용자 첫 로그인과 비밀번호 변경, MFA 등록, `aws login`으로 `boaz` 프로필 등록(0-1절)
 - [ ] `git clone` 후 `git config core.hooksPath .githooks` 실행(0-3절)
 - [ ] `backend.hcl`·`terraform.tfvars` 준비, `init`·`plan` 성공(0-2절)
 - [ ] 1절(파일 규칙), 1-0-2절(코드 예시), 1-1절(자원 ID를 코드 밖으로 빼는 규칙), 3절(작업 순서), 4절(멈춰야 하는 경우) 읽기
@@ -76,14 +76,15 @@
 | 관리자(Admin 그룹) | 재조사, plan, apply(한 번에 한 그룹), 그룹 값 갱신, 잠금 강제 해제, state 복구 | 없음(시크릿 조회는 규칙으로 하지 않음) |
 | 읽기 전용(`terraform-readonly` 그룹) | 모든 조회, state 읽기, state 잠금 파일 쓰기, plan | 자원 생성·변경, apply, 그룹 값 갱신, 시크릿·S3 객체 내용 조회 |
 
-- CLI 자격 증명: 각자 액세스 키를 씀(decisions.md "팀원 AWS 접근 방식")
-  1. 콘솔 IAM → 본인 사용자 → 보안 자격 증명 → 액세스 키 생성
-  2. `aws configure --profile boaz` 실행. 리전 `ap-northeast-2`, 출력 형식 `json` 입력
-  3. `aws --profile boaz sts get-caller-identity`로 동작 확인
-- 액세스 키는 `~/.aws/credentials`에 평문으로 저장됨. 커밋·공유하지 않음. 쓰지 않는 키는 비활성화함
+- MFA 등록(필수, decisions.md "사람 계정 MFA 등록 필수"): MFA 없이 로그인하면 MFA 등록·비밀번호 변경 말고 모두 거부됨
+  1. 콘솔에 비밀번호로 로그인 → 오른쪽 위 계정 메뉴 → 보안 자격 증명 → MFA 디바이스 할당. 인증 앱(가상 MFA)은 장치 이름을 본인 IAM 사용자 이름으로 시작해야 함(예: `<본인 사용자 이름>-phone`). 다르면 생성이 거부됨
+  2. 등록 뒤 로그아웃하고 MFA로 다시 로그인해야 다른 작업이 됨(MFA 없이 시작한 세션은 등록 뒤에도 계속 거부됨)
+- CLI 자격 증명: `aws login`(브라우저 로그인 임시 세션)을 씀. 관리자·읽기 전용 모두 같음. AWS CLI 2.32 이상, Terraform 1.15.0 이상이 필요함(S3 backend가 `aws login` 자격 증명을 읽는 버전)
+  1. `aws login --profile boaz` 실행 → 브라우저에서 MFA로 콘솔 로그인. 리전 `ap-northeast-2`
+  2. `aws --profile boaz sts get-caller-identity`로 동작 확인
+- 장기 액세스 키는 만들지 않음. MFA 정보가 없어 모든 요청이 거부됨
 - 프로필 이름은 모든 문서·명령에서 `boaz`로 통일함
 - Terraform은 환경 변수 `AWS_PROFILE=boaz`로만 프로필을 지정함. `providers.tf`에 `profile`을 넣지 않음(공통 파일이고, PR CI의 OIDC 자격 증명과 충돌함)
-- `aws login`(브라우저 로그인 임시 세션)은 관리자만 선택해 쓸 수 있음. AWS CLI 2.32 이상과 로그인 권한(`SignInLocalDevelopmentAccess`)이 필요함. 읽기 전용 그룹에는 이 권한이 없음
 - 시크릿은 조회하지 않음. 읽기 전용 그룹·CI 역할은 `kms:Decrypt`, `secretsmanager:GetSecretValue`, SecureString 복호화, S3 객체 내용(state 제외)이 거부됨. 관리자 권한은 막혀 있지 않으므로 관리자도 규칙으로 조회하지 않음. import 재조사에는 `describe-*` 등 설정 조회만 필요함
 
 ### 0-2. 작업 파일 준비
@@ -105,9 +106,9 @@
 
 | 도구 | 버전 | 근거 |
 | --- | --- | --- |
-| Terraform | `1.15.8`(최소 1.11) | `.github/workflows/ci.yml` `TF_VERSION` |
-| AWS provider | 6.x | `envs/prod/versions.tf` |
-| AWS CLI | v2 | `aws login`은 2.32 이상(관리자 선택) |
+| Terraform | `1.15.8`(최소 1.15.0, `aws login` 자격 증명으로 S3 backend 사용) | `.github/workflows/ci.yml` `TF_VERSION` |
+| AWS provider | 6.x(`aws login`은 6.23.0 이상, 잠금 6.66.0) | `envs/prod/versions.tf` |
+| AWS CLI | v2 | `aws login`을 쓰므로 2.32 이상 |
 | tflint | `v0.64.0`(최소 0.64.0) | ci.yml, `.tflint.hcl` |
 | Python | 3.12 | ci.yml Python Tests |
 
@@ -839,4 +840,4 @@ HYPOTHESIS_PROFILE=ci ~/.venvs/boaz-infra/bin/python -m pytest
 | init이 잠금 파일 때문에 실패함 | 새 provider가 필요한 경우임. STA 담당에게 잠금 파일 갱신을 요청함(1-0-1절) |
 | Terraform Validate의 `terraform test`만 실패함 | 그룹 값 mock 문제일 수 있음. 자기 그룹의 가짜 값·`override_resource`를 `season.tftest.hcl`에 추가함(1-2절) |
 | plan이 잠금을 못 얻음 | `-lock-timeout=5m`으로 다시 실행함. 계속되면 2절 순서로 관리자에게 요청함 |
-| `aws login`이 안 됨 | 읽기 전용 그룹에는 권한이 없음. 액세스 키 방식(0-1절)을 씀 |
+| `aws login`·CLI 호출이 거부됨 | MFA를 등록했는지, MFA로 콘솔에 로그인한 세션에서 `aws login`을 했는지 확인함(0-1절). AWS CLI 2.32 이상인지 확인함 |
