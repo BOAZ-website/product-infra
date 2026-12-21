@@ -160,6 +160,7 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
   - 예외: #174 최초 import 전 마지막 season-down(2026-12-20)은 이전 절차대로 콘솔에서 "6. ALB" 구역 위젯 3개와 경보 상태 위젯의 시즌 경보 2개를 한 번 지움. 지우지 않으면 import 전 운영 대시보드가 시즌 모양으로 남아 아래 apply 전 plan에 대시보드 변경이 나옴. 콘솔이 지운 자리로 아래 위젯을 당길 수 있으므로, 지운 직후 plan(`season_capacity` `off`)에서 대시보드가 변경 없이 import로 나오는지 확인하고, 위치 차이가 나오면 콘솔에서 위젯 위치를 템플릿 값으로 맞춤
   - #174 최초 apply 직전에 `aws cloudwatch get-dashboard`로 운영 정의를 한 번 받아 노션 #174 티켓에 첨부함(계정 ID가 들어 있어 저장소에는 두지 않음). 대시보드가 잘못 바뀌면 이 정의로 `put-dashboard`해 되돌림. 지표 필터·경보는 import만 하므로 되돌릴 때는 `terraform state rm`으로 state에서만 뺌
 - #174 obs apply는 2026-12-29 이후에 함(decisions.md "Phase 2 2차 동결 후 착수 시점": 2026-12-29 전에는 #174 obs도 import·apply하지 않음). 시즌 중에는 apply하지 않음(`season.auto.tfvars`가 `off`인 채로 apply하면 시즌 구역이 지워짐). apply 전 plan에는 대시보드를 포함한 import만 보여야 하고, 추가·변경·삭제가 있으면 멈추고 원인을 확인함. 시즌 중 상태로 미리 확인할 때는 ALB가 남아 있는 시즌 중에만 `-var season_capacity=on`으로 plan을 실행하며(season-down 뒤에는 ALB 이름 조회가 실패함), 이때 대시보드는 변경 없이 import로 나와야 함
+- #174 import 뒤에는 대시보드·경보(시즌 구역 밖 위젯과 경보 임계값·설명 포함)를 콘솔에서 고치지 않음. 콘솔에서 고치면 다음 obs apply가 `modules/obs` 템플릿 값으로 되돌리므로 템플릿을 고치는 PR로 바꿈(#232 경보 3차 조정도 같음). 장애 대응으로 콘솔에서 먼저 고쳤다면 같은 내용을 PR로 옮기기 전에는 obs apply를 하지 않음
 - season-up 직후 아래 시즌 ALB 경보를 수동으로 만듦(서울, 2026-11-27 생성). 원복 뒤 다시 season-up 하면 새 ALB 기준으로 다시 만듦. ALB는 `season-up.sh`가 만들어 OBS Terraform에서 경보를 둘 수 없음
 
 | 항목 | 값 |

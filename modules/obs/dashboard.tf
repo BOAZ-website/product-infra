@@ -11,6 +11,14 @@ data "aws_cloudfront_distribution" "www" {
   provider = aws.us_east_1
 
   id = local.www_distribution_id
+
+  # 웹 ACL이 없으면 www_web_acl_name의 split(...)[2]가 인덱스 오류로 실패함. api 조회(alarms.tf)와 같이 원인을 바로 알 수 있게 먼저 검사함
+  lifecycle {
+    postcondition {
+      condition     = can(regex("^arn:aws:wafv2:[^:]*:[^:]*:global/webacl/[^/]+/[^/]+$", self.web_acl_id))
+      error_message = "www CloudFront 배포에 WAFv2 웹 ACL이 연결돼 있지 않습니다. 대시보드의 www WAF 위젯 차원을 만들 수 없습니다. ACL을 뗐다면 대시보드 템플릿에서 해당 위젯을 함께 빼야 합니다."
+    }
+  }
 }
 
 # 시즌일 때만 조회함. 이름은 season-up.sh가 만드는 값(ALB가 없는데 시즌이면 plan이 실패함)
