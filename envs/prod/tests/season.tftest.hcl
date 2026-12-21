@@ -279,6 +279,10 @@ run "off_ec2_is_offseason" {
     condition     = can(keys(local.group_vars))
     error_message = "그룹 값 파라미터의 JSON이 객체로 읽혀야 합니다."
   }
+  assert {
+    condition     = local.obs_monthly_budget_usd[local.season.capacity] == 80
+    error_message = "평시 월 비용 예산은 80달러여야 합니다(#243)."
+  }
 }
 
 run "on_ec2_is_transition" {
@@ -318,6 +322,10 @@ run "on_alb_is_season" {
   assert {
     condition     = local.season.api_origin.target == "alb" && local.season.api_origin.port == 80
     error_message = "api_origin = alb이면 origin은 ALB:80이어야 합니다."
+  }
+  assert {
+    condition     = local.obs_monthly_budget_usd[local.season.capacity] == 150
+    error_message = "모집 시즌 월 비용 예산은 150달러여야 합니다(#243)."
   }
 }
 

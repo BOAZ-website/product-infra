@@ -39,6 +39,11 @@ locals {
   }
 }
 
+# 시즌 상태별 월 비용 예산(USD, #243)
+locals {
+  obs_monthly_budget_usd = { off = 80, on = 150 }
+}
+
 module "obs" {
   source = "../../modules/obs"
 
@@ -74,6 +79,10 @@ module "obs" {
 
   # 시즌 상태에 따라 운영 대시보드의 ALB 구역·시즌 경보를 넣고 뺌(#174). ALB는 season-up.sh가 만든 것을 이름으로 조회함
   alb_enabled = local.season.alb_enabled
+
+  # 월 비용 예산(#243). 평시 월 53~55달러, 시즌 달 약 110~130달러(2026-06~12 비용 탐색기) 기준으로 2026-12-22 PM 결정
+  monthly_budget_usd         = local.obs_monthly_budget_usd[local.season.capacity]
+  cost_anomaly_threshold_usd = 10
 
   existing_alarms = local.obs_existing_alarms
   group_vars      = local.group_vars.obs

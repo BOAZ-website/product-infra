@@ -111,6 +111,26 @@ variable "dashboard_admin_distribution_id" {
   type        = string
 }
 
+variable "monthly_budget_usd" {
+  description = "월 비용 예산(USD). 시즌 상태에 따라 root에서 정함(#243)"
+  type        = number
+
+  validation {
+    condition     = var.monthly_budget_usd > 0
+    error_message = "monthly_budget_usd는 0보다 커야 합니다."
+  }
+}
+
+variable "cost_anomaly_threshold_usd" {
+  description = "이상 비용 알림을 보낼 이상 1건의 최소 추정 영향 금액(USD)"
+  type        = number
+
+  validation {
+    condition     = var.cost_anomaly_threshold_usd > 0
+    error_message = "cost_anomaly_threshold_usd는 0보다 커야 합니다."
+  }
+}
+
 variable "alb_enabled" {
   description = "시즌 ALB가 있는지(local.season.alb_enabled). true면 운영 대시보드에 ALB 구역과 시즌 경보 2개를 넣고 ALB·대상 그룹을 이름으로 조회함"
   type        = bool
