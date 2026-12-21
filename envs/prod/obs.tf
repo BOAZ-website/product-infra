@@ -34,8 +34,8 @@ locals {
     rds_connections = { name = "boaz-prod-db-High-DatabaseConnections", target = "rds", namespace = "AWS/RDS", metric = "DatabaseConnections", statistic = "Average", period = 300, evaluation_periods = 1, operator = "GreaterThanThreshold", threshold = 50, ok_actions = true }
     # 할당 20GB의 20%(4GiB)
     rds_free_storage = { name = "boaz-prod-db-Low-FreeStorageSpace", description = "RDS 남은 스토리지 4GB 미만 (할당 20GB의 20%)", target = "rds", namespace = "AWS/RDS", metric = "FreeStorageSpace", statistic = "Minimum", period = 300, evaluation_periods = 1, operator = "LessThanThreshold", threshold = 4 * 1024 * 1024 * 1024, treat_missing_data = "notBreaching", ok_actions = true }
-    # 현행 80MB. decisions.md "경보 수신 이메일·임계값"의 초기값 50MB와 다름. 조정은 별도 PR
-    rds_freeable_memory = { name = "boaz-prod-db-Low-FreeableMemory", description = "RDS 가용 메모리 80MB 미만 지속 (db.t3.micro 메모리 압박)", target = "rds", namespace = "AWS/RDS", metric = "FreeableMemory", statistic = "Average", period = 300, evaluation_periods = 3, datapoints_to_alarm = 3, operator = "LessThanThreshold", threshold = 80 * 1024 * 1024, treat_missing_data = "notBreaching", ok_actions = true }
+    # 60MiB, 지표 누락은 위반으로 봄(breaching). 근거: decisions.md "2026-12 RDS 여유 메모리 재발 대응" 행(#230)
+    rds_freeable_memory = { name = "boaz-prod-db-Low-FreeableMemory", description = "RDS 가용 메모리 60MiB 미만 지속 또는 지표 누락 (db.t3.micro 메모리 압박)", target = "rds", namespace = "AWS/RDS", metric = "FreeableMemory", statistic = "Average", period = 300, evaluation_periods = 3, datapoints_to_alarm = 3, operator = "LessThanThreshold", threshold = 60 * 1024 * 1024, treat_missing_data = "breaching", ok_actions = true }
   }
 }
 
