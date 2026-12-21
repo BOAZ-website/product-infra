@@ -30,6 +30,51 @@ resource "aws_iam_group_policy_attachment" "terraform_readonly_change_password" 
   policy_arn = "arn:aws:iam::aws:policy/IAMUserChangePassword"
 }
 
+# 본인 MFA만 등록·관리(#238). MFA 강제는 하지 않음(decisions.md "팀원 AWS 접근 방식")
+# - 가상 MFA 장치 이름은 콘솔에서 사용자가 정하므로 생성·삭제는 mfa/* 대상. 삭제는 어느 사용자에게도 연결되지 않은 장치만 가능(IAM 동작)
+# - 활성화·재동기화·조회는 본인 사용자만. 해제는 MFA로 로그인한 상태에서만 허용함(비밀번호만 탈취된 경우 MFA를 떼지 못하게)
+data "aws_iam_policy_document" "self_manage_mfa" {
+  statement {
+    sid       = "ManageVirtualMfaDevice"
+    actions   = ["iam:CreateVirtualMFADevice", "iam:DeleteVirtualMFADevice"]
+    resources = ["arn:aws:iam::*:mfa/*"]
+  }
+
+  statement {
+    sid = "ManageOwnUserMfa"
+    actions = [
+      "iam:EnableMFADevice",
+      "iam:ResyncMFADevice",
+      "iam:GetMFADevice",
+      "iam:ListMFADevices",
+    ]
+    resources = ["arn:aws:iam::*:user/$${aws:username}"]
+  }
+
+  statement {
+    sid       = "DeactivateOwnMfaOnlyWithMfa"
+    actions   = ["iam:DeactivateMFADevice"]
+    resources = ["arn:aws:iam::*:user/$${aws:username}"]
+
+    condition {
+      test     = "Bool"
+      variable = "aws:MultiFactorAuthPresent"
+      values   = ["true"]
+    }
+  }
+}
+
+resource "aws_iam_policy" "self_manage_mfa" {
+  name        = "self-manage-mfa"
+  description = "본인 가상 MFA 등록·관리(MFA 강제 아님)"
+  policy      = data.aws_iam_policy_document.self_manage_mfa.json
+}
+
+resource "aws_iam_group_policy_attachment" "terraform_readonly_self_manage_mfa" {
+  group      = aws_iam_group.terraform_readonly.name
+  policy_arn = aws_iam_policy.self_manage_mfa.arn
+}
+
 output "terraform_readonly_group_name" {
   description = "팀원을 넣을 읽기 전용 그룹 이름. 사용자 생성 후 aws iam add-user-to-group으로 추가"
   value       = aws_iam_group.terraform_readonly.name
