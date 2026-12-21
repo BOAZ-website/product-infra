@@ -36,7 +36,7 @@ product-infra/
 
 ## 사전 준비
 
-- Terraform (CI 기준 버전: `1.15.8`, 최소 1.11)
+- Terraform (CI 기준 버전: `1.15.8`, 최소 1.15.0: `aws login` 자격 증명으로 S3 backend를 쓰는 버전)
 - TFLint `0.64.0` 이상 (설정: `.tflint.hcl`, 처음 한 번 `tflint --init`)
 - provider를 바꾸면 잠금 파일을 여러 플랫폼용으로 다시 만듦: `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=darwin_amd64` (envs/prod, bootstrap 각각)
 - AWS CLI + 자격증명 프로파일 (조사/실행용, 예: `tf`)

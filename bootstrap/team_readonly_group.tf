@@ -43,13 +43,13 @@ resource "aws_iam_group_policy_attachment" "terraform_readonly_sign_in" {
 }
 
 # 본인 MFA만 등록·관리(#238). Admin 그룹은 AdministratorAccess로 이미 할 수 있어 읽기 전용 그룹에만 붙임
-# - 가상 MFA 장치 이름은 콘솔에서 사용자가 정하므로 생성·삭제는 mfa/* 대상. 삭제는 어느 사용자에게도 연결되지 않은 장치만 가능(IAM 동작)
+# - 가상 MFA 장치 생성·삭제는 이름이 본인 IAM 사용자 이름으로 시작하는 장치만(예: <사용자 이름>-phone). 다른 팀원이 등록 중인 미연결 장치를 지우지 못하게 함
 # - 활성화·재동기화·조회는 본인 사용자만. 해제는 MFA로 로그인한 상태에서만 허용함(비밀번호만 탈취된 경우 MFA를 떼지 못하게)
 data "aws_iam_policy_document" "self_manage_mfa" {
   statement {
     sid       = "ManageVirtualMfaDevice"
     actions   = ["iam:CreateVirtualMFADevice", "iam:DeleteVirtualMFADevice"]
-    resources = ["arn:aws:iam::*:mfa/*"]
+    resources = ["arn:aws:iam::*:mfa/$${aws:username}*"]
   }
 
   statement {

@@ -77,9 +77,9 @@
 | 읽기 전용(`terraform-readonly` 그룹) | 모든 조회, state 읽기, state 잠금 파일 쓰기, plan | 자원 생성·변경, apply, 그룹 값 갱신, 시크릿·S3 객체 내용 조회 |
 
 - MFA 등록(필수, decisions.md "사람 계정 MFA 등록 필수"): MFA 없이 로그인하면 MFA 등록·비밀번호 변경 말고 모두 거부됨
-  1. 콘솔에 비밀번호로 로그인 → 오른쪽 위 계정 메뉴 → 보안 자격 증명 → MFA 디바이스 할당
+  1. 콘솔에 비밀번호로 로그인 → 오른쪽 위 계정 메뉴 → 보안 자격 증명 → MFA 디바이스 할당. 인증 앱(가상 MFA)은 장치 이름을 본인 IAM 사용자 이름으로 시작해야 함(예: `<본인 사용자 이름>-phone`). 다르면 생성이 거부됨
   2. 등록 뒤 로그아웃하고 MFA로 다시 로그인해야 다른 작업이 됨(MFA 없이 시작한 세션은 등록 뒤에도 계속 거부됨)
-- CLI 자격 증명: `aws login`(브라우저 로그인 임시 세션)을 씀. 관리자·읽기 전용 모두 같음. AWS CLI 2.32 이상이 필요함
+- CLI 자격 증명: `aws login`(브라우저 로그인 임시 세션)을 씀. 관리자·읽기 전용 모두 같음. AWS CLI 2.32 이상, Terraform 1.15.0 이상이 필요함(S3 backend가 `aws login` 자격 증명을 읽는 버전)
   1. `aws login --profile boaz` 실행 → 브라우저에서 MFA로 콘솔 로그인. 리전 `ap-northeast-2`
   2. `aws --profile boaz sts get-caller-identity`로 동작 확인
 - 장기 액세스 키는 만들지 않음. MFA 정보가 없어 모든 요청이 거부됨
@@ -106,8 +106,8 @@
 
 | 도구 | 버전 | 근거 |
 | --- | --- | --- |
-| Terraform | `1.15.8`(최소 1.11) | `.github/workflows/ci.yml` `TF_VERSION` |
-| AWS provider | 6.x | `envs/prod/versions.tf` |
+| Terraform | `1.15.8`(최소 1.15.0, `aws login` 자격 증명으로 S3 backend 사용) | `.github/workflows/ci.yml` `TF_VERSION` |
+| AWS provider | 6.x(`aws login`은 6.23.0 이상, 잠금 6.66.0) | `envs/prod/versions.tf` |
 | AWS CLI | v2 | `aws login`을 쓰므로 2.32 이상 |
 | tflint | `v0.64.0`(최소 0.64.0) | ci.yml, `.tflint.hcl` |
 | Python | 3.12 | ci.yml Python Tests |
