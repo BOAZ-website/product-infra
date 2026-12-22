@@ -39,6 +39,25 @@ locals {
   }
 }
 
+# 시즌 상태별 월 비용 예산(USD, #243)
+# 예산은 한 달 전체 비용을 보므로, 시즌이 있었던 달은 season-down 뒤에도 그달 말까지 시즌 예산(150)을 유지해야 함
+# budget_season을 따로 두고 비우면 season_capacity를 따름. season-down PR에서 budget_season = "on"을 넣고 다음 달 초 PR로 지움
+variable "budget_season" {
+  description = "월 비용 예산에 쓸 시즌 상태(off/on). null이면 season_capacity를 따름. season-down한 달에는 그달 말까지 on으로 둠"
+  type        = string
+  default     = null
+
+  validation {
+    condition     = contains(["off", "on"], coalesce(var.budget_season, "off"))
+    error_message = "budget_season은 off, on 또는 null만 허용합니다."
+  }
+}
+
+locals {
+  obs_monthly_budget_usd = { off = 80, on = 150 }
+  obs_budget_season      = coalesce(var.budget_season, var.season_capacity)
+}
+
 module "obs" {
   source = "../../modules/obs"
 
@@ -74,6 +93,10 @@ module "obs" {
 
   # 시즌 상태에 따라 운영 대시보드의 ALB 구역·시즌 경보를 넣고 뺌(#174). ALB는 season-up.sh가 만든 것을 이름으로 조회함
   alb_enabled = local.season.alb_enabled
+
+  # 월 비용 예산(#243). 평시 월 53~55달러, 시즌 달 약 110~130달러(2026-06~12 비용 탐색기) 기준으로 2026-12-22 PM 결정
+  monthly_budget_usd         = local.obs_monthly_budget_usd[local.obs_budget_season]
+  cost_anomaly_threshold_usd = 10
 
   existing_alarms = local.obs_existing_alarms
   group_vars      = local.group_vars.obs
