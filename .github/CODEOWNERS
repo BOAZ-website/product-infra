@@ -10,3 +10,8 @@
 
 # .github 아래는 md 파일(템플릿)도 포함해 다시 보호
 /.github/ @BOAZ-website/2nd-infra
+
+# provider 잠금 파일은 code owner 없음(#260, 2026-12-22 PM 결정). Dependabot provider minor·patch PR은 이 파일만 바꾸므로
+# 봇(dependa-approvebot) 승인과 plan 게이트(Apply Ready, 우회 없음)로 머지함. versions.tf 등 다른 파일이 함께 바뀌면 위 규칙대로 이 팀 승인이 필요함
+# provider 패키지는 init 때 HashiCorp 서명과 lock 해시를 함께 검사하므로 잠금 파일만으로 서명되지 않은 provider를 받을 수 없음
+.terraform.lock.hcl
