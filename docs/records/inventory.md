@@ -280,8 +280,8 @@ ap-northeast-2에는 인증서가 없음
 | 버킷 | 생성 | versioning | 암호화 | PublicAccessBlock | policy·lifecycle | ownership |
 |---|---|---|---|---|---|---|
 | `boaz-terraform-state-156312218841` | 2026-09-27, `bootstrap/` apply (STA-03, #25) | Enabled | AES256 | 전체 True | TLS 강제 Deny policy, lifecycle 3개(noncurrent 90일·최근 20개 보관, multipart 7일, 삭제 마커 정리), BucketOwnerEnforced | managed (`bootstrap/`) |
-| `boaz-prod-cloudtrail-156312218841` | 2026-12-21 CLI 생성, `bootstrap/` import(#241) | Enabled | AES256 | 전체 True | CloudTrail 쓰기 허용·TLS 강제 Deny policy, lifecycle 없음 | BucketOwnerEnforced |
-| `boaz-archive-156312218841` | 2026-12-22 CLI 생성, `bootstrap/` import(#241) | Enabled | AES256 | 전체 True | policy·lifecycle 없음. 객체 `legacy/2023-boaz-website-build.tar.gz` 1개(DEEP_ARCHIVE, 약 30MB) | BucketOwnerEnforced |
+| `boaz-prod-cloudtrail-156312218841` | 2026-12-21 CLI 생성, `bootstrap/` import(#241) | Enabled | AES256 | 전체 True | CloudTrail 쓰기 허용·TLS 강제 Deny policy, lifecycle 없음, BucketOwnerEnforced | managed (`bootstrap/`) |
+| `boaz-archive-156312218841` | 2026-12-22 CLI 생성, `bootstrap/` import(#241) | Enabled | AES256 | 전체 True | policy·lifecycle 없음. 객체 `legacy/2023-boaz-website-build.tar.gz` 1개(DEEP_ARCHIVE, 약 30MB), BucketOwnerEnforced | managed (`bootstrap/`) |
 
 - state 키: `bootstrap/terraform.tfstate`(bootstrap), `envs/prod/terraform.tfstate`(STA-04에서 연결)
 - bootstrap을 다시 실행할 때 `bootstrap/terraform.tfvars`·`bootstrap/backend.hcl`(gitignore 대상)에 이 버킷 이름과 계정 ID를 넣음
