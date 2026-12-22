@@ -17,6 +17,9 @@ updates:
       day: monday
       time: "09:00"
       timezone: Asia/Seoul
+    # 새 버전이 나온 뒤 일정 기간이 지나야 PR을 올림(안정성·공급망 공격 대비, 2026-12-22 PM 결정). 보안 업데이트에는 적용되지 않음
+    cooldown:
+      default-days: 7 # 이 생태계는 종류별 일수를 지원하지 않아 major도 7일
     commit-message:
       prefix: "[Deps] "
     labels: ["📦 DEPENDENCIES"]
@@ -31,6 +34,9 @@ updates:
       day: monday
       time: "09:00"
       timezone: Asia/Seoul
+    # 새 버전이 나온 뒤 일정 기간이 지나야 PR을 올림(안정성·공급망 공격 대비, 2026-12-22 PM 결정). 보안 업데이트에는 적용되지 않음
+    cooldown:
+      default-days: 7 # 이 생태계는 종류별 일수를 지원하지 않아 major도 7일
     commit-message:
       prefix: "[Deps] "
     labels: ["📦 DEPENDENCIES"]
