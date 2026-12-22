@@ -14,4 +14,6 @@
 # provider 잠금 파일은 code owner 없음(#260, 2026-12-22 PM 결정). Dependabot provider minor·patch PR은 이 파일만 바꾸므로
 # 봇(dependa-approvebot) 승인과 plan 게이트(Apply Ready, 우회 없음)로 머지함. versions.tf 등 다른 파일이 함께 바뀌면 위 규칙대로 이 팀 승인이 필요함
 # provider 패키지는 init 때 HashiCorp 서명과 lock 해시를 함께 검사하므로 잠금 파일만으로 서명되지 않은 provider를 받을 수 없음
+# Apply Ready는 envs/prod만 plan함. bootstrap/.terraform.lock.hcl이 바뀌는 PR은 처리 담당이 그 lock으로 로컬 bootstrap plan을 돌려
+# 결과(plan 요약 줄, 오류 없음)를 PR 댓글에 남긴 뒤 머지함(engineering-playbook conventions/repos.md "보안 설정"). provider 6.75.0 import ID 변경을 CI가 못 잡은 사례(#257, #262)
 .terraform.lock.hcl
