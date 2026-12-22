@@ -249,6 +249,7 @@ run "off_ec2_is_offseason" {
   variables {
     season_capacity = "off"
     api_origin      = "ec2"
+    budget_season   = null # 운영 budget_season 값과 분리해 season_capacity를 따르는지 봄
   }
 
   assert {
@@ -278,6 +279,10 @@ run "off_ec2_is_offseason" {
   assert {
     condition     = can(keys(local.group_vars))
     error_message = "그룹 값 파라미터의 JSON이 객체로 읽혀야 합니다."
+  }
+  assert {
+    condition     = local.obs_monthly_budget_usd[local.obs_budget_season] == 80
+    error_message = "평시 월 비용 예산은 80달러여야 합니다(#243)."
   }
 }
 
@@ -309,6 +314,7 @@ run "on_alb_is_season" {
   variables {
     season_capacity = "on"
     api_origin      = "alb"
+    budget_season   = null # 운영 budget_season 값과 분리해 season_capacity를 따르는지 봄
   }
 
   assert {
@@ -319,6 +325,38 @@ run "on_alb_is_season" {
     condition     = local.season.api_origin.target == "alb" && local.season.api_origin.port == 80
     error_message = "api_origin = alb이면 origin은 ALB:80이어야 합니다."
   }
+  assert {
+    condition     = local.obs_monthly_budget_usd[local.obs_budget_season] == 150
+    error_message = "모집 시즌 월 비용 예산은 150달러여야 합니다(#243)."
+  }
+}
+
+# season-down한 달은 season_capacity가 off여도 그달 말까지 시즌 예산을 유지함(#243)
+run "off_keeps_season_budget_until_month_end" {
+  command = plan
+
+  variables {
+    season_capacity = "off"
+    api_origin      = "ec2"
+    budget_season   = "on"
+  }
+
+  assert {
+    condition     = local.obs_monthly_budget_usd[local.obs_budget_season] == 150 && local.season.alb_enabled == false
+    error_message = "budget_season = on이면 평시 자원이어도 월 비용 예산은 150달러여야 합니다(#243)."
+  }
+}
+
+run "invalid_budget_season_is_rejected" {
+  command = plan
+
+  variables {
+    season_capacity = "off"
+    api_origin      = "ec2"
+    budget_season   = "peak"
+  }
+
+  expect_failures = [var.budget_season]
 }
 
 run "off_alb_is_rejected" {
