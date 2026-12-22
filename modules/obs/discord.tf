@@ -22,6 +22,7 @@ locals {
   discord_source_topics = {
     seoul     = aws_sns_topic.alerts.arn
     us_east_1 = aws_sns_topic.alerts_us_east_1.arn
+    cost      = aws_sns_topic.cost_alerts.arn # cost.tf(#243)
   }
 }
 
