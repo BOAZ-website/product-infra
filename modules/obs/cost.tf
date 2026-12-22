@@ -1,7 +1,7 @@
 # 월 비용 예산과 이상 비용 탐지(#243, 상위 #241·engineering-playbook#231)
 # - 알림은 비용 전용 SNS 주제(us-east-1) → 기존 Discord 전달 Lambda. Budgets·Cost Explorer는 us-east-1 결제 서비스라 주제도 같은 리전에 둠
 # - 경보 주제(alerts)는 import한 주제라 정책을 바꾸지 않으려고 따로 만듦
-# - 예산 금액은 시즌 상태(off/on)에 따라 root에서 넘김(2026-12-22 PM 결정: 평시 80, 시즌 150달러)
+# - 예산 금액은 root에서 넘김(2026-12-22 PM 결정: 평시 80, 시즌 150달러). 기준은 budget_season이며 비우면 season_capacity를 따름(envs/prod/obs.tf)
 # - 모두 새로 만드는 자원임
 
 resource "aws_sns_topic" "cost_alerts" {
