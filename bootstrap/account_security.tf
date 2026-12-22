@@ -33,9 +33,10 @@ resource "aws_iam_account_password_policy" "this" {
 # --- EBS 기본 암호화(2026-12-21, 서울 리전) ---
 # 새로 만드는 볼륨·스냅샷만 AWS 관리형 키(aws/ebs)로 암호화됨. 기존 볼륨 2개·스냅샷·AMI는 암호화되지 않은 채로 남음(2027 season-up 때 교체)
 
+# import ID는 리전(#262). provider 6.75.0부터 리전으로 읽어 "default"는 plan이 실패함. 6.66.0도 리전 ID로 성공함
 import {
   to = aws_ebs_encryption_by_default.this
-  id = "default"
+  id = "ap-northeast-2"
 }
 
 resource "aws_ebs_encryption_by_default" "this" {
