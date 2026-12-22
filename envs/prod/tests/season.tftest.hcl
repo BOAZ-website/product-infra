@@ -249,6 +249,7 @@ run "off_ec2_is_offseason" {
   variables {
     season_capacity = "off"
     api_origin      = "ec2"
+    budget_season   = null # 운영 budget_season 값과 분리해 season_capacity를 따르는지 봄
   }
 
   assert {
@@ -313,6 +314,7 @@ run "on_alb_is_season" {
   variables {
     season_capacity = "on"
     api_origin      = "alb"
+    budget_season   = null # 운영 budget_season 값과 분리해 season_capacity를 따르는지 봄
   }
 
   assert {

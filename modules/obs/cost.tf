@@ -4,6 +4,9 @@
 # - 예산 금액은 root에서 넘김(2026-12-22 PM 결정: 평시 80, 시즌 150달러). 기준은 budget_season이며 비우면 season_capacity를 따름(envs/prod/obs.tf)
 # - 모두 새로 만드는 자원임
 
+# 암호화하지 않음(Trivy AWS-0095 예외): 내용은 비용 금액·서비스 이름뿐이고, 서울·us-east-1 경보 주제도 같은 방식임
+# 암호화하려면 Budgets·Cost Anomaly Detection이 쓸 고객 관리 KMS 키(월 1달러)와 키 정책이 필요해 이 PR 범위에서 뺌
+#trivy:ignore:AWS-0095
 resource "aws_sns_topic" "cost_alerts" {
   provider = aws.us_east_1
 
@@ -63,7 +66,8 @@ resource "aws_budgets_budget" "monthly" {
     subscriber_sns_topic_arns = [aws_sns_topic.cost_alerts.arn]
   }
 
-  depends_on = [aws_sns_topic_policy.cost_alerts]
+  # 수신 구독(Discord)이 생긴 뒤에 발행을 시작함. 중간에 apply가 멈춰도 받을 곳 없는 알림이 생기지 않게 함
+  depends_on = [aws_sns_topic_policy.cost_alerts, aws_sns_topic_subscription.discord_cost]
 }
 
 # 서비스별 비용을 학습해 평소와 다른 증가를 찾음. 계정당 서비스 모니터는 1개만 만들 수 있음(2026-12-22 조회 시 없음)
@@ -92,7 +96,8 @@ resource "aws_ce_anomaly_subscription" "services" {
     }
   }
 
-  depends_on = [aws_sns_topic_policy.cost_alerts]
+  # 수신 구독(Discord)이 생긴 뒤에 발행을 시작함. 중간에 apply가 멈춰도 받을 곳 없는 알림이 생기지 않게 함
+  depends_on = [aws_sns_topic_policy.cost_alerts, aws_sns_topic_subscription.discord_cost]
 }
 
 resource "aws_sns_topic_subscription" "discord_cost" {

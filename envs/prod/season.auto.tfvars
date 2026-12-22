@@ -6,3 +6,6 @@
 # 절차 전체: design.md "시즌 전환과 안전 게이트"(런북은 DOC-09)
 season_capacity = "off"
 api_origin      = "ec2"
+
+# 월 비용 예산 기준(#243). 2026-12는 시즌이 있었던 달이라 그달 말까지 on. 2027-01 초 PR로 이 줄을 지움
+budget_season = "on"
