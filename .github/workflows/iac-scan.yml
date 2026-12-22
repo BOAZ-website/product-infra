@@ -1,0 +1,49 @@
+name: IaC Scan
+# Terraform 보안 설정 검사(#250). Dependabot·CodeQL은 Terraform을 검사하지 않으므로 Trivy(trivy config)로 보완한다
+# - 결과는 SARIF로 Security 탭(Code scanning)에 올린다. 공개 저장소라 Actions 로그에는 검사 결과를 출력하지 않는다
+# - 머지를 막지 않는다(필수 검사 아님). 결과 처리는 인프라 팀이 Security 탭에서 판단한다
+# - trivy-action은 쓰지 않고 바이너리를 받아 체크섬을 확인한다. 검사 규칙도 바이너리에 내장된 것만 쓴다(--skip-check-update)
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+  schedule:
+    - cron: "0 0 * * 1" # 매주 월요일 09:00(Asia/Seoul)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    name: Trivy IaC
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      # 버전과 체크섬을 고정한다(trivy_<버전>_checksums.txt의 Linux-64bit 값). 올릴 때 둘 다 바꾼다
+      TRIVY_VERSION: "0.77.0"
+      TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: trivy 설치
+        run: |
+          curl -sSfL -o trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum -c -
+          tar xzf trivy.tar.gz trivy
+
+      - name: Terraform 설정 검사
+        run: ./trivy config --quiet --skip-check-update --severity MEDIUM,HIGH,CRITICAL --format sarif --output trivy.sarif .
+
+      - name: Security 탭에 결과 올리기
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-iac
