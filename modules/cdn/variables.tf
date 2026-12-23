@@ -13,8 +13,8 @@ variable "season" {
   nullable = false
 
   validation {
-    condition     = contains(["ec2_a", "alb"], var.season.api_origin.target)
-    error_message = "api 원본은 ec2_a 또는 alb 하나여야 합니다."
+    condition     = try(contains(["ec2_a:8080", "alb:80"], "${var.season.api_origin.target}:${var.season.api_origin.port}"), false)
+    error_message = "api 원본은 ec2_a:8080 또는 alb:80 하나여야 합니다."
   }
 }
 
