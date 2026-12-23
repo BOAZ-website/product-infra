@@ -640,6 +640,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 - 게이트는 신규 생성(create)·설정 변경(update)·import·`removed` 블록(forget)은 통과시킴. "그 그룹의 import와 승인된 변경만 있는지"는 사람이 plan 요약을 보고 확인함. 다른 그룹 자원의 변경이 하나라도 보이면 멈추고 `dev` 최신 상태부터 다시 확인함
 - apply 대기가 겹치면 2026-12-07 시즌 동결 전 마감이 걸린 두 순서를 먼저 apply함(decisions.md): ① STO-01 → CDN-02 1단계 → CDN-03(관리자 페이지 오픈), ② IAM-02 → CMP-01 → CMP-02(시즌 전환). 2026-12-23부터 CDN-02는 단계를 나누지 않고 CMP-02 apply 뒤에 한 번에 apply함(decisions.md "CDN-02 진행 단위"). 나머지(OBS·NET·IAM-03·RDB·DEP 등)는 그 사이에 apply함
 - `apply 중`인 동안 다른 PR은 머지하지 않음
+- apply가 일부 자원만 반영하고 실패하면 원인을 고친 뒤 같은 스크립트를 다시 실행함. 이미 반영된 자원은 plan에서 빠져 건수가 줄어드므로, 건수 대신 남은 항목이 모두 처음 승인된 import·변경에 들어 있고 새로 생긴 생성·교체·삭제가 없는지 확인함. 실패 시각과 남은 건수를 `import-log.md`에 적고 3절 8단계 "No changes."로 마무리함
 - `dev` 브랜치 보호 적용일: [확인 필요: 적용일]. 적용 전까지 `Apply Ready` 통과·`apply 중` 동안 머지 금지는 GitHub가 강제하지 않으며 사람이 지키는 규칙임
 - 기다리는 사람은 plan만 실행하며 코드를 맞춤. plan도 state 잠금을 잡으므로 `-lock-timeout=5m`을 붙임. `-lock=false`는 쓰지 않음
 - 잠금이 오래 풀리지 않으면 잠금을 잡은 사람에게 먼저 확인함. 강제 해제·state 복구의 운영 기준은 `operations.md`(5·6절)이며, 아래는 import 작업 중 요약임
@@ -665,7 +666,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 
 - 완료 기준 예외(5·7단계)
   - obs(OBS-01): 기존 자원 import가 없음. plan에 신규 생성(create)만 있고 변경·교체·삭제 0건
-  - CDN-02: import 11건과 변경(update) 2건만 있고 생성·교체·삭제 0건. 변경은 www 함수(#191 임시 로그·설명 문구 제거. apply하면 운영에 게시되므로 #191 로그 사용이 끝난 뒤 apply함)와 api 배포(설정값은 같고 sensitive 표시만 추가). plan 요약에서 api 배포 옆에 속성 이름이 나오면 실제 값이 바뀌거나 미정인 것이므로 멈춤
+  - CDN-02: import 11건과 변경(update) 2건만 있고 생성·교체·삭제 0건. 변경은 www 함수(#191 임시 로그·설명 문구 제거. apply하면 운영에 게시되므로 #191 로그 사용이 끝난 뒤 apply함)와 api 배포(설정값은 같고 sensitive 표시만 추가). plan 요약에서 api 배포 옆에 속성 이름이 나오면 실제 값이 바뀌거나 미정인 것이므로 멈춤. 요약은 www 함수의 바뀐 내용을 보여 주지 않으므로, apply 직전에 `aws cloudfront get-function --name <함수 이름> --stage LIVE <저장소 밖 파일 경로>`로 받은 운영 코드를 `modules/cdn/functions/www-spa-rewrite.js`와 `diff`해 차이가 #191 임시 로그뿐인지 확인함. 받은 파일은 되돌리기용으로 보관함
   - CDN-03: import된 CloudFront의 설정 변경. plan에 명세서가 정한 설정 변경(update)만 있고 교체·삭제 0건. PR 본문에 변경 항목을 적고 리뷰를 받은 뒤 머지함
   - CDN-03-01(WAF 규칙)은 코드가 아니라 콘솔로 적용하고 decisions.md에 기록함(WebACL은 참조만 하는 결정). 이 항목은 plan에 나오지 않음
   - 모든 경우에 apply 뒤 8단계 "No changes."는 같게 적용함
@@ -705,7 +706,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 
 - [ ] 수정 파일이 자기 그룹 파일(1절 표)과 `inventory.md`의 자기 그룹 부분뿐
 - [ ] 착수 기록(`import-log.md` `작업 중`)이 `dev`에 있음. `완료` 기록은 apply 뒤 작은 PR로 올림
-- [ ] PR CI plan 요약에 변경·교체·삭제가 0건(obs는 create만, CDN-03은 명세의 update만). 다른 그룹 자원이 나오지 않음(나오면 `dev` 변경 뒤 workflow 재실행 요청)
+- [ ] PR CI plan 요약에 변경·교체·삭제가 0건(obs는 create만, CDN-02는 3절 예외의 update 2건만, CDN-03은 명세의 update만). 다른 그룹 자원이 나오지 않음(나오면 `dev` 변경 뒤 workflow 재실행 요청)
 - [ ] 보호 대상 자원에 `prevent_destroy`가 있음
 - [ ] 코드에 시크릿 값, 계정 ID, 개인 IP, 자원 ID(`vpc-`·`subnet-`·`sg-`·`sgr-`·`i-`·`ami-`·CloudFront 배포 ID·Route53 영역 ID 등)가 없음. 자원 이름·`for_each` 키에도 없음
 - [ ] PR 본문에 plan 원문이 붙어 있지 않음

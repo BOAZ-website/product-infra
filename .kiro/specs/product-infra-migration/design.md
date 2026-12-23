@@ -825,7 +825,7 @@ PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. �
 6. 같은 커밋에서 다시 plan해 "No changes" 확인(같은 `-target` 범위의 그룹 plan이라 다른 그룹의 drift는 보지 않음)
 7. 요약을 그룹 이슈와 apply한 PR에 코멘트로 기록
 
-전체 `envs/prod` plan 확인은 스크립트와 별도로 한다. OPS-02 착수 전에는 `-target` 없는 전체 plan에서 compute import 항목 외의 추가·변경·삭제가 0건인지, compute apply 직후에는 전체 plan을 다시 확인한다(`docs/wbs/01-schedule.md` "동결 후 묶음").
+전체 `envs/prod` plan 확인은 스크립트와 별도로 한다. OPS-02 착수 전에는 `-target` 없는 전체 plan에서 apply 전인 그룹의 import와 그 PR에서 승인된 추가·변경 외의 추가·변경·삭제·교체가 0건인지, compute apply 직후에는 전체 plan을 다시 확인한다(`docs/wbs/01-schedule.md` "동결 후 묶음").
 
 `terraform apply`를 직접 실행하지 않는다. 브랜치에서 apply하고 나중에 머지하면 그 사이 다른 그룹 plan에 이 그룹 자원이 코드에 없어 삭제로 나오기 때문에 머지 뒤 `dev`에서 실행한다.
 
