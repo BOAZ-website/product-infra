@@ -42,6 +42,16 @@ mock_provider "aws" {
           eip_association_id = "fake-eip-assoc"
           target_group_arn   = "fake-tg"
         }
+        # 배포의 web_acl_id가 ARN 형식을 검사하므로 가짜 ARN을 씀(계정 ID 자리는 aws)
+        cdn = {
+          distribution_ids = { api = "fake-api", www = "fake-www", admin = "fake-admin" }
+          oac_ids          = { www = "fake-oac-www", admin = "fake-oac-admin" }
+          web_acl_arns = {
+            api   = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-api-acl/fake-id"
+            www   = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-www-acl/fake-id"
+            admin = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-admin-acl/fake-id"
+          }
+        }
       })
     }
   }
@@ -205,6 +215,37 @@ mock_provider "aws" {
     target = module.compute.aws_lb_target_group_attachment.api
   }
 
+  # cdn
+  # 시즌 ALB는 plan에서 새로 만들어 주소가 미정값임. mock provider가 import 대상인 api 배포에 미정값을 받지 못해 plan 때 가짜 주소를 줌
+  override_resource {
+    target          = module.compute.aws_lb.api
+    override_during = plan
+    values          = { dns_name = "fake-alb.example.invalid", arn = "arn:aws:elasticloadbalancing:ap-northeast-2:aws:loadbalancer/app/fake-alb/0" }
+  }
+  override_resource {
+    target = module.cdn.aws_cloudfront_distribution.api
+  }
+  override_resource {
+    target = module.cdn.aws_cloudfront_distribution.www
+  }
+  override_resource {
+    target = module.cdn.aws_cloudfront_distribution.admin
+  }
+  override_resource {
+    target = module.cdn.aws_cloudfront_origin_access_control.frontend
+  }
+  override_resource {
+    target = module.cdn.aws_cloudfront_function.www_spa_rewrite
+    # 배포의 함수 연결이 ARN 형식을 검사하므로 가짜 ARN을 줌(계정 ID 자리는 aws)
+    values = { arn = "arn:aws:cloudfront::aws:function/fake-function" }
+  }
+  override_resource {
+    target = module.cdn.aws_route53_zone.main
+  }
+  override_resource {
+    target = module.cdn.aws_route53_record.distribution
+  }
+
   # params: 경로 조회 결과를 관리 대상 12개(모두 String)로 대체함. 이름 목록은 envs/prod/params.tf와 같게 유지
   override_data {
     target = module.params.data.aws_ssm_parameters_by_path.infra
@@ -224,6 +265,12 @@ mock_provider "aws" {
 
 mock_provider "aws" {
   alias = "us_east_1"
+
+  # cdn: 배포의 인증서 연결이 ARN 형식을 검사하므로 가짜 ARN을 줌(계정 ID 자리는 aws)
+  override_resource {
+    target = module.cdn.aws_acm_certificate.main
+    values = { arn = "arn:aws:acm:us-east-1:aws:certificate/fake-cert" }
+  }
 
   # obs: api 배포에 연결된 웹 ACL 조회(WAF 차단 경보 차원). 웹 ACL ARN 형식이 필요함(계정 ID 자리는 aws)
   override_data {
