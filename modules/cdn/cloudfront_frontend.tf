@@ -15,7 +15,9 @@ resource "aws_cloudfront_origin_access_control" "frontend" {
 }
 
 # www SPA 경로 처리(#160). 오류 응답 대체 대신 씀. 없는 정적 파일은 S3 403이 그대로 나가 4xx 경보에 잡힘
-# 코드 파일은 운영(LIVE) 코드와 바이트까지 같아야 plan에 변경이 없음
+# - 코드 파일은 운영(LIVE) 코드와 바이트까지 같아야 plan에 변경이 없음
+# - 2026-12-23 기준 운영 함수에는 임시 로그(#191)가 남아 있고 이 코드에는 없음(decisions.md "함수 임시 로그(#191)": import는 #160 코드로 함)
+#   이 상태로 apply하면 운영의 로그가 지워짐. frontend#225의 예전 파일 정리 뒤 3일 확인이 이 로그를 쓰므로 apply 전에 #191 상태를 확인함
 resource "aws_cloudfront_function" "www_spa_rewrite" {
   name    = var.www_spa_rewrite_function.name
   comment = var.www_spa_rewrite_function.comment
