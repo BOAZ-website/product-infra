@@ -72,6 +72,7 @@ resource "aws_cloudfront_distribution" "api" {
     prevent_destroy = true
 
     # 원본 주소가 비어 있으면 plan을 멈춤(CDN-01-02)
+    # ALB를 같은 plan에서 새로 만들면 주소를 아직 몰라 검사가 apply로 미뤄짐. season_capacity = on apply와 api_origin = alb apply를 나누는 절차로 막음
     precondition {
       condition     = local.api_origin_domain != null && local.api_origin_domain != ""
       error_message = "api 원본 주소가 비어 있습니다. api_origin = alb이면 ALB가 먼저 있어야 합니다(season_capacity = on을 먼저 apply)."
