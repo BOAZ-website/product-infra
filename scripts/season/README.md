@@ -2,6 +2,7 @@
 
 > **백업용 도구.** 시즌 전환의 기본 방법은 Terraform(`season_capacity` 변수, SEA-02 #130·#212·#214)이고 절차는 [`docs/guides/season-runbook.md`](../../docs/guides/season-runbook.md)를 따른다. 이 스크립트는 Terraform 전환이 끝나기 전 시즌(2026-12까지)과, 그 뒤 Terraform으로 전환할 수 없을 때만 쓴다.
 > - Terraform 전환 이후에 스크립트를 쓰면 ALB 등 스크립트가 만든 자원이 Terraform 상태 밖에 생긴다. 다음 `envs/prod` apply 전에 plan을 확인하고, 어긋난 자원은 import하거나 스크립트(season-down)로 되돌린 뒤 apply한다
+> - `season-up.sh`는 서버별 배포 결과를 확인하지 않는다(CodeDeploy는 마지막 서버가 실패해도 전체 배포를 성공으로 표시할 수 있음). Terraform 전환 이후 백업으로 쓸 때는 Target Group 등록·origin 교체 전에 런북 3단계 게이트(`python3 scripts/check_ec2b_redeploy.py`)로 같은 배포가 EC2-A·B 모두 성공했는지 확인한다
 > - 2026-12 backend 저장소 `infra/scripts/`에서 옮겨 왔다(#266). 전환 단계와 순서는 그대로다
 > - 자원 식별자는 공개 저장소에 두지 않는다. 아래 `<EC2_B_ID>` 같은 자리표시자의 실제 값은 SSM `/boaz/infra/*`에 있다(`aws ssm get-parameters-by-path --path /boaz/infra/`). SSM을 다시 만들 때는 `docs/records/inventory.md`와 AWS 콘솔에서 확인한다
 
@@ -247,16 +248,16 @@ AWS_PROFILE=other ./season-up.sh
 
 ### season-up 도중 실패한 경우
 
-1. ALB 생성됐으면 콘솔에서 삭제
-2. EC2-B를 Target Group에서 deregister
-3. EC2-B의 CodeDeploy 대상 태그(`app=boaz-api`)를 제거하고 stop. 태그가 남은 채로 멈춰 있으면 다음 배포가 실패하거나 실패가 가려진다
-4. CloudFront origin이 EC2-A인지 확인, 아니면 콘솔에서 수동 복귀(domain + port 8080)
+1. CloudFront origin부터 확인한다. ALB를 가리키고 있으면 EC2-A로 수동 복귀(domain + port 8080)하고, 배포 상태가 `Deployed`가 될 때까지 기다린다(`aws cloudfront wait distribution-deployed --id <CLOUDFRONT_DIST_ID>`). origin이 처음부터 EC2-A였으면 바로 다음 단계로 간다
+2. 1번이 끝난 뒤 ALB가 생성됐으면 콘솔에서 삭제. origin이 ALB를 가리키는 동안 ALB를 지우면 API 요청이 실패한다
+3. EC2-B를 Target Group에서 deregister
+4. EC2-B의 CodeDeploy 대상 태그(`app=boaz-api`)를 제거하고 stop. 태그가 남은 채로 멈춰 있으면 다음 배포가 실패하거나 실패가 가려진다
 5. RDS Multi-AZ 토글된 상태면 콘솔에서 되돌리기
 
 ### season-down 도중 실패한 경우
 
-1. CloudFront origin 상태 확인 후 필요시 수동 복귀
-2. ALB 남아있으면 콘솔에서 삭제
+1. CloudFront origin 상태를 확인한다. ALB를 가리키고 있으면 EC2-A로 수동 복귀하고 `Deployed`가 될 때까지 기다린다(위와 같은 명령)
+2. origin이 EC2-A이고 `Deployed`인 것을 확인한 뒤, ALB가 남아 있으면 콘솔에서 삭제
 3. EC2-B 상태 확인
 4. RDS Multi-AZ 토글된 상태면 콘솔에서 되돌리기
 

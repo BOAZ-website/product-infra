@@ -1,7 +1,7 @@
 #!/bin/bash
 # =====================================================
 # register-ssm-params.sh — SSM Parameter Store 등록
-# 최초 1회 실행. 이미 있는 값을 바꿀 때는 OVERWRITE=1을 함께 지정
+# 최초 1회 실행. 이미 있는 값을 바꿀 때는 OVERWRITE=1을 함께 지정(1일 때만 덮어씀). 프로필은 AWS_PROFILE(기본 tf)
 # 실행: scripts/season/register-ssm-params.sh (Git Bash 또는 Linux/Mac 터미널)
 #
 # 자원 식별자는 공개 저장소에 두지 않으므로 환경 변수로 받음. 현재 값은 SSM /boaz/infra/*에서 조회하고(맨 아래 확인 명령과 같음),
@@ -30,15 +30,23 @@ export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL="*"
 
 AWS_REGION="ap-northeast-2"
+AWS_PROFILE="${AWS_PROFILE:-tf}"
+
+# put-parameter가 하나라도 실패하면 바로 멈춤. 앞에서 성공한 값은 되돌리지 않으므로 원인을 고친 뒤 OVERWRITE=1로 다시 실행
+set -Eeo pipefail
+trap 'echo "SSM 등록 중 실패함. 앞에서 성공한 값은 이미 바뀌었으니 원인을 고친 뒤 OVERWRITE=1로 다시 실행하세요" >&2' ERR
+
+OVERWRITE_FLAG=()
+[ "${OVERWRITE:-}" = "1" ] && OVERWRITE_FLAG=(--overwrite)
 
 put() {
   aws ssm put-parameter \
     --name "/boaz/infra/$1" \
     --value "$2" \
     --type String \
-    ${OVERWRITE:+--overwrite} \
+    "${OVERWRITE_FLAG[@]}" \
     --region "$AWS_REGION" \
-    --profile tf
+    --profile "$AWS_PROFILE"
 }
 
 put EC2_B_ID "$EC2_B_ID"
@@ -63,4 +71,4 @@ aws ssm get-parameters-by-path \
   --region "$AWS_REGION" \
   --query "Parameters[*].{Name:Name,Value:Value}" \
   --output table \
-  --profile tf
+  --profile "$AWS_PROFILE"
