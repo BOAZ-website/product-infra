@@ -29,9 +29,10 @@
 
 ## CDN-02 CloudFront·Route53·ACM import
 
-**목적:** 3개 배포와 DNS·인증서를 import하고 WAF 연결을 유지함. 두 단계로 나눠 진행함
-- 1단계: admin·www CloudFront, Route53 레코드, ACM 인증서. 두 배포의 origin은 S3라 storage 그룹 output만 필요함(2026-10-02 조회 확인)
-- 2단계: api CloudFront. origin이 EC2-A(평시)·ALB(시즌)라 compute 그룹 output이 필요해 CMP-02 머지 후 진행함
+**목적:** 3개 배포와 DNS·인증서를 import하고 WAF 연결을 유지함. PR과 apply를 한 번에 진행함(2026-12-23 변경, decisions.md "CDN-02 진행 단위")
+- www·admin의 origin은 S3라 storage 그룹 output을, api의 origin은 EC2-A(평시)·ALB(시즌)라 compute 그룹 output을 씀. compute 그룹 apply가 끝난 뒤 apply함
+- cdn apply는 운영 www 함수의 임시 로그(#191)를 지움. 로그를 쓰는 확인이 끝났는지 apply 전에 #191에서 확인함
+- 다른 문서와 CDN-03에 적힌 "CDN-02 1단계"·"2단계"는 모두 이 한 번의 진행을 뜻함
 
 > 공통 절차 적용 → 공통 절차(`docs/guides/import-procedure.md`) 참조
 > 수정 파일: `modules/cdn/`, `envs/prod/cdn.tf`, `envs/prod/imports_cdn.tf`. admin·www 버킷 정보는 storage 그룹 output을, EC2-A·ALB 주소는 compute 그룹 output을 참조
@@ -40,11 +41,11 @@
 
 | 규모 | 선행 | 차단 결정 | Phase | tasks.md | GitHub 이슈 |
 | --- | --- | --- | --- | --- | --- |
-| 2~3주 | CDN-01, STO-01(1단계), CMP-02(2단계) | WAF WebACL 관리 방식 | Phase 2 2차 | 6.7 | #13(R9, R10 일부) |
+| 2~3주 | CDN-01, STO-01, CMP-02 | WAF WebACL 관리 방식 | Phase 2 2차 | 6.7 | #13(R9, R10 일부) |
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
-| CDN-02-01 | CloudFront 3개·Route53 레코드·us-east-1 인증서를 조사로 확정한 값으로 import. 1단계(admin·www·Route53·ACM)를 먼저 머지하고 2단계(api)는 CMP-02 머지 후 별도 PR | `terraform state list`에 전부 존재 |
+| CDN-02-01 | CloudFront 3개·Route53 레코드·us-east-1 인증서를 조사로 확정한 값으로 import. PR 하나로 진행하고 compute 그룹 apply 뒤에 apply함 | `terraform state list`에 전부 존재 |
 | CDN-02-02 | 각 배포에 기존 WAF WebACL을 `web_acl_id`로 참조(WebACL 자체는 import 안 함) | plan에 WAF 연결 해제 없음 |
 | CDN-02-03 | 각 배포의 캐시 정책을 그대로 유지. www는 2026-12-07에 403/404 → `/index.html` 오류 응답 대체를 지웠으므로 오류 응답 없이 import하고, SPA 경로는 기본 동작에 연결한 CloudFront Function `boaz-prod-www-spa-rewrite`로 처리함(decisions.md "시즌 중 홈페이지 CDN 오류 응답 대체 제거(#160)"). admin은 조사 당시 오류 응답 설정이 없었으나, 2026-11-29까지 콘솔로 SPA 오류 응답(403·404 → `/index.html`, 응답 코드 200, CDN-03-03)과 보안 헤더 정책(CDN-03-02)을 적용함. import 직전 실제 설정을 다시 조회해 그 값 그대로 import함("시즌 전 콘솔 변경") | plan에 캐시 정책·오류 응답 변경 없음 |
 | CDN-02-04 | 레거시 OAI 4개와 대응 자원 없는 인증서 검증 CNAME의 처리 방침 기록(이번엔 관리 제외) | decisions.md에 방침·사유 존재 |
