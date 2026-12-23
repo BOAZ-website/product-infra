@@ -108,11 +108,49 @@ run "cdn_wrong_origin_port_is_rejected" {
   expect_failures = [var.season]
 }
 
+# 웹 ACL 검사는 run마다 한 키만 잘못 넣음. 한꺼번에 넣으면 일부 검사가 빠져도 통과함
 run "cdn_empty_web_acl_is_rejected" {
   command = plan
 
   variables {
-    group_vars = { web_acl_arns = { api = "", www = null } }
+    group_vars = {
+      web_acl_arns = {
+        api   = ""
+        www   = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-www/fake-id"
+        admin = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-admin/fake-id"
+      }
+    }
+  }
+
+  expect_failures = [var.group_vars]
+}
+
+run "cdn_null_web_acl_is_rejected" {
+  command = plan
+
+  variables {
+    group_vars = {
+      web_acl_arns = {
+        api   = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-api/fake-id"
+        www   = null
+        admin = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-admin/fake-id"
+      }
+    }
+  }
+
+  expect_failures = [var.group_vars]
+}
+
+run "cdn_missing_web_acl_is_rejected" {
+  command = plan
+
+  variables {
+    group_vars = {
+      web_acl_arns = {
+        api = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-api/fake-id"
+        www = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-www/fake-id"
+      }
+    }
   }
 
   expect_failures = [var.group_vars]
