@@ -24,7 +24,7 @@
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
 | CDN-01-01 | api·www·admin CloudFront, Route53, ACM을 관리할 모듈 입력값 작성 | `terraform validate` 통과 |
-| CDN-01-02 | api origin이 1개가 아니거나 현재 설정이 확정되지 않으면 plan 실패 | origin 2개 입력으로 오류 확인 |
+| CDN-01-02 | api origin이 1개가 아니거나 현재 설정이 확정되지 않으면 plan 실패. 주소가 비면 모듈 precondition, ALB를 같은 plan에서 만들어 주소를 아직 모르면 plan 게이트 G5가 막음(precondition은 이때 apply로 미뤄짐) | origin 2개 입력으로 오류 확인, G5는 `tests/static/test_plan_gate.py` |
 | CDN-01-03 | `api_origin = ec2`면 EC2-A:8080, `alb`면 ALB:80을 api origin으로 사용 | ec2·alb 각각의 plan에서 origin 값이 모델과 일치 |
 
 ## CDN-02 CloudFront·Route53·ACM import

@@ -19,7 +19,7 @@
 | 파트 | 팀원 배정 단위 8개(OBS·NET·IAM·STO·CMP·RDB·CDN·DEP). IAM 파트가 iam·params 두 그룹을 맡음 |
 | 관리자 | AWS Admin 그룹 운영진. apply·그룹 값 갱신·잠금 강제 해제를 수행함 |
 | 읽기 전용 팀원 | AWS `terraform-readonly` 그룹. 재조사·plan까지 가능함 |
-| 안전 게이트 | `scripts/plan_gate.py`. plan JSON을 검사해 G1~G4 위반이면 실패함(2절) |
+| 안전 게이트 | `scripts/plan_gate.py`. plan JSON을 검사해 G1~G5 위반이면 실패함(2절) |
 | 그룹 값 | 코드에 적을 수 없는 자원 ID·CIDR. SSM 파라미터 `/boaz/terraform/group-vars`에 둠(1-1절 3번) |
 | plan | 적용 전에 Terraform이 바꿀 내용을 미리 보여 주는 명령. 자원을 바꾸지 않음 |
 | apply | plan 내용을 실제 AWS에 반영하는 명령. 관리자만 실행함 |
@@ -635,6 +635,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 | G2 | 시크릿 노출(RDS 비밀번호 변경, 시크릿을 state에 저장하는 설정, sensitive output) |
 | G3 | `0.0.0.0/0`·`::/0`에서 80·443 외 포트를 여는 inbound 규칙 추가·변경 |
 | G4 | Phase 2 동안 보호 자원 밖을 포함한 모든 자원의 삭제·교체 |
+| G5 | 원본 주소가 미확정인 CloudFront 배포 생성·변경(ALB 생성과 api 원본 전환을 한 plan에 넣은 경우 등) |
 
 - 게이트는 신규 생성(create)·설정 변경(update)·import·`removed` 블록(forget)은 통과시킴. "그 그룹의 import와 승인된 변경만 있는지"는 사람이 plan 요약을 보고 확인함. 다른 그룹 자원의 변경이 하나라도 보이면 멈추고 `dev` 최신 상태부터 다시 확인함
 - apply 대기가 겹치면 2026-12-07 시즌 동결 전 마감이 걸린 두 순서를 먼저 apply함(decisions.md): ① STO-01 → CDN-02 1단계 → CDN-03(관리자 페이지 오픈), ② IAM-02 → CMP-01 → CMP-02(시즌 전환). 나머지(OBS·NET·IAM-03·RDB·DEP 등)는 그 사이에 apply함
