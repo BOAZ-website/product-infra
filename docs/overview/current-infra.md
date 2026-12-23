@@ -225,4 +225,4 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 
 - 조사 기록: `docs/records/inventory.md`(식별자 포함), 결정 기록: `docs/records/decisions.md`
 - 이전 계획: `docs/overview/migration-plan.md`, 작업 목록: `docs/wbs/00-wbs.md`
-- 현행 시즌 운영 스크립트·절차: `backend/infra/scripts/README.md`
+- 현행 시즌 운영 스크립트·절차: `scripts/season/README.md`(백업용. 기본 절차는 `docs/guides/season-runbook.md`)
