@@ -161,14 +161,16 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 
 | 자원 | 식별자 | 현재 설정 | ownership |
 |---|---|---|---|
-| CloudFront api | `E2SER81QYNPRO9` | alias `api.bigdataboaz.com`, origin 1개 → EC2-A DNS:8080, http-only, viewer redirect-to-https, cache policy CachingDisabled `4135ea2d-6df8-44a3-9df3-4b5a84be39ad`, origin request policy AllViewer `216adef6-5c7f-47e4-b989-5492eafa07d3`, custom error 6개(403/404/500/502/503/504, 응답 페이지 없이 오류 캐싱 설정만) | managed |
-| CloudFront www | `EAK2LBIAYWPBV` | alias `www.bigdataboaz.com`, origin → `boaz-prod-frontend` S3, OAC `E1FNQ7TE1SQXLA`, default root `index.html`, cache policy CachingOptimized `658327ea-f89d-4fab-a63d-7e88639e58f6`, custom error 403/404 → 200 `/index.html` (SPA 라우팅) | managed |
-| CloudFront admin | `E2GM63NBDWPND0` | alias `admin.bigdataboaz.com`, origin → `boaz-prod-frontend-admin` S3, OAC `E12ZM8KVUOM9GD`, default root `index.html`, cache policy CachingOptimized, custom error 없음 | managed |
-| WAF WebACL (api) | `CreatedByCloudFront-930c5257` (`f0d71842-100a-4ab8-83cf-9f2dfce907b9`) | us-east-1, CloudFront 콘솔 생성 | unconfirmed (관리 방식) |
-| WAF WebACL (www) | `CreatedByCloudFront-5c92f680` (`9cd516fe-bcbd-4aae-ba62-b72814b0d3bc`) | us-east-1, CloudFront 콘솔 생성 | unconfirmed (관리 방식) |
-| WAF WebACL (admin) | `CreatedByCloudFront-7ae4f702` (`d6dbf300-fce0-4da7-b428-10e20148cd41`) | us-east-1, CloudFront 콘솔 생성 | unconfirmed (관리 방식) |
+| CloudFront api | `E2SER81QYNPRO9` | alias `api.bigdataboaz.com`, origin 1개 → EC2-A DNS:8080, http-only, viewer redirect-to-https, cache policy CachingDisabled `4135ea2d-6df8-44a3-9df3-4b5a84be39ad`, origin request policy AllViewerAndCloudFrontHeaders-2022-06 `33f36d7e-f396-46d9-90e0-52428a34d9dc`, response headers policy SecurityHeadersPolicy `67f7725c-6f97-4210-82d7-5512b31e9d03`, custom error 6개(403/404/500/502/503/504, 응답 페이지 없이 오류 캐싱 설정만) | managed |
+| CloudFront www | `EAK2LBIAYWPBV` | alias `www.bigdataboaz.com`, origin → `boaz-prod-frontend` S3, OAC `E1FNQ7TE1SQXLA`, default root `index.html`, cache policy CachingOptimized `658327ea-f89d-4fab-a63d-7e88639e58f6`, custom error 없음, SPA 라우팅은 viewer-request 함수 `boaz-prod-www-spa-rewrite` | managed |
+| CloudFront admin | `E2GM63NBDWPND0` | alias `admin.bigdataboaz.com`, origin → `boaz-prod-frontend-admin` S3, OAC `E12ZM8KVUOM9GD`, default root `index.html`, cache policy CachingOptimized, response headers policy SecurityHeadersPolicy, custom error 403/404 → 200 `/index.html` | managed |
+| CloudFront Function | `boaz-prod-www-spa-rewrite` | 런타임 `cloudfront-js-2.0`, www 배포 기본 동작에 연결. 2026-12-22 기준 임시 로그(#191)가 남아 있음(DEVELOPMENT·LIVE 코드 같음) | managed |
+| WAF WebACL (api) | `CreatedByCloudFront-930c5257` (`f0d71842-100a-4ab8-83cf-9f2dfce907b9`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
+| WAF WebACL (www) | `CreatedByCloudFront-5c92f680` (`9cd516fe-bcbd-4aae-ba62-b72814b0d3bc`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
+| WAF WebACL (admin) | `CreatedByCloudFront-7ae4f702` (`d6dbf300-fce0-4da7-b428-10e20148cd41`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
 | 레거시 OAI | `E26A1E75IVQXNC`, `E94HALX0MGFFC` | 현재 배포 3개 중 사용하는 곳 없음. `E17AB8M3IVDOMU`, `E1LMKYP1IJ04II`는 2026-12-22 삭제(engineering-playbook#231) | unconfirmed (정리 대상) |
 
+- 2026-12-22 재조사(#61): 이 절의 배포·함수 설정과 8·9절의 영역·레코드·인증서를 다시 조회해 갱신함. 레코드 15개 중 AAAA는 없음
 - 세 배포 공통: viewer cert `arn:aws:acm:us-east-1:156312218841:certificate/1f7185b8-b897-4fb2-b7f9-eccc7b23a80b`, `TLSv1.2_2021`, `PriceClass_All`, 로깅 꺼짐.
 - 배포 코드에 `web_acl_id`를 적지 않으면 plan이 WAF 연결을 해제함. 보안 설정이 약해지므로 반드시 WebACL ARN을 명시함
 - 세 번째 배포가 admin인 것은 계획서(현 `docs/overview/migration-plan.md`, `docs/overview/current-infra.md`)와 일치함. `dev` 배포는 티켓 문구에만 있었음
