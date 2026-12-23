@@ -6,6 +6,8 @@
 
 locals {
   www_distribution_id = var.group_vars.distribution_ids["www"]
+  # WAF 지표 차원에 쓰는 www 웹 ACL 이름. 조회와 웹 ACL 연결 검사는 dashboard.tf의 data.aws_cloudfront_distribution.www
+  www_web_acl_name = split("/", data.aws_cloudfront_distribution.www.web_acl_id)[2]
 }
 
 # 조건 변경(#192, engineering-playbook#192 사후 조치): 1분 건수 ≥ 10에서 5분 구간 두 조건 OR로 바꿈
@@ -22,13 +24,19 @@ locals {
 #   감지가 76%가 아니라 72%로 나옴)에서 짧은 몰림 경보는 0회가 되지만 전면 장애 감지가 72% → 47%로 크게 떨어짐
 # - 1분 구간(period 60, 30분 중 3분, 건수 기준 5)은 경계 어긋남이 없고 짧은 몰림 경보도 0회지만 전면 장애 감지가
 #   72% → 64%로 떨어져 채택하지 않음. 재생 방법과 모델 한계는 #204 댓글
+# 웹 ACL 차단 제외(#240): 웹 ACL이 막은 요청도 CloudFront 4xx(403)로 집계돼, 새벽처럼 요청이 적을 때 봇 차단 몇 건만으로 울림
+# - 요청 수와 4xx 건수에서 웹 ACL 차단 수(blocked)를 뺀 값으로 두 조건을 판정함. "요청 2건 이상"은 전체 요청으로 세고, 차단을 뺀 요청이 1건 이상이어야 함
+#   차단을 뺀 요청을 2건 이상으로 하면 경보 횟수는 같고 전면 장애 감지만 더 낮아짐(81.4% → 78.3%)
+# - 차단이 없는 구간에는 blocked 지표가 없으므로 FILL(blocked, 0)이 필요함. 빼면 그 구간의 수식 값이 없어져 실제 장애에도 울리지 않음
+# - 2026-12-09~12-24 1분 지표 재생(5분 경계 5가지 합): 경보 27회 → 12회. 30분 안 감지: 전면 81.4% → 80.7%, 절반 40.7% → 39.4%, 30% 28.3% → 26.9%
+#   남은 경보는 웹 ACL을 통과해 없는 파일을 찾는 스캐너(#228에서 다룸)
 # - 경보 이름의 count는 그대로 둠(이름을 바꾸면 경보가 새로 만들어지고 알림 기록이 끊김)
 resource "aws_cloudwatch_metric_alarm" "www_4xx" {
   provider = aws.us_east_1
 
   alarm_name = "${var.name_prefix}-cloudfront-www-4xx-count"
   alarm_description = join("\n", [
-    "홈페이지 CloudFront 5분 구간이 4xx 비율 90% 이상(요청 2건 이상) 또는 4xx 10건 이상인 경우가 30분 안에 2번 이상 나옴 (#162, #192)",
+    "홈페이지 CloudFront 5분 구간이 4xx 비율 90% 이상(요청 2건 이상) 또는 4xx 10건 이상인 경우가 30분 안에 2번 이상 나옴. 웹 ACL이 차단한 요청은 빼고 셈 (#162, #192, #240)",
     "먼저 홈페이지 첫 화면과 주소 직접 진입(예: /apply)을 열어 확인. 열리지 않거나 화면이 깨지면 전체 장애일 수 있으니 바로 인프라 담당에게 공유(장애가 이어져도 다음 알림은 오지 않음)",
     "두 화면이 정상이고 www 배포나 예전 해시 파일 정리 직후라면 없는 /assets/ 파일을 요청한 브라우저일 수 있음. 배포 후 점검(Post-deploy check) 결과와 정리 여부 확인",
     "배포와 관계없는 시각이면 봇의 없는 경로 요청일 수 있음. 짧은 몰림이 5분 경계를 걸치면 경보·복구 알림이 번갈아 여러 번 올 수 있음(#204). 두 화면이 정상이면 확인만 하고 종료",
@@ -44,7 +52,7 @@ resource "aws_cloudwatch_metric_alarm" "www_4xx" {
   # 4xxErrorRate 5분 평균은 요청 수로 가중된 값이라 rate4xx / 100 * requests가 5분 4xx 건수가 됨
   metric_query {
     id          = "breach"
-    expression  = "(requests >= 2 AND rate4xx >= 90) OR (rate4xx / 100 * requests >= 10)"
+    expression  = "(requests >= 2 AND requests - FILL(blocked, 0) >= 1 AND rate4xx / 100 * requests - FILL(blocked, 0) >= 0.9 * (requests - FILL(blocked, 0))) OR (rate4xx / 100 * requests - FILL(blocked, 0) >= 10)"
     label       = "위반 구간(1: 전면 또는 부분 4xx)"
     return_data = true
   }
@@ -66,6 +74,17 @@ resource "aws_cloudwatch_metric_alarm" "www_4xx" {
       namespace   = "AWS/CloudFront"
       metric_name = "Requests"
       dimensions  = { DistributionId = local.www_distribution_id, Region = "Global" }
+      stat        = "Sum"
+      period      = 300
+    }
+  }
+
+  metric_query {
+    id = "blocked"
+    metric {
+      namespace   = "AWS/WAFV2"
+      metric_name = "BlockedRequests"
+      dimensions  = { WebACL = local.www_web_acl_name, Rule = "ALL" }
       stat        = "Sum"
       period      = 300
     }
