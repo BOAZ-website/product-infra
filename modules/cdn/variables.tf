@@ -38,12 +38,23 @@ variable "domain_name" {
 variable "bucket_regional_domain_names" {
   description = "프론트 버킷 리전 도메인. 역할 키(www, admin) → 도메인(module.storage.bucket_regional_domain_names)"
   type        = map(string)
+
+  validation {
+    condition     = alltrue([for k in ["www", "admin"] : try(trimspace(var.bucket_regional_domain_names[k]) != "", false)])
+    error_message = "bucket_regional_domain_names에 www, admin 버킷 도메인이 모두 있어야 합니다."
+  }
 }
 
 variable "ec2_a_public_dns" {
   description = "EC2-A 퍼블릭 DNS(module.compute.ec2_a_public_dns). 공인 IP가 들어 있어 sensitive로 받음"
   type        = string
   sensitive   = true
+  nullable    = false
+
+  validation {
+    condition     = trimspace(var.ec2_a_public_dns) != ""
+    error_message = "ec2_a_public_dns가 비어 있습니다. compute 그룹의 EIP를 확인합니다."
+  }
 }
 
 variable "alb_dns_name" {
@@ -54,11 +65,21 @@ variable "alb_dns_name" {
 variable "origin_id_suffixes" {
   description = "원본 ID에서 원본 도메인 뒤에 붙는 문자열. 역할 키(api, www, admin) → 접미사(없으면 빈 문자열)"
   type        = map(string)
+
+  validation {
+    condition     = alltrue([for k in ["api", "www", "admin"] : try(var.origin_id_suffixes[k] != null, false)])
+    error_message = "origin_id_suffixes에 api, www, admin 키가 모두 있어야 합니다(접미사가 없으면 빈 문자열)."
+  }
 }
 
 variable "distribution_tags" {
   description = "배포 태그. 역할 키(api, www, admin) → 태그"
   type        = map(map(string))
+
+  validation {
+    condition     = alltrue([for k in ["api", "www", "admin"] : try(var.distribution_tags[k] != null, false)])
+    error_message = "distribution_tags에 api, www, admin 키가 모두 있어야 합니다."
+  }
 }
 
 variable "origin_access_controls" {
@@ -67,6 +88,11 @@ variable "origin_access_controls" {
     name        = string
     description = string
   }))
+
+  validation {
+    condition     = alltrue([for k in ["www", "admin"] : try(trimspace(var.origin_access_controls[k].name) != "", false)])
+    error_message = "origin_access_controls에 www, admin 키와 이름이 모두 있어야 합니다."
+  }
 }
 
 variable "www_spa_rewrite_function" {
