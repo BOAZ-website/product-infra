@@ -13,8 +13,10 @@
 
 | 시즌 | 전환 방법 | 이 런북과의 관계 |
 | --- | --- | --- |
-| 2026-12 | `season-up.sh`(backend 저장소 `infra/scripts/`, OPS-01-02) | 스크립트가 1, 2단계(태그 부착, 기동, 재배포 성공 대기)를 끝낸 뒤에만 등록함(`set -eo pipefail`, `aws deploy wait deployment-successful`). 이 런북의 3·5단계 게이트는 Terraform 전환 이후에 사용함. 이번 시즌의 인스턴스별 배포 결과 확인은 이슈 #58의 운영 체크리스트를 따름 |
+| 2026-12 | `scripts/season/season-up.sh`(OPS-01-02. 2026-12 backend 저장소에서 이관, #266) | 스크립트가 1, 2단계(태그 부착, 기동, 재배포 성공 대기)를 끝낸 뒤에만 등록함(`set -eo pipefail`, `aws deploy wait deployment-successful`). 이 런북의 3·5단계 게이트는 Terraform 전환 이후에 사용함. 이번 시즌의 인스턴스별 배포 결과 확인은 이슈 #58의 운영 체크리스트를 따름 |
 | Terraform 전환 이후(SEA-02, Phase 4) | 1, 2단계는 CLI, 4단계는 `season_capacity = on` apply | 1~5단계를 이 순서로 실행함. 사람이 2단계와 4단계 사이에 apply를 하므로 3단계 게이트로 순서를 확인함 |
+
+Terraform 전환 이후에는 이 런북이 기본 절차임. `scripts/season/`의 스크립트는 백업용으로 남겨 두며, Terraform으로 전환할 수 없을 때만 씀. 스크립트로 전환하면 ALB 등이 Terraform 상태 밖에 생기므로, 다음 `envs/prod` apply 전에 plan을 확인함(`scripts/season/README.md` 첫머리)
 
 ## 0. 사전 조건
 
