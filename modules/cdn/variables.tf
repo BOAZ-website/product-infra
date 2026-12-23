@@ -23,6 +23,11 @@ variable "group_vars" {
   type = object({
     web_acl_arns = map(string)
   })
+
+  validation {
+    condition     = alltrue([for k in ["api", "www", "admin"] : try(trimspace(var.group_vars.web_acl_arns[k]) != "", false)])
+    error_message = "group_vars.web_acl_arns에 api, www, admin 웹 ACL ARN이 모두 있어야 합니다(빠지면 WAF 연결이 해제됨)."
+  }
 }
 
 variable "domain_name" {
