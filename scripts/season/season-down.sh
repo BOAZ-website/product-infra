@@ -99,9 +99,18 @@ echo "  ✅ CloudFront 전파 완료"
 # --------------------------------------------------
 echo ""
 echo "[3/5] ALB 삭제 중..."
-ALB_ARN=$(aws elbv2 describe-load-balancers --names "boaz-alb" \
+# ALB가 없는 경우(LoadBalancerNotFound)만 건너뜀. 권한·API 오류는 ALB가 남을 수 있으므로 멈춤
+if ALB_OUT=$(aws elbv2 describe-load-balancers --names "boaz-alb" \
   --region "$AWS_REGION" --profile "$AWS_PROFILE" \
-  --query 'LoadBalancers[0].LoadBalancerArn' --output text 2>/dev/null || echo "")
+  --query 'LoadBalancers[0].LoadBalancerArn' --output text 2>&1); then
+  ALB_ARN="$ALB_OUT"
+elif echo "$ALB_OUT" | grep -q "LoadBalancerNotFound"; then
+  ALB_ARN=""
+else
+  echo "  ❌ ALB 조회 실패. ALB가 남아 있을 수 있으니 원인을 확인한 뒤 다시 실행하세요."
+  echo "$ALB_OUT"
+  exit 1
+fi
 
 if [ -z "$ALB_ARN" ] || [ "$ALB_ARN" = "None" ]; then
   echo "  ⚠️  ALB 'boaz-alb' 없음. 이미 삭제됐을 가능성. 건너뜀."
@@ -120,9 +129,14 @@ fi
 echo ""
 echo "[4/5] EC2-B Target Group 제거 + 태그 제거 + 중지 중..."
 
-aws elbv2 deregister-targets --target-group-arn "$TARGET_GROUP_ARN" \
+# 해제에 실패해도 중지는 계속함(트래픽은 ALB 삭제로 이미 끊김). 끝에서 수동 확인을 안내함
+DEREG_FAILED=""
+if ! aws elbv2 deregister-targets --target-group-arn "$TARGET_GROUP_ARN" \
   --targets "Id=$EC2_B_ID" \
-  --region "$AWS_REGION" --profile "$AWS_PROFILE" 2>/dev/null || true
+  --region "$AWS_REGION" --profile "$AWS_PROFILE" >/dev/null; then
+  DEREG_FAILED=1
+  echo "  ⚠️  EC2-B Target Group 해제 실패. 끝난 뒤 등록 상태를 수동으로 확인하세요."
+fi
 
 echo "  → CodeDeploy 대상 태그 제거 (app=boaz-api)..."
 aws ec2 delete-tags --resources "$EC2_B_ID" \
@@ -149,7 +163,10 @@ echo "  ✅ season-down 완료"
 echo ""
 echo "  수동 확인:"
 echo "  - https://api.bigdataboaz.com/actuator/health 정상 응답"
-echo "  - Target Group에 EC2-A만 healthy"
+echo "  - Target Group에 EC2-A만 등록됨(ALB가 없으므로 상태는 unused가 정상)"
+if [ -n "$DEREG_FAILED" ]; then
+  echo "  - ⚠️  EC2-B Target Group 해제가 실패했음. EC2-B가 아직 등록돼 있으면 deregister-targets로 해제"
+fi
 echo "  - RDS Multi-AZ 비활성화 완료 (콘솔)"
 echo "  - EC2-B stopped"
 echo "=========================================="
