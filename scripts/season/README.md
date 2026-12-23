@@ -111,7 +111,8 @@ CloudFront 전파가 끝나기 전에 ALB를 삭제하면, 아직 ALB origin을 
 
 ### 1. AWS 계정 / CLI 설정
 
-- AWS CLI 설치 및 `tf` 프로파일 구성 (`aws configure --profile tf`)
+- AWS CLI 2.32 이상 설치 후 `aws login --profile <프로필>`로 브라우저 MFA 로그인. 장기 액세스 키는 쓰지 않음(절차: `docs/guides/import-procedure.md` 0-1절)
+- 스크립트 기본 프로필은 `tf`. 다른 이름으로 로그인했으면 실행할 때 `AWS_PROFILE=<프로필>`을 지정(아래 "AWS Profile")
 - 권한: EC2/ELBv2/CloudFront/RDS/CodeDeploy/SSM 관리 권한 필요
 
 ### 2. Python 환경 (Windows)
