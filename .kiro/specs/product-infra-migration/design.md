@@ -123,7 +123,7 @@ BOAZ-website/product-infra/
 │   ├── cdn/  deploy/  iam/  params/  obs/
 ├── scripts/
 │   ├── apply-group.sh            (관리자 로컬 apply 절차)
-│   ├── plan_gate.py              (안전 게이트 G1~G4)
+│   ├── plan_gate.py              (안전 게이트 G1~G5)
 │   ├── plan_summary.py           (plan 요약·마스킹)
 │   ├── check-sensitive.sh        (공개 금지 식별자 검사)
 │   └── check_ec2b_redeploy.py    (시즌 시작 재배포 게이트)
@@ -526,6 +526,7 @@ Protected_Resource인 RDS, EC2, CloudFront, Route53 record, S3에는 `prevent_de
 | G2 | 시크릿 노출(RDS 비밀번호 변경, 시크릿을 state에 저장하는 설정, sensitive output) |
 | G3 | `0.0.0.0/0`·`::/0`에서 80·443 외 포트를 여는 inbound 규칙 추가·변경 |
 | G4 | Phase 2 동안 보호 자원 밖을 포함한 모든 자원의 삭제·교체 |
+| G5 | 원본 주소가 미확정인 CloudFront 배포 생성·변경 |
 
 신규 생성·설정 변경·import·`removed` 블록(forget)은 통과시킨다. 같은 게이트를 PR CI plan 잡과 apply 직전 로컬 실행(`apply-group.sh`)에서 돌린다. PR CI 게이트는 관리자가 실제로 apply하는 plan 파일을 검사하지 않으므로 로컬 게이트가 필수다(결정 "Phase 2 게이트 범위").
 
