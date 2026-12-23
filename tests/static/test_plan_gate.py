@@ -1,4 +1,4 @@
-"""scripts/plan_gate.py 고정 입력 검사 (STA-07-01~03).
+"""scripts/plan_gate.py 고정 입력 검사 (STA-07-01~03, CDN-01-02).
 
 보호 자원마다 일부러 교체·삭제를 일으킨 plan에서 게이트가 실패하는지, 그 외 변경은 통과하는지 확인한다.
 공개 저장소 검사에 걸리지 않도록 식별자·값 표본은 코드에서 조립한다.
@@ -244,6 +244,30 @@ def test_G3_only_security_group_is_blocked_in_mixed_plan():
     others = [rc("aws_s3_bucket", ["update"]), rc("aws_lb", ["create"]), rc("aws_instance", ["update"])]
     violations = plan_gate.evaluate(plan(bad, *others))
     assert [(v.rule, v.address) for v in violations] == [("G3", bad["address"])]
+
+
+
+# ------------------------------------------------------------ G5
+
+
+# after_unknown 모양은 Terraform 1.15.8·AWS provider 6의 실제 plan JSON과 같음
+@pytest.mark.parametrize("actions", [["create"], ["update"]])
+@pytest.mark.parametrize("origin", [[{"domain_name": True, "origin_shield": []}], [{"origin_shield": []}, {"domain_name": True}], [True], True])
+def test_G5_unknown_origin_is_blocked(actions, origin):
+    p = plan(rc("aws_cloudfront_distribution", actions, after_unknown={"origin": origin}))
+    assert rules(plan_gate.evaluate(p)) == ["G5"]
+
+
+@pytest.mark.parametrize("origin", [[{"response_completion_timeout": True, "origin_shield": []}], [], None])
+def test_G5_known_origin_passes(origin):
+    p = plan(rc("aws_cloudfront_distribution", ["update"], after_unknown={"origin": origin, "etag": True}))
+    assert plan_gate.evaluate(p) == []
+
+
+def test_G5_unchanged_or_other_resource_passes():
+    unknown = {"origin": [{"domain_name": True}]}
+    p = plan(rc("aws_cloudfront_distribution", ["no-op"], after_unknown=unknown), rc("aws_lb", ["create"], after_unknown=unknown))
+    assert plan_gate.evaluate(p) == []
 
 
 # ------------------------------------------------------------ 출력·CLI

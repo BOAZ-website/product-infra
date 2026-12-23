@@ -16,7 +16,11 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 |---|---|
 | Account | `156312218841` |
 | Region | `ap-northeast-2` |
-| 계정 수준 S3 PublicAccessBlock | 미설정 |
+| 계정 수준 S3 PublicAccessBlock | 미설정(공개 읽기 `boaz-archiving` 전환 뒤 적용, #242) |
+| 콘솔 비밀번호 정책 | 14자, 대문자·소문자·숫자·특수문자 필수, 최근 24개 재사용 금지, 본인 변경 허용, 만료 없음(2026-12-21 설정, `bootstrap/` import #241) |
+| EBS 기본 암호화(서울) | 켬, 키 `alias/aws/ebs`(2026-12-21 설정, `bootstrap/` import #241). 기존 EC2 볼륨 2개·스냅샷 1개·AMI 1개는 암호화 안 됨 |
+| CloudTrail | 추적 `boaz-prod-management`(홈 리전 서울, 멀티 리전, 로그 파일 검증 켬). 관리 이벤트 전체 + `boaz-recruitment` 객체 쓰기·삭제. 로그 버킷 `boaz-prod-cloudtrail-156312218841`(2026-12-21 생성, `bootstrap/` import #241) |
+| 사람 계정 MFA | 필수. 정책 `require-mfa`를 그룹 `terraform-readonly`·`Admin`에 연결(2026-12-22 `bootstrap/` apply, #238) |
 
 ## 2. 네트워크
 
@@ -157,14 +161,16 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 
 | 자원 | 식별자 | 현재 설정 | ownership |
 |---|---|---|---|
-| CloudFront api | `E2SER81QYNPRO9` | alias `api.bigdataboaz.com`, origin 1개 → EC2-A DNS:8080, http-only, viewer redirect-to-https, cache policy CachingDisabled `4135ea2d-6df8-44a3-9df3-4b5a84be39ad`, origin request policy AllViewer `216adef6-5c7f-47e4-b989-5492eafa07d3`, custom error 6개(403/404/500/502/503/504, 응답 페이지 없이 오류 캐싱 설정만) | managed |
-| CloudFront www | `EAK2LBIAYWPBV` | alias `www.bigdataboaz.com`, origin → `boaz-prod-frontend` S3, OAC `E1FNQ7TE1SQXLA`, default root `index.html`, cache policy CachingOptimized `658327ea-f89d-4fab-a63d-7e88639e58f6`, custom error 403/404 → 200 `/index.html` (SPA 라우팅) | managed |
-| CloudFront admin | `E2GM63NBDWPND0` | alias `admin.bigdataboaz.com`, origin → `boaz-prod-frontend-admin` S3, OAC `E12ZM8KVUOM9GD`, default root `index.html`, cache policy CachingOptimized, custom error 없음 | managed |
-| WAF WebACL (api) | `CreatedByCloudFront-930c5257` (`f0d71842-100a-4ab8-83cf-9f2dfce907b9`) | us-east-1, CloudFront 콘솔 생성 | unconfirmed (관리 방식) |
-| WAF WebACL (www) | `CreatedByCloudFront-5c92f680` (`9cd516fe-bcbd-4aae-ba62-b72814b0d3bc`) | us-east-1, CloudFront 콘솔 생성 | unconfirmed (관리 방식) |
-| WAF WebACL (admin) | `CreatedByCloudFront-7ae4f702` (`d6dbf300-fce0-4da7-b428-10e20148cd41`) | us-east-1, CloudFront 콘솔 생성 | unconfirmed (관리 방식) |
-| 레거시 OAI | `E26A1E75IVQXNC`, `E94HALX0MGFFC`, `E17AB8M3IVDOMU`, `E1LMKYP1IJ04II` | 현재 배포 3개 중 사용하는 곳 없음 | unconfirmed (정리 대상) |
+| CloudFront api | `E2SER81QYNPRO9` | alias `api.bigdataboaz.com`, origin 1개 → EC2-A DNS:8080, http-only, viewer redirect-to-https, cache policy CachingDisabled `4135ea2d-6df8-44a3-9df3-4b5a84be39ad`, origin request policy AllViewerAndCloudFrontHeaders-2022-06 `33f36d7e-f396-46d9-90e0-52428a34d9dc`, response headers policy SecurityHeadersPolicy `67f7725c-6f97-4210-82d7-5512b31e9d03`, custom error 6개(403/404/500/502/503/504, 응답 페이지 없이 오류 캐싱 설정만) | managed |
+| CloudFront www | `EAK2LBIAYWPBV` | alias `www.bigdataboaz.com`, origin → `boaz-prod-frontend` S3, OAC `E1FNQ7TE1SQXLA`, default root `index.html`, cache policy CachingOptimized `658327ea-f89d-4fab-a63d-7e88639e58f6`, custom error 없음, SPA 라우팅은 viewer-request 함수 `boaz-prod-www-spa-rewrite` | managed |
+| CloudFront admin | `E2GM63NBDWPND0` | alias `admin.bigdataboaz.com`, origin → `boaz-prod-frontend-admin` S3, OAC `E12ZM8KVUOM9GD`, default root `index.html`, cache policy CachingOptimized, response headers policy SecurityHeadersPolicy, custom error 403/404 → 200 `/index.html` | managed |
+| CloudFront Function | `boaz-prod-www-spa-rewrite` | 런타임 `cloudfront-js-2.0`, www 배포 기본 동작에 연결. 2026-12-22 기준 임시 로그(#191)가 남아 있음(DEVELOPMENT·LIVE 코드 같음) | managed |
+| WAF WebACL (api) | `CreatedByCloudFront-930c5257` (`f0d71842-100a-4ab8-83cf-9f2dfce907b9`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
+| WAF WebACL (www) | `CreatedByCloudFront-5c92f680` (`9cd516fe-bcbd-4aae-ba62-b72814b0d3bc`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
+| WAF WebACL (admin) | `CreatedByCloudFront-7ae4f702` (`d6dbf300-fce0-4da7-b428-10e20148cd41`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
+| 레거시 OAI | `E26A1E75IVQXNC`, `E94HALX0MGFFC` | 현재 배포 3개 중 사용하는 곳 없음. `E17AB8M3IVDOMU`, `E1LMKYP1IJ04II`는 2026-12-22 삭제(engineering-playbook#231) | unconfirmed (정리 대상) |
 
+- 2026-12-22 재조사(#61): 이 절의 배포·함수 설정과 8·9절의 영역·레코드·인증서를 다시 조회해 갱신함. 레코드 15개 중 AAAA는 없음
 - 세 배포 공통: viewer cert `arn:aws:acm:us-east-1:156312218841:certificate/1f7185b8-b897-4fb2-b7f9-eccc7b23a80b`, `TLSv1.2_2021`, `PriceClass_All`, 로깅 꺼짐.
 - 배포 코드에 `web_acl_id`를 적지 않으면 plan이 WAF 연결을 해제함. 보안 설정이 약해지므로 반드시 WebACL ARN을 명시함
 - 세 번째 배포가 admin인 것은 계획서(현 `docs/overview/migration-plan.md`, `docs/overview/current-infra.md`)와 일치함. `dev` 배포는 티켓 문구에만 있었음
@@ -258,13 +264,11 @@ ap-northeast-2에는 인증서가 없음
 | `boaz-dev-frontend` | None | AES256 | 전체 True | 비공개 | policy가 존재하지 않는 배포 `E35Q1HDBWZRJF5`를 SourceArn으로 지정 | unconfirmed (서비스 중인 배포 없음) |
 | `boaz-recruitment` | None | AES256 | 전체 True | 비공개 | lifecycle `expire-after-30days` (Enabled, 30일 만료) | managed |
 | `boaz-archiving` | None | AES256 | 전체 False | **공개** (`Principal:*` `s3:GetObject`) | 공개 읽기 policy | managed |
-| `boaz-website` | None | AES256 | 전체 False | 비공개 | 레거시 OAI policy, website hosting 켜짐 | unconfirmed (대상 여부) |
-| `boaz-website-dev` | None | AES256 | 미설정 | - | 레거시 OAI policy, website hosting 켜짐 | unconfirmed (대상 여부) |
-| `boazweb` | Enabled | AES256 | 전체 False | **공개** | 공개 읽기 policy, CORS `*`, ownership controls 없음(ACL 활성) | unconfirmed (대상 여부) |
 | `survey-da.bigdataboaz.com` | None | AES256 | 전체 True | - | - | unconfirmed (대상 여부) |
 | `survey-dv.bigdataboaz.com` | None | AES256 | 전체 True | - | - | unconfirmed (대상 여부) |
 
 - 모든 버킷은 `ap-northeast-2`에 있음
+- 2023 레거시 버킷 `boaz-website`, `boaz-website-dev`, `boazweb`(공개)은 2026-12-22 삭제함. 소스는 소스맵에서 복원해 `BOAZ-website/legacy-website-2023`(공개·Archived)에 두고, `boaz-website` 원본 빌드는 아래 보관 버킷에 Deep Archive로 보관함(engineering-playbook#231)
 - `boaz-recruitment`의 lifecycle을 코드에 적지 않으면 삭제되어 데이터 보존 동작이 바뀜
 - `boaz-prod-frontend`는 실제로 공개되어 있지 않지만 PAB가 꺼져 있어 방어 계층이 하나 빠져 있음. admin 버킷과 같이 PAB를 켜는 것을 권고함(변경이므로 승인 필요)
 - 기존 Terraform state 후보 버킷은 11개 버킷 중에 없음
@@ -278,6 +282,8 @@ ap-northeast-2에는 인증서가 없음
 | 버킷 | 생성 | versioning | 암호화 | PublicAccessBlock | policy·lifecycle | ownership |
 |---|---|---|---|---|---|---|
 | `boaz-terraform-state-156312218841` | 2026-09-27, `bootstrap/` apply (STA-03, #25) | Enabled | AES256 | 전체 True | TLS 강제 Deny policy, lifecycle 3개(noncurrent 90일·최근 20개 보관, multipart 7일, 삭제 마커 정리), BucketOwnerEnforced | managed (`bootstrap/`) |
+| `boaz-prod-cloudtrail-156312218841` | 2026-12-21 CLI 생성, `bootstrap/` import(#241) | Enabled | AES256 | 전체 True | CloudTrail 쓰기 허용·TLS 강제 Deny policy, lifecycle 없음, BucketOwnerEnforced | managed (`bootstrap/`) |
+| `boaz-archive-156312218841` | 2026-12-22 CLI 생성, `bootstrap/` import(#241) | Enabled | AES256 | 전체 True | policy·lifecycle 없음. 객체 `legacy/2023-boaz-website-build.tar.gz` 1개(DEEP_ARCHIVE, 약 30MB), BucketOwnerEnforced | managed (`bootstrap/`) |
 
 - state 키: `bootstrap/terraform.tfstate`(bootstrap), `envs/prod/terraform.tfstate`(STA-04에서 연결)
 - bootstrap을 다시 실행할 때 `bootstrap/terraform.tfvars`·`bootstrap/backend.hcl`(gitignore 대상)에 이 버킷 이름과 계정 ID를 넣음
@@ -315,6 +321,17 @@ ap-northeast-2에는 인증서가 없음
 - 경보 이름의 공백·한글은 콘솔 생성 그대로임. 이름이 import id라 바꾸면 교체가 됨
 - 수신 이메일 주소는 SSM 그룹 값 `obs.alert_emails`에만 둠(이 문서에 적지 않음)
 
+시즌 중 콘솔로 만든 자원(2026-12, #174). 조사 시점 2026-12-20, 모두 ap-northeast-2
+
+| 자원 | 식별자·현재 설정 | ownership |
+|---|---|---|
+| 지표 필터 12개(2026-12-05 생성분) | 로그 그룹 `/boaz/api/application`, 네임스페이스 `BOAZ/Api`, 2026-12-05 생성. `boaz-api-requests`·`boaz-api-routed-requests`·`boaz-api-5xx`·`boaz-api-latency`(값 `$.durationMs`, 단위 Milliseconds), 경로별 요청·5xx 쌍 4개(`submit`·`draft`·`admin-login`·`eval-view`). latency 외에는 일치 시 1, 기본값 0, 단위 Count | managed (#174에서 import) |
+| 지표 필터 2개 | `boaz-api-eval-write-requests`·`boaz-api-eval-write-5xx`(지표 `EvalWriteRequests`·`EvalWrite5xx`, PUT 개인 평가·PATCH 최종 결정 경로), 2026-12-11 생성 | managed (#174에서 import) |
+| 경보 | `boaz-prod-api-5xx-count`: `BOAZ/Api` Api5xx 합계 ≥ 1, 300초 1회, 데이터 없음은 정상, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
+| 경보 | `boaz-prod-ec2-a-agent-data-missing`: `BOAZ/Backend` mem_used_percent(EC2-A) 표본 수 < 1, 300초 2회 중 2회, 데이터 없음은 경보, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
+| 경보 | `boaz-prod-api-latency-p95-high`(2026-12-11 생성): `BOAZ/Api` ApiLatencyMs 수식 `IF(cnt >= 10, p95, 0)` > 1000, 300초 3회 중 2회, 데이터 없음은 정상, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
+| 대시보드 | `boaz-prod-ops`, 위젯 39개(서비스 상태·가용성 SLI·API·EC2·ALB·RDS), 마지막 수정 2026-12-11 | managed (#174에서 import). `season_capacity`가 `on`이면 시즌 모양(위젯 39개), `off`면 ALB 구역 위젯 3개와 경보 상태 위젯의 시즌 경보 참조 2개를 뺀 모양(위젯 36개)으로 렌더함 |
+
 ## 계획서와의 차이 (요약)
 
 | 항목 | 계획서 | 실측 | 처리 |
@@ -325,5 +342,5 @@ ap-northeast-2에는 인증서가 없음
 | CodeDeploy 태그 타겟 | `app=boaz-api` | `ec2TagSet` = `app=boaz-api` | 차이 없음 |
 | 앱 secret 저장 방식 | (SecureString 검토) | secret 6개는 이미 SecureString | 차이 없음, decisions 항목 재작성 |
 | CloudFront WAF | 명시 없음 | 3개 배포 모두 WebACL 연결 | decisions 기록 |
-| 공개 S3 버킷 | 명시 없음 | `boaz-archiving`, `boazweb` 공개 읽기 | decisions 기록 |
-| 관리 대상 외 버킷·레코드·OAI | 명시 없음 | `boaz-website*`, `boazweb`, `survey-*`, 레거시 OAI 4개, 고아 ACM CNAME 3개 | unconfirmed 기록 |
+| 공개 S3 버킷 | 명시 없음 | `boaz-archiving` 공개 읽기(`boazweb`은 2026-12-22 삭제) | decisions 기록 |
+| 관리 대상 외 버킷·레코드·OAI | 명시 없음 | `survey-*`, 레거시 OAI 2개, 고아 ACM CNAME 3개(`boaz-website*`·`boazweb`·OAI 2개는 2026-12-22 삭제) | unconfirmed 기록 |
