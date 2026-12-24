@@ -161,7 +161,22 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
 - 운영 대시보드 `boaz-prod-ops`(2026-12-05 생성)의 "6. ALB" 구역과 경보 상태 위젯의 시즌 경보 2개(ALB 정상 서버 수, EC2-B 에이전트 데이터 누락)는 `season_capacity` 값을 따라 Terraform이 넣고 뺌(#174, `modules/obs/dashboard.tf`). season-up·season-down 때 대시보드를 손으로 고치지 않음. 시즌 전환 PR이 `season_capacity`를 바꾸면 다음 obs apply에서 대시보드가 맞춰짐
   - 예외: #174 최초 import 전 마지막 season-down(2026-12-20)은 이전 절차대로 콘솔에서 "6. ALB" 구역 위젯 3개와 경보 상태 위젯의 시즌 경보 2개를 한 번 지움. 지우지 않으면 import 전 운영 대시보드가 시즌 모양으로 남아 아래 apply 전 plan에 대시보드 변경이 나옴. 콘솔이 지운 자리로 아래 위젯을 당길 수 있으므로, 지운 직후 plan(`season_capacity` `off`)에서 대시보드가 변경 없이 import로 나오는지 확인하고, 위치 차이가 나오면 콘솔에서 위젯 위치를 템플릿 값으로 맞춤
   - #174 최초 apply 직전에 `aws cloudwatch get-dashboard`로 운영 정의를 한 번 받아 노션 #174 티켓에 첨부함(계정 ID가 들어 있어 저장소에는 두지 않음). 대시보드가 잘못 바뀌면 이 정의로 `put-dashboard`해 되돌림. 지표 필터·경보는 import만 하므로 되돌릴 때는 `terraform state rm`으로 state에서만 뺌
-- #174 obs apply는 2026-12-29 이후에 함(decisions.md "Phase 2 2차 동결 후 착수 시점": 2026-12-29 전에는 #174 obs도 import·apply하지 않음). 시즌 중에는 apply하지 않음(`season.auto.tfvars`가 `off`인 채로 apply하면 시즌 구역이 지워짐). apply 전 plan에는 대시보드를 포함한 import만 보여야 하고, 추가·변경·삭제가 있으면 멈추고 원인을 확인함. 시즌 중 상태로 미리 확인할 때는 ALB가 남아 있는 시즌 중에만 `-var season_capacity=on`으로 plan을 실행하며(season-down 뒤에는 ALB 이름 조회가 실패함), 이때 대시보드는 변경 없이 import로 나와야 함
+- #174 obs apply는 2026-12-29 이후에 함(decisions.md "Phase 2 2차 동결 후 착수 시점": 2026-12-29 전에는 #174 obs도 import·apply하지 않음). 시즌 중에는 apply하지 않음(`season.auto.tfvars`가 `off`인 채로 apply하면 시즌 구역이 지워짐). apply 전 plan의 obs 항목은 대시보드를 포함한 #174 import와 아래 "2026-12-29 obs apply 허용 변경"의 생성·수정만 있어야 함. 교체·삭제가 있거나 표에 없는 생성·수정이 있으면 멈추고 원인을 확인함(표에 더하려면 그 변경을 낸 PR 번호와 함께 이 표를 고치는 PR을 먼저 머지함). obs 밖 그룹의 항목은 OPS-02 기준("apply 전인 그룹의 승인된 항목만 있음", decisions.md "Phase 2 2차 동결 후 착수 시점")을 따름. 시즌 중 상태로 미리 확인할 때는 ALB가 남아 있는 시즌 중에만 `-var season_capacity=on`으로 plan을 실행하며(season-down 뒤에는 ALB 이름 조회가 실패함), 이때 대시보드는 변경 없이 import로 나와야 함
+  - 2026-12-29 obs apply 허용 변경(#174 import 밖. 머지됐지만 apply하지 않은 obs PR)
+
+    | PR | 자원 | 변경 |
+    | --- | --- | --- |
+    | #235 | `aws_cloudwatch_metric_alarm.existing["rds_freeable_memory"]` | 수정(설명, 임계값, 누락 데이터 처리) |
+    | #237 | `aws_cloudwatch_metric_alarm.waf_api_rate_limit` | 수정(설명) |
+    | #244 | 비용 알림 SNS 주제·정책·구독, `aws_budgets_budget.monthly`, 비용 이상 탐지 모니터·구독, `aws_lambda_permission.discord_notify["cost"]` | 생성 7 |
+    | #207 | `aws_cloudwatch_metric_alarm.www_4xx`(us-east-1) | 수정(설명, 수식) |
+    | #272 | `aws_cloudwatch_metric_alarm.www_health` | 생성 1 |
+    | #272 | Lambda `health_check`·`discord_notify`, 운영 대시보드 | 수정 |
+
+    - Lambda 2개의 `environment` 차이는 CI plan에만 나오고 로컬 plan에는 없을 수 있음(#207 본문). 로컬 plan에 나오면 위 #272 수정에 포함해 봄
+    - apply 전에 로컬 plan의 obs 항목을 이 표와 한 줄씩 대조하고, 대조 결과를 apply 주관 이슈에 남김
+    - apply 직후 홈페이지 가용성 경보가 지표가 쌓이기 전에 한 번 울렸다 복구될 수 있으므로 apply 전에 팀에 알림(#272)
+    - apply 뒤 확인: 헬스체크 Lambda 로그에 홈페이지 점검 정상 결과가 있음. 서울(api·RDS 경보)과 us-east-1(CloudFront·WAF 경보) 경보가 각각 Discord로 들어오고 복구 표시가 나오는지 시험함. 결과는 #271과 apply 주관 이슈에 남김
 - #174 import 뒤에는 대시보드·경보(시즌 구역 밖 위젯과 경보 임계값·설명 포함)를 콘솔에서 고치지 않음. 콘솔에서 고치면 다음 obs apply가 `modules/obs` 템플릿 값으로 되돌리므로 템플릿을 고치는 PR로 바꿈(#232 경보 3차 조정도 같음). 장애 대응으로 콘솔에서 먼저 고쳤다면 같은 내용을 PR로 옮기기 전에는 obs apply를 하지 않음
 - season-up 직후 아래 시즌 ALB 경보를 수동으로 만듦(서울, 2026-11-27 생성). 원복 뒤 다시 season-up 하면 새 ALB 기준으로 다시 만듦. ALB는 `season-up.sh`가 만들어 OBS Terraform에서 경보를 둘 수 없음
 
