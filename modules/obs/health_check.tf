@@ -3,6 +3,8 @@
 # - 경보는 1분 단위 3번 연속 실패면 울림. 배포 때 약 50초 중단과 일정 실행 시각의 흔들림이 겹쳐 2번 연속 실패가 나는 것을 피함
 # - 점검이 멈춰 지표가 비는 것도 실패로 봄(treat_missing_data = "breaching"). 단, 데이터가 끊긴 경우 CloudWatch는 더 이전 값까지 보고
 #   판단하므로 연속 실패(값 0)와 울리는 시간이 다를 수 있음. 경보 요약도 "연속 실패 또는 점검 데이터 끊김"으로 씀
+# - 같은 Lambda가 홈페이지(www)도 점검함(#271). /와 /apply, HTML이 참조하는 /assets/ JS·CSS를 확인하고 지표 WwwHealthy와 경보를 따로 둠
+#   한 달 요청은 약 17만 건(1분에 4건)으로 www CloudFront Free 요금제 허용량 100만 건의 약 17%임
 # - EventBridge Scheduler는 쓰지 않음(IAM 역할이 하나 더 필요함)
 # - 모두 새로 만드는 자원임. 이름을 바꾸면 교체가 되어 G4에 막히므로 처음부터 확정함
 # - 되돌리기: 경보 동작을 먼저 끈 뒤 EventBridge 규칙을 끔(규칙만 끄면 데이터 누락으로 경보가 울림). 당일 기록(20-obs.md "되돌리기")
@@ -12,6 +14,7 @@ locals {
   health_check_log_group_name = "/aws/lambda/${local.health_check_function_name}"
   health_check_namespace      = "BOAZ/HealthCheck"
   health_check_metric_name    = "ApiHealthy"
+  www_health_metric_name      = "WwwHealthy"
 }
 
 data "archive_file" "health_check" {
@@ -71,13 +74,13 @@ resource "aws_iam_role_policy" "health_check" {
 
 resource "aws_lambda_function" "health_check" {
   function_name    = local.health_check_function_name
-  description      = "api /actuator/health 1분 점검(OBS-01-08)"
+  description      = "api /actuator/health와 홈페이지 1분 점검(OBS-01-08, #271)"
   role             = aws_iam_role.health_check.arn
   runtime          = "python3.12"
   handler          = "handler.lambda_handler"
   filename         = data.archive_file.health_check.output_path
   source_code_hash = data.archive_file.health_check.output_base64sha256
-  timeout          = 10 # HTTP 제한 5초 + 지표 쓰기보다 크게, 1분 주기보다 충분히 작게
+  timeout          = 40 # HTTP 제한 5초 × 요청 5번(api 1, 홈페이지 4) + 지표 쓰기보다 크게, 1분 주기보다 작게
   memory_size      = 128
 
   environment {
@@ -85,6 +88,8 @@ resource "aws_lambda_function" "health_check" {
       HEALTH_CHECK_URL = var.health_check_url
       METRIC_NAMESPACE = local.health_check_namespace
       METRIC_NAME      = local.health_check_metric_name
+      WWW_BASE_URL     = var.www_base_url
+      WWW_METRIC_NAME  = local.www_health_metric_name
     }
   }
 
@@ -136,6 +141,32 @@ resource "aws_cloudwatch_metric_alarm" "api_health" {
   ])
   namespace           = local.health_check_namespace
   metric_name         = local.health_check_metric_name
+  statistic           = "Minimum"
+  period              = 60
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
+  comparison_operator = "LessThanThreshold"
+  threshold           = 1
+  treat_missing_data  = "breaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+
+  depends_on = [aws_cloudwatch_event_target.health_check]
+}
+
+# 홈페이지 가용성 경보(#271). 4xx 경보(www_cdn.tf)와 달리 방문자가 없는 시간의 장애와 웹 ACL이 정상 요청을 막는 장애도 잡음
+# - 잡지 못하는 것: 특정 IP나 일부 요청만 막히는 경우, 지연 로딩 chunk 누락, JS 실행 오류
+resource "aws_cloudwatch_metric_alarm" "www_health" {
+  alarm_name = "${var.name_prefix}-www-health-check-failed"
+  alarm_description = join("\n", [
+    "장애 · 홈페이지가 열리지 않음(1분 점검 3번 연속 실패 또는 점검 데이터 끊김)",
+    "홈페이지 첫 화면과 /apply를 열어 확인. 열리지 않으면 바로 인프라 담당에게 공유",
+    "www 배포 직후면 배포 후 점검(Post-deploy check) 결과를 확인하고 필요하면 Rollback WWW 실행",
+    "두 화면이 정상이면 헬스체크 Lambda 로그(/aws/lambda/${local.health_check_function_name})에서 실패 사유 확인. HTTP 403이면 웹 ACL이 점검이나 방문자를 막았는지 확인",
+    "api 헬스체크 경보도 함께 울렸고 Lambda 로그가 없으면 점검 자체가 멈춘 것임",
+  ])
+  namespace           = local.health_check_namespace
+  metric_name         = local.www_health_metric_name
   statistic           = "Minimum"
   period              = 60
   evaluation_periods  = 3

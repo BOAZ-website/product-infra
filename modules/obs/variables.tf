@@ -46,6 +46,16 @@ variable "health_check_url" {
   }
 }
 
+variable "www_base_url" {
+  description = "홈페이지 점검 주소(#271). 끝에 /를 붙이지 않음. 방문자와 같은 경로로 부르도록 www 도메인을 씀"
+  type        = string
+
+  validation {
+    condition     = can(regex("^https://[^/]+$", var.www_base_url))
+    error_message = "www_base_url은 끝에 /가 없는 https 주소여야 합니다."
+  }
+}
+
 variable "lambda_log_retention_days" {
   description = "Lambda 로그 그룹 보관 기간(일)"
   type        = number

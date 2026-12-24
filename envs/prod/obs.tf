@@ -87,6 +87,8 @@ module "obs" {
 
   # api 헬스체크(OBS-01-08). 사용자와 같은 경로(api CloudFront)로 부름
   health_check_url = "https://api.bigdataboaz.com/actuator/health"
+  # 홈페이지 점검(#271). 같은 Lambda가 방문자와 같은 경로(www CloudFront·웹 ACL)로 부름
+  www_base_url = "https://www.bigdataboaz.com"
 
   # 운영 대시보드의 admin 5xx 비율 위젯용. storage 그룹 값의 admin 배포 ID를 같이 씀(#174)
   dashboard_admin_distribution_id = local.group_vars.storage.frontend_distribution_ids["admin"]
