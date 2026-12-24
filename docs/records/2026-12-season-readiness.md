@@ -119,14 +119,15 @@ A13 항목
 
 ### 동결 해제 뒤 첫 apply (2026-12-29 이후, `operations.md` 8절)
 
-2026-12-24 기준 `dev`에 머지됐지만 apply하지 않은 obs 변경. import 그룹(compute·cdn 등)과 #174 import는 OPS-02 기준으로 따로 대조함
+2026-12-24 기준 `dev`에 머지됐지만 apply하지 않은 obs 변경. import 그룹(compute·cdn 등)은 OPS-02 기준으로 따로 대조함. #174 import는 obs 그룹이므로 이 표에 포함함
 
 | PR | 자원 | 변경 |
 |---|---|---|
+| #174(PR #185) | `envs/prod/imports_obs.tf`의 #174 블록: 지표 필터 `aws_cloudwatch_log_metric_filter.api` 14개, 경보 `api_5xx_count`·`ec2_a_agent_data_missing`·`api_latency_p95_high`, 대시보드 `aws_cloudwatch_dashboard.ops` | import(대시보드는 시즌 구역 제거 상태와 같아야 함, 런북 6절) |
 | #235 | `aws_cloudwatch_metric_alarm.existing["rds_freeable_memory"]` | 수정(설명, 임계값, 누락 데이터 처리) |
 | #237 | `aws_cloudwatch_metric_alarm.waf_api_rate_limit` | 수정(설명) |
 | #244 | 비용 알림 SNS 주제·정책·구독, `aws_budgets_budget.monthly`, 비용 이상 탐지 모니터·구독, `aws_lambda_permission.discord_notify["cost"]` | 생성 7 |
-| #207 | `aws_cloudwatch_metric_alarm.www_4xx`(us-east-1) | 수정(설명, 수식) |
+| #207 | `aws_cloudwatch_metric_alarm.www_4xx`(us-east-1) | 수정(설명, 수식, `evaluation_window` 추가) |
 | #272 | `aws_cloudwatch_metric_alarm.www_health` | 생성 1 |
 | #272 | Lambda `health_check`·`discord_notify`, 운영 대시보드 | 수정 |
 
