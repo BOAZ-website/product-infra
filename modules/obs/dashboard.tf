@@ -16,7 +16,7 @@ data "aws_cloudfront_distribution" "www" {
   lifecycle {
     postcondition {
       condition     = can(regex("^arn:aws:wafv2:[^:]*:[^:]*:global/webacl/[^/]+/[^/]+$", self.web_acl_id))
-      error_message = "www CloudFront 배포에 WAFv2 웹 ACL이 연결돼 있지 않습니다. 대시보드의 www WAF 위젯 차원을 만들 수 없습니다. ACL을 뗐다면 대시보드 템플릿에서 해당 위젯을 함께 빼야 합니다."
+      error_message = "www CloudFront 배포에 WAFv2 웹 ACL이 연결돼 있지 않습니다. 대시보드의 www WAF 위젯과 www 4xx 경보(www_cdn.tf)의 차원을 만들 수 없습니다. ACL을 뗐다면 대시보드 템플릿의 해당 위젯과 경보 수식의 blocked를 함께 빼야 합니다."
     }
   }
 }
@@ -45,7 +45,7 @@ resource "aws_cloudwatch_dashboard" "ops" {
     ec2_a_instance_id     = data.aws_instance.ec2["ec2_a"].id
     ec2_b_instance_id     = data.aws_instance.ec2["ec2_b"].id
     api_web_acl_name      = local.api_web_acl_name
-    www_web_acl_name      = split("/", data.aws_cloudfront_distribution.www.web_acl_id)[2]
+    www_web_acl_name      = local.www_web_acl_name
 
     app_log_group_name = var.app_log_group_name
 
