@@ -80,7 +80,7 @@ resource "aws_lambda_function" "health_check" {
   handler          = "handler.lambda_handler"
   filename         = data.archive_file.health_check.output_path
   source_code_hash = data.archive_file.health_check.output_base64sha256
-  timeout          = 40 # HTTP 제한 5초 × 요청 5번(api 1, 홈페이지 4) + 지표 쓰기보다 크게, 1분 주기보다 작게
+  timeout          = 40 # HTTP 제한 5초 × 요청 5번(api 1, 홈페이지 4) + 지표 쓰기보다 크게, 1분 주기보다 작게. 넘기면 홈페이지 지표가 비어 실패로 셈
   memory_size      = 128
 
   environment {
@@ -155,6 +155,7 @@ resource "aws_cloudwatch_metric_alarm" "api_health" {
 }
 
 # 홈페이지 가용성 경보(#271). 4xx 경보(www_cdn.tf)와 달리 방문자가 없는 시간의 장애와 웹 ACL이 정상 요청을 막는 장애도 잡음
+# - apply 직후 지표가 쌓이기 전에는 "데이터 없음 = 실패"로 경보가 한 번 울렸다가 복구될 수 있음(api 경보와 같음)
 # - 잡지 못하는 것: 특정 IP나 일부 요청만 막히는 경우, 지연 로딩 chunk 누락, JS 실행 오류
 resource "aws_cloudwatch_metric_alarm" "www_health" {
   alarm_name = "${var.name_prefix}-www-health-check-failed"
