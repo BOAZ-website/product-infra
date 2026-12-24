@@ -4,7 +4,7 @@
 
 ## 이 문서의 범위
 
-- `envs/prod` 운영 중 룰셋·머지 게이트, hotfix, 동결 기간 hotfix, drift 점검, state 잠금 고착 해제, state 복구, RDS 여유 메모리 경보 대응의 기준 절차를 정함
+- `envs/prod` 운영 중 룰셋·머지 게이트, hotfix, 동결 기간 hotfix, 동결 해제 뒤 첫 apply, drift 점검, state 잠금 고착 해제, state 복구, RDS 여유 메모리 경보 대응의 기준 절차를 정함
 - 이 문서가 운영 기준임. 아래 문서와 내용이 다르면 이 문서를 따름
   - `import-procedure.md` "2. apply 순서 규칙": import 그룹 작업 중 머지·apply 순서와 잠금 요약. 잠금 해제·state 복구는 이 문서 5·6절이 기준
   - `season-runbook.md`: 시즌 전환(season-up/down) 실행 단계. 동결 기간 규칙은 이 문서 3절이 기준
@@ -133,3 +133,19 @@
 
 - 하지 않는 일: 경보 임계값을 콘솔에서 바꾸지 않음(`obs.tf` 수정 PR). 시즌 중 연결 풀 설정 변경은 backend `main` 배포가 필요하므로 "시즌 중 backend `main` 머지 제한" 결정을 따름
 - 조사 기록: 읽기 전용 조사는 주관 이슈 댓글에 조회 범위·통계·단위와 "변경 없음"을 적음(engineering-playbook `process/dev-cycle.md`)
+
+## 8. 동결 해제 뒤 첫 apply (매 시즌)
+
+모집 시즌마다 동결 기간에는 PR을 머지만 하고 apply하지 않음(3절 "동결 중 허용: 코드·PR 준비"). 그래서 동결이 풀린 뒤 첫 apply에는 여러 PR의 변경이 한꺼번에 나옴. 이 절은 그 apply를 시즌마다 같은 방법으로 하기 위한 절차임
+
+| 순서 | 할 일 | 통과 기준 |
+|---|---|---|
+| 1 | 목록 만들기: 마지막 운영 apply 커밋(apply 기록의 SHA) 뒤에 `dev`로 머지된 PR을 모음(`git log --first-parent <마지막 apply 커밋>..origin/dev -- envs/prod modules`). PR마다 본문의 "영향 리소스"와 plan 결과에서 자원과 변경 종류(import·생성·수정)를 옮김 | 이번 시즌 준비 기록(`docs/records/<연-월>-season-readiness.md`) "동결 해제 뒤 첫 apply" 표에 PR별 자원·변경 종류가 있음 |
+| 2 | 로컬 plan을 표와 한 줄씩 대조함. import 그룹 항목은 OPS-02 기준("apply 전인 그룹의 승인된 항목만 있음")과 `import-procedure.md`를 따름 | 교체·삭제 0. 표에 없는 생성·수정 0. 있으면 멈추고 원인을 확인함. 표에 더하려면 그 변경을 낸 PR 번호와 함께 기록을 먼저 고침 |
+| 3 | apply 전 알림: 새 경보가 있으면 지표가 쌓이기 전에 한 번 울렸다 복구될 수 있음을 팀에 알림 | 팀 메신저에 알림이 나감 |
+| 4 | apply(저장 plan 적용, 1·2절 규칙 그대로) 뒤 재plan | "No changes" |
+| 5 | 수신 시험: 새로 만들거나 바꾼 경보가 Discord로 들어오고 복구 표시가 나오는지 확인함. 서울 경보와 us-east-1 경보(CloudFront·WAF)를 각각 1개 이상 확인함. 점검 Lambda가 있으면 로그에 정상 결과가 있는지 봄 | 결과가 준비 기록 표와 관련 이슈에 있음 |
+
+- 1번 표는 시즌마다 새로 만들고, 그 시즌 기록에만 둠. 이 절에는 PR 번호를 적지 않음
+- 동결 중 콘솔로 선조치한 변경(3절)은 사후 PR로 이미 코드에 들어왔어야 함. 표를 만들 때 사후 PR이 빠진 콘솔 변경이 있는지 함께 확인함
+

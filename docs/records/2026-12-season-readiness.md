@@ -116,6 +116,23 @@ A13 항목
 | P8 | 도메인 등록 기관 만료일 | 만료일 확인 (인증서는 2027-03-09 만료) | 미정(제안: 인프라 작업 담당) | [기한 미정] | 에이전트 확인·미재검증 |
 | P9 | WAF 로깅 | 재검토 (현재 꺼져 있음) | 미정(제안: 인프라 작업 담당) | [기한 미정] | AWS 확인 |
 
+
+### 동결 해제 뒤 첫 apply (2026-12-29 이후, `operations.md` 8절)
+
+2026-12-24 기준 `dev`에 머지됐지만 apply하지 않은 obs 변경. import 그룹(compute·cdn 등)과 #174 import는 OPS-02 기준으로 따로 대조함
+
+| PR | 자원 | 변경 |
+|---|---|---|
+| #235 | `aws_cloudwatch_metric_alarm.existing["rds_freeable_memory"]` | 수정(설명, 임계값, 누락 데이터 처리) |
+| #237 | `aws_cloudwatch_metric_alarm.waf_api_rate_limit` | 수정(설명) |
+| #244 | 비용 알림 SNS 주제·정책·구독, `aws_budgets_budget.monthly`, 비용 이상 탐지 모니터·구독, `aws_lambda_permission.discord_notify["cost"]` | 생성 7 |
+| #207 | `aws_cloudwatch_metric_alarm.www_4xx`(us-east-1) | 수정(설명, 수식) |
+| #272 | `aws_cloudwatch_metric_alarm.www_health` | 생성 1 |
+| #272 | Lambda `health_check`·`discord_notify`, 운영 대시보드 | 수정 |
+
+- Lambda 2개의 `environment` 차이는 CI plan에만 나오고 로컬 plan에는 없을 수 있음(#207 본문)
+- 수신 시험 결과는 #271과 이 표 아래에 적음
+
 ## 이번 검토에서 확인하지 못한 것
 
 | 항목 | 영향 구간 |
