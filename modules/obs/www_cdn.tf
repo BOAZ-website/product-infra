@@ -55,8 +55,8 @@ resource "aws_cloudwatch_metric_alarm" "www_4xx" {
     wall_clock_window {}
   }
 
-  alarm_actions       = local.alarm_actions_us
-  ok_actions          = local.alarm_actions_us
+  alarm_actions = local.alarm_actions_us
+  ok_actions    = local.alarm_actions_us
 
   # 4xxErrorRate 5분 평균은 요청 수로 가중된 값이라 rate4xx / 100 * requests가 5분 4xx 건수가 됨
   metric_query {
