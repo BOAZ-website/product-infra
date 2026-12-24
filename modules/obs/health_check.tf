@@ -7,7 +7,8 @@
 #   한 달 요청은 약 17만 건(1분에 4건)으로 www CloudFront Free 요금제 허용량 100만 건의 약 17%임
 # - EventBridge Scheduler는 쓰지 않음(IAM 역할이 하나 더 필요함)
 # - 모두 새로 만드는 자원임. 이름을 바꾸면 교체가 되어 G4에 막히므로 처음부터 확정함
-# - 되돌리기: 경보 동작을 먼저 끈 뒤 EventBridge 규칙을 끔(규칙만 끄면 데이터 누락으로 경보가 울림). 당일 기록(20-obs.md "되돌리기")
+# - 되돌리기: 두 경보(api, www)의 동작을 먼저 끈 뒤 EventBridge 규칙을 끔(규칙만 끄면 데이터 누락으로 두 경보가 울림).
+#   #271을 revert하면 www 경보 삭제가 되어 G4에 막힘. 경보는 남기고 alarm_actions를 비우는 PR로 되돌리며, #240(4xx 경보의 차단 제외)도 함께 되돌릴지 정함. 당일 기록(20-obs.md "되돌리기")
 
 locals {
   health_check_function_name  = "${var.name_prefix}-api-health-check"
@@ -154,17 +155,17 @@ resource "aws_cloudwatch_metric_alarm" "api_health" {
   depends_on = [aws_cloudwatch_event_target.health_check]
 }
 
-# 홈페이지 가용성 경보(#271). 4xx 경보(www_cdn.tf)와 달리 방문자가 없는 시간의 장애와 웹 ACL이 정상 요청을 막는 장애도 잡음
+# 홈페이지 가용성 경보(#271). 4xx 경보(www_cdn.tf)와 달리 방문자가 없는 시간의 장애와 웹 ACL이 점검 요청까지 막는 장애도 잡음
 # - apply 직후 지표가 쌓이기 전에는 "데이터 없음 = 실패"로 경보가 한 번 울렸다가 복구될 수 있음(api 경보와 같음)
-# - 잡지 못하는 것: 특정 IP나 일부 요청만 막히는 경우, 지연 로딩 chunk 누락, JS 실행 오류
+# - 잡지 못하는 것: 웹 ACL이 일부 방문자나 브라우저 요청만 막고 점검 요청은 통과시키는 경우(4xx 경보도 차단분을 빼므로 울리지 않음), 지연 로딩 chunk 누락, JS 실행 오류
 resource "aws_cloudwatch_metric_alarm" "www_health" {
   alarm_name = "${var.name_prefix}-www-health-check-failed"
   alarm_description = join("\n", [
     "장애 · 홈페이지가 열리지 않음(1분 점검 3번 연속 실패 또는 점검 데이터 끊김)",
-    "홈페이지 첫 화면과 /apply를 열어 확인. 열리지 않으면 바로 인프라 담당에게 공유",
-    "www 배포 직후면 배포 후 점검(Post-deploy check) 결과를 확인하고 필요하면 Rollback WWW 실행",
-    "두 화면이 정상이면 헬스체크 Lambda 로그(/aws/lambda/${local.health_check_function_name})에서 실패 사유 확인. HTTP 403이면 웹 ACL이 점검이나 방문자를 막았는지 확인",
-    "api 헬스체크 경보도 함께 울렸고 Lambda 로그가 없으면 점검 자체가 멈춘 것임",
+    "시크릿 창에서 홈페이지 첫 화면과 /apply를 열어 보고, 열리는지와 화면이 깨지는지를 바로 인프라 담당에게 공유(장애가 이어져도 다음 알림은 오지 않음)",
+    "두 화면이 정상이면 홈페이지가 아니라 점검이 멈춘 것일 수 있음. 이때도 인프라 담당에게 공유",
+    "인프라 담당: www 배포 직후면 배포 후 점검(Post-deploy check) 결과를 확인하고 필요하면 Rollback WWW 실행",
+    "인프라 담당: 헬스체크 Lambda 로그(/aws/lambda/${local.health_check_function_name})에서 실패 사유 확인. HTTP 403이면 웹 ACL이 점검이나 방문자를 막았는지 확인. 로그가 없으면 점검이 멈춘 것임",
   ])
   namespace           = local.health_check_namespace
   metric_name         = local.www_health_metric_name

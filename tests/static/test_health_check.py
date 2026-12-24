@@ -116,9 +116,9 @@ WWW_OK = {
 }
 
 
-def _site(routes=None):
+def _site(routes=None, moved=None):
     """경로별 응답을 돌려주는 가짜 urlopen. 200이 아닌 4xx·5xx는 실제 urlopen처럼 HTTPError를 던짐."""
-    routes = {**WWW_OK, **(routes or {})}
+    routes, moved = {**WWW_OK, **(routes or {})}, moved or {}
     calls = []
 
     def opener(request, timeout):
@@ -132,6 +132,7 @@ def _site(routes=None):
             raise urllib.error.HTTPError(request.full_url, status, "error", {}, io.BytesIO(b""))
         response = FakeResponse(status, body)
         response.headers = {"Content-Type": content_type}
+        response.url = WWW + moved.get(path, path)
         return response
 
     opener.calls = calls
@@ -171,6 +172,19 @@ def test_www_ok_checks_pages_and_each_asset_once():
 )
 def test_www_failure_reason(path, response, reason):
     assert handler.check_www(WWW, opener=_site(routes={path: response})) == (False, reason)
+
+
+def test_www_redirect_is_failure():
+    # 지원 화면이 첫 화면으로 넘어가면 200 HTML이어도 지원할 수 없음
+    healthy, reason = handler.check_www(WWW, opener=_site(moved={"/apply": "/"}))
+    assert (healthy, reason) == (False, f"/apply 다른 주소로 이동함: {WWW}/")
+
+
+def test_www_non_ascii_asset_name_is_encoded():
+    html = '<script src="/assets/가.js"></script>'.encode()
+    page = (200, "text/html", html)
+    routes = {"/": page, "/apply": page, "/assets/%EA%B0%80.js": (200, "text/javascript", b"")}
+    assert handler.check_www(WWW, opener=_site(routes=routes)) == (True, "OK")
 
 
 # --- 지표 ---

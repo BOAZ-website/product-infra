@@ -13,6 +13,7 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 
 HTTP_TIMEOUT_SECONDS = 5
@@ -53,7 +54,7 @@ def _fetch(url: str, method: str, opener) -> tuple[str, str]:
     request = urllib.request.Request(url, method=method, headers={"User-Agent": USER_AGENT})
     try:
         with opener(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
-            status = response.status
+            status, final_url = response.status, response.url
             content_type = response.headers.get("Content-Type") or ""
             body = response.read(MAX_HTML_BYTES).decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
@@ -62,6 +63,9 @@ def _fetch(url: str, method: str, opener) -> tuple[str, str]:
         return "", f"연결 실패: {type(error).__name__}"
     if status != 200:
         return "", f"HTTP {status}"
+    # urlopen은 리디렉션을 따라감. /apply가 /로 넘어가도 200 HTML이라 주소를 비교해야 알 수 있음
+    if final_url != url:
+        return "", f"다른 주소로 이동함: {final_url}"
     # 페이지는 HTML이어야 하고, 화면 파일은 HTML이면 안 됨(없는 파일에 index.html을 주던 2026-11-29 장애)
     is_html = content_type.lower().startswith("text/html")
     if is_html != (method == "GET"):
@@ -82,7 +86,7 @@ def check_www(base_url: str, opener=urllib.request.urlopen) -> tuple[bool, str]:
         assets |= found
     for asset in sorted(assets):
         # HEAD로 상태만 봄. 1분마다 파일을 받으면 CloudFront 요금제 전송량을 씀
-        _, error = _fetch(base_url + asset, "HEAD", opener)
+        _, error = _fetch(base_url + urllib.parse.quote(asset, safe="/%"), "HEAD", opener)
         if error:
             return False, f"{asset} {error}"
     return True, "OK"
