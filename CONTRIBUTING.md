@@ -11,6 +11,10 @@ BOAZ 서비스의 AWS 인프라를 Terraform으로 관리하는 저장소입니�
 - 커밋 메시지는 `type: 설명 (#이슈번호)` 형식입니다(type 11종: feat fix docs style refactor test chore ci build perf revert).
 - PR 제목은 `[Type] 내용`, 본문은 PR 템플릿을 쓰고 `Closes #번호` 1개로 이슈를 연결합니다.
 
+## 라이선스
+
+이 저장소에 올리는 기여물은 저장소의 라이선스([Apache-2.0](./LICENSE))로 제공됩니다. BOAZ 이름과 로고는 라이선스에 포함되지 않습니다.
+
 ## 개발 환경과 PR 전 확인
 
 - Terraform(CI 기준 `1.15.8`, 최소 `1.15.0`)이 필요합니다. 준비 절차는 [README](README.md)의 "사전 준비"를 봅니다.
