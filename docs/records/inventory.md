@@ -16,7 +16,7 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 |---|---|
 | Account | `156312218841` |
 | Region | `ap-northeast-2` |
-| 계정 수준 S3 PublicAccessBlock | 미설정(공개 읽기 `boaz-archiving` 전환 뒤 적용, #242) |
+| 계정 수준 S3 PublicAccessBlock | 미설정(공개 읽기 `boaz-archiving` 전환 뒤 적용, #242). 전환 절차: `archive-public-block.md` |
 | 콘솔 비밀번호 정책 | 14자, 대문자·소문자·숫자·특수문자 필수, 최근 24개 재사용 금지, 본인 변경 허용, 만료 없음(2026-12-21 설정, `bootstrap/` import #241) |
 | EBS 기본 암호화(서울) | 켬, 키 `alias/aws/ebs`(2026-12-21 설정, `bootstrap/` import #241). 기존 EC2 볼륨 2개·스냅샷 1개·AMI 1개는 암호화 안 됨 |
 | CloudTrail | 추적 `boaz-prod-management`(홈 리전 서울, 멀티 리전, 로그 파일 검증 켬). 관리 이벤트 전체 + `boaz-recruitment` 객체 쓰기·삭제. 로그 버킷 `boaz-prod-cloudtrail-156312218841`(2026-12-21 생성, `bootstrap/` import #241) |
