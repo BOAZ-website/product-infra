@@ -13,7 +13,7 @@ BOAZ 서비스의 AWS 인프라를 Terraform으로 관리하는 저장소입니�
 
 ## 개발 환경과 PR 전 확인
 
-- Terraform(CI 기준 `1.15.8`, 최소 1.11)이 필요합니다. 준비 절차는 [README](README.md)의 "사전 준비"를 봅니다.
+- Terraform(CI 기준 `1.15.8`, 최소 `1.15.0`)이 필요합니다. 준비 절차는 [README](README.md)의 "사전 준비"를 봅니다.
 - 클론한 뒤 훅을 한 번 켭니다. 커밋 메시지 형식과 민감 정보(`scripts/check-sensitive.sh`)를 검사하며, `--no-verify`로 건너뛰지 않습니다.
 
   ```bash
