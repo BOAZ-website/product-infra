@@ -50,6 +50,6 @@ module "cdn" {
 
   www_spa_rewrite_function = {
     name    = "boaz-prod-www-spa-rewrite"
-    comment = "www SPA rewrite (#160)"
+    comment = "www SPA rewrite (#160) + dot-path log (#191)"
   }
 }
