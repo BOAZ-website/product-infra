@@ -796,7 +796,7 @@ Terraform configuration validation, 단순 CRUD/import, AWS API 호출, CloudFro
 
 ### PR 검사(`.github/workflows/ci.yml`)
 
-PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. 외부 액션은 커밋 SHA로 고정하고 `pull_request_target`은 쓰지 않는다(STA-05-04).
+PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. 외부 액션은 커밋 SHA로 고정하고 PR 코드를 받아 실행하므로 `pull_request_target`은 쓰지 않는다(STA-05-04).
 
 | 잡 | 내용 | AWS 자격 증명 |
 |---|---|---|
