@@ -8,6 +8,7 @@
 - 이 문서가 운영 기준임. 아래 문서와 내용이 다르면 이 문서를 따름
   - `import-procedure.md` "2. apply 순서 규칙": import 그룹 작업 중 머지·apply 순서와 잠금 요약. 잠금 해제·state 복구는 이 문서 5·6절이 기준
   - `season-runbook.md`: 시즌 전환(season-up/down) 실행 단계. 동결 기간 규칙은 이 문서 3절이 기준
+  - 9절: 평시(시즌 밖)에 EC2-A를 쓸 수 없을 때 예비 서버(EC2-B)를 투입하는 절차(검증 전 초안)
 - 실행 주체: apply 권한자(Admin 그룹 운영진 중 apply를 맡은 사람). apply 권한자는 2명이며 실행과 확인은 서로 다른 사람이 맡음
 - 계정 ID·자원 ID·ARN·IP는 `docs/records/` 밖에 적지 않음
 
@@ -149,3 +150,114 @@
 - 1번 표는 시즌마다 새로 만들고, 그 시즌 기록에만 둠. 이 절에는 PR 번호를 적지 않음
 - 동결 중 콘솔로 선조치한 변경(3절)은 사후 PR로 이미 코드에 들어왔어야 함. 표를 만들 때 사후 PR이 빠진 콘솔 변경이 있는지 함께 확인함
 
+## 9. 평시 예비 서버(EC2-B) 투입
+
+> 검증 전 초안임. playbook `process/incident.md`의 평시 복구 순서(결정 0032)에는 아직 포함되지 않음. 리허설은 하위 이슈에서 하며, 리허설 전에는 실제 장애에서 이 절차를 단독 근거로 쓰지 않고 인프라 담당과 PM이 함께 판단함
+
+평시에는 EC2-B가 중지 상태이고 CloudFront 원본은 EC2-A(포트 8080)임. EC2-A가 복구되지 않을 때 EC2-B를 켜서 원본을 직접 옮기는 절차임. ALB·Target Group·`season_capacity`는 쓰지 않음
+
+- 값은 `docs/records/inventory.md`와 SSM `/boaz/infra/*`에 있음. 아래 명령의 `<EC2_B_ID>` 같은 자리표시자는 그 값으로 바꿔 실행함. 실제 값은 이 문서에 적지 않음
+- 원본 전환은 Terraform이 아니라 CLI로 함. `modules/cdn/variables.tf`가 api 원본을 `ec2_a:8080`, `alb:80`만 허용하므로 EC2-B를 원본으로 두는 plan은 만들 수 없음
+- Terraform 값 추가와 EC2-B 고정 IP 부여는 리허설 결과를 보고 판단함
+
+### 9-0. 투입 판단
+
+- 투입 조건: 평시 복구 순서 1~3단계를 해도 복구되지 않거나 EC2-A 복구가 불가능하다고 판단한 경우. 투입 전에 PM에게 알림
+- 전환이 끝날 때까지 backend `main` 머지와 수동 배포 금지(`cd.yml`이 `main` CI 완료 시 자동 배포함)
+- 전환이 끝날 때까지 `cdn`·`compute` 그룹 apply 금지(EC2-B 태그·전원이 코드와 달라 되돌려짐)
+- 보안 그룹을 임시로 열지 않음
+- 동결 기간이면 3절 승인(PM 1명 + apply 권한자 1명)과 사후 기록 규칙을 따름. 평시면 투입 시각·근거·승인자·실행한 명령을 `docs/records/decisions.md`에 남김
+- 명령은 저장소 루트에서 실행함. 9-3에는 로컬 `session-manager-plugin`과 MFA 세션 자격 증명이 필요함
+- 설정 값 불러오기(`season-runbook.md` 0단계와 같음)
+
+```bash
+export AWS_PROFILE='<관리자 프로필>' AWS_REGION=ap-northeast-2
+
+ssm_get() {
+  aws ssm get-parameter --name "/boaz/infra/$1" --query "Parameter.Value" --output text
+}
+EC2_B_ID=$(ssm_get "EC2_B_ID")
+EC2_A_DOMAIN=$(ssm_get "EC2_A_DOMAIN")
+EC2_A_PORT=$(ssm_get "EC2_A_PORT")
+CLOUDFRONT_DIST_ID=$(ssm_get "CLOUDFRONT_DIST_ID")
+CODEDEPLOY_APP=$(ssm_get "CODEDEPLOY_APP")
+CODEDEPLOY_GROUP=$(ssm_get "CODEDEPLOY_GROUP")
+```
+
+### 9-1. 기동
+
+`season-runbook.md` 1단계와 같음. 기동 전에 CodeDeploy 대상 태그를 붙여야 9-2 재배포 대상에 EC2-B가 들어감
+
+```bash
+aws ec2 create-tags --resources "$EC2_B_ID" --tags "Key=app,Value=boaz-api"
+aws ec2 start-instances --instance-ids "$EC2_B_ID" > /dev/null
+aws ec2 wait instance-running --instance-ids "$EC2_B_ID"
+
+# 공인 DNS 확인(9-4 원본 전환에 씀). 빈 값이면 9-4로 가지 않고 PM에게 보고함
+EC2_B_DOMAIN=$(aws ec2 describe-instances --instance-ids "$EC2_B_ID" \
+  --query 'Reservations[0].Instances[0].PublicDnsName' --output text)
+```
+
+- 미검증(리허설 1순위): 서브넷의 공인 IP 자동 부여 설정으로 EC2-B에 공인 DNS가 붙는지. 붙지 않으면 이 절차로는 원본 전환이 불가능하며, 대안은 리허설에서 정함
+
+### 9-2. 마지막 성공 번들 재배포
+
+`season-runbook.md` 2단계의 `redeploy_last_success` 함수를 그대로 씀. EC2-A가 죽어 있어도 대상에 포함되어 있으면 배포가 EC2-A 쪽에서 실패하거나 지연될 수 있음
+
+- 미검증(리허설에서 확인): EC2-A 장애 상태에서 CodeDeploy 배포가 EC2-B까지 도달하는지, EC2-A의 `app` 태그를 임시로 떼야 하는지. 태그 제거는 Terraform과 어긋나는 변경(drift)이므로 리허설에서만 시험함
+- 결과는 EC2-B 대상만 `Succeeded`인지 `aws deploy batch-get-deployment-targets`로 확인함(런북 2-1은 A·B 모두를 보지만 평시에는 EC2-A가 죽어 있음). 이 변형도 리허설에서 검증함
+- 미검증(리허설에서 확인): 재배포 시간 상한(분). 상한을 정한 뒤 이를 넘기면 9-3 이후로 가지 않고 중단해 PM에게 보고함
+
+### 9-3. EC2-B 직접 확인
+
+8080 포트는 CloudFront·ALB에서만 열려 있어 외부에서 부를 수 없음. SSM 세션으로 EC2-B 안에서 확인함. 보안 그룹은 열지 않음
+
+```bash
+# SSM 등록 확인: PingStatus가 Online이어야 세션을 열 수 있음
+aws ssm describe-instance-information \
+  --filters "Key=InstanceIds,Values=$EC2_B_ID" \
+  --query 'InstanceInformationList[0].PingStatus' --output text
+
+aws ssm start-session --target "$EC2_B_ID"
+# 세션 안에서
+curl -s localhost:8080/actuator/health
+```
+
+- 통과 기준: 응답에 `"status":"UP"`이 있음
+- 미검증(리허설에서 확인): EC2-B가 SSM에 등록되어 세션이 열리는지. 인스턴스 역할에는 `AmazonSSMManagedInstanceCore`가 붙어 있으나 세션을 실제로 연 기록은 없음
+- `scripts/check_ec2b_redeploy.py`는 쓰지 않음. R6(가장 최근 배포에서 EC2-A·B 모두 성공)이 EC2-A가 죽은 평시 상황과 맞지 않음
+
+### 9-4. CloudFront 원본 전환
+
+`scripts/season/season-up.sh` 5단계와 같은 방식임. 포트는 EC2-A와 같은 8080을 유지함. EC2-B 공인 DNS는 중지 뒤 기동할 때마다 바뀌므로, 9-1 이후 재기동했다면 `EC2_B_DOMAIN`을 다시 조회함
+
+```bash
+ETAG=$(aws cloudfront get-distribution-config --id "$CLOUDFRONT_DIST_ID" \
+  --query 'ETag' --output text)
+DIST_CONFIG=$(aws cloudfront get-distribution-config --id "$CLOUDFRONT_DIST_ID" \
+  --query 'DistributionConfig' --output json)
+
+NEW_CONFIG=$(NEW_DOMAIN="$EC2_B_DOMAIN" NEW_HTTP_PORT="$EC2_A_PORT" \
+  python3 scripts/season/cf_set_origin.py <<< "$DIST_CONFIG")
+
+aws cloudfront update-distribution --id "$CLOUDFRONT_DIST_ID" \
+  --distribution-config "$NEW_CONFIG" \
+  --if-match "$ETAG" > /dev/null
+```
+
+- 전파에 5~15분이 걸림
+- `cf_set_origin.py`는 origin이 1개일 때만 동작하고, 아니면 오류로 멈춤. 멈추면 원본을 바꾸지 않은 상태임
+
+### 9-5. 사용자 확인
+
+- api 도메인 경유 로그인과 조회가 정상인지 확인함
+- 헬스체크 경보(`boaz-prod-api-health-check-failed`)가 해소되는지 확인함
+- 결과와 시각을 장애 이슈에 남김
+
+### 9-6. 되돌리기
+
+1. EC2-A를 복구함
+2. CloudFront 원본을 9-4와 같은 방식으로 EC2-A로 복원함(`NEW_DOMAIN="$EC2_A_DOMAIN"`, `NEW_HTTP_PORT="$EC2_A_PORT"`). `scripts/season/season-down.sh` 1단계와 같음
+3. 전파 뒤 사용자 확인을 다시 함
+4. EC2-B를 중지하고 `app` 태그를 제거함. 9-2에서 EC2-A의 `app` 태그를 뗐다면 다시 붙임
+5. `cdn`·`compute` 그룹 plan이 "No changes"인지 확인함. 아니면 원인을 확인하기 전에 apply하지 않음
