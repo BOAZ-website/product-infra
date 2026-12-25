@@ -1,0 +1,280 @@
+name: Terraform Drift Check
+
+# 운영 drift 감지 CI (STA-12, docs/wbs/11-sta.md, docs/guides/operations.md 4절).
+# - 주기: 주 1회(월요일 09:00 KST = 00:00 UTC) + 시즌 시작 전·종료 후 수동 실행(workflow_dispatch)
+# - 기준 커밋: 마지막 운영 apply 커밋(입력 apply_ref > 저장소 변수 vars.LAST_APPLIED_SHA). 둘 다 없거나 dev 이력 밖이면 실패
+# - 판정: terraform plan -refresh-only -detailed-exitcode (0=변경 없음, 2=drift 감지, 1=점검 실패)
+# - 공개 저장소 규칙: plan 원문·JSON은 출력·업로드하지 않고 scripts/plan_summary.py 마스킹 요약만 이슈에 기록함
+# - plan 잡과 같은 읽기 전용 OIDC 역할을 쓰고, concurrency 그룹은 따로 둠(terraform-drift-envs-prod)
+
+on:
+  schedule:
+    - cron: "0 0 * * 1"
+  workflow_dispatch:
+    inputs:
+      apply_ref:
+        description: "마지막 운영 apply 커밋 SHA(40자리, dev 이력 안. 비우면 vars.LAST_APPLIED_SHA)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  TF_VERSION: "1.15.8"
+
+jobs:
+  drift:
+    name: Terraform Drift Check (envs/prod)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    # PR plan(terraform-plan-envs-prod)과 그룹을 나눔. 같은 그룹이면 PR push가 대기 중인 정기 점검을 취소함.
+    # state 동시 접근은 state 잠금(-lock-timeout=5m)이 막음
+    concurrency:
+      group: terraform-drift-envs-prod
+      cancel-in-progress: false
+    env:
+      TF_DIR: envs/prod
+      AWS_REGION: ap-northeast-2
+      PLAN_ROLE_ARN: ${{ secrets.AWS_PLAN_ROLE_ARN }}
+      STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+    steps:
+      # 기준 커밋은 dev에 머지된 커밋만 허용함. 미머지 브랜치 코드가 운영 state 읽기 권한으로 실행되지 않게 함
+      - name: Checkout (dev 이력)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: dev
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 점검 기준 커밋 결정·검증
+        id: ref
+        env:
+          INPUT_REF: ${{ inputs.apply_ref }}
+          VAR_REF: ${{ vars.LAST_APPLIED_SHA }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF}" != "refs/heads/dev" ]; then
+            echo "::error::drift 점검은 dev 기준으로만 실행함(현재 ${GITHUB_REF_NAME})."
+            exit 1
+          fi
+          if [ -n "${INPUT_REF}" ]; then
+            target="${INPUT_REF}"
+            source="workflow_dispatch(apply_ref)"
+          elif [ -n "${VAR_REF}" ]; then
+            target="${VAR_REF}"
+            source="vars.LAST_APPLIED_SHA"
+          else
+            # 마지막 apply 기록이 없으면 운영과 무관한 커밋으로 '변경 없음'을 내지 않도록 실패 처리함
+            echo "::error::마지막 운영 apply 커밋(vars.LAST_APPLIED_SHA) 미설정. 저장소 변수를 설정하거나 apply_ref를 입력해야 함."
+            exit 1
+          fi
+          if ! printf '%s' "${target}" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::기준 커밋은 40자리 SHA여야 함(${source})."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "${target}" origin/dev; then
+            echo "::error::기준 커밋이 dev 이력에 없음(${source}). 머지되지 않은 코드는 점검에 쓰지 않음."
+            exit 1
+          fi
+          # 요약·마스킹 도구는 dev 최신 버전을 보존해 씀. 기준 커밋이 오래되면 그 커밋의 plan_summary.py에 drift 명령이 없을 수 있음.
+          # Terraform 구성만 기준 커밋을 씀
+          mkdir -p "${RUNNER_TEMP}/reporter"
+          cp scripts/plan_summary.py "${RUNNER_TEMP}/reporter/plan_summary.py"
+          git checkout --quiet --detach "${target}"
+          echo "target=${target}" >> "$GITHUB_OUTPUT"
+          echo "source=${source}" >> "$GITHUB_OUTPUT"
+          echo "점검 기준: ${target} (${source})"
+
+      - name: 설정 확인
+        id: config
+        run: |
+          if [ -n "${PLAN_ROLE_ARN}" ] && [ -n "${STATE_BUCKET}" ] && [ -n "${ACCOUNT_ID}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::drift 점검 미구성(secret AWS_PLAN_ROLE_ARN·TF_STATE_BUCKET·AWS_ACCOUNT_ID 필요)."
+            exit 1
+          fi
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: AWS 자격 증명(OIDC)
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
+        with:
+          role-to-assume: ${{ env.PLAN_ROLE_ARN }}
+          role-session-name: product-infra-drift-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 1800
+          allowed-account-ids: ${{ env.ACCOUNT_ID }}
+          mask-aws-account-id: true
+
+      - name: terraform plan -refresh-only
+        id: drift
+        env:
+          PLAN_SUMMARY_REDACT: |-
+            ${{ secrets.TF_STATE_BUCKET }}
+            ${{ secrets.AWS_ACCOUNT_ID }}
+        run: |
+          set -uo pipefail
+          work="${RUNNER_TEMP}/tfdrift"
+          mkdir -p "${work}"
+          summary="${work}/summary.md"
+
+          printf 'bucket = "%s"\nallowed_account_ids = ["%s"]\n' "${STATE_BUCKET}" "${ACCOUNT_ID}" > "${TF_DIR}/backend.hcl"
+          printf 'expected_account_id = "%s"\n' "${ACCOUNT_ID}" > "${TF_DIR}/terraform.tfvars"
+
+          record_failure() {
+            local stage="$1"
+            local log_file="$2"
+            echo "::error::${stage}"
+            {
+              echo "${stage}"
+              echo
+              echo '```text'
+              grep -E 'Error|error' "${log_file}" | head -n 20 | python3 "${RUNNER_TEMP}/reporter/plan_summary.py" redact
+              echo '```'
+            } > "${summary}"
+            echo "status=error" >> "$GITHUB_OUTPUT"
+            echo "exit_code=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          terraform -chdir="${TF_DIR}" init -input=false -no-color -lockfile=readonly -backend-config=backend.hcl \
+            > "${work}/init.log" 2>&1 || record_failure "terraform init 실패" "${work}/init.log"
+
+          plan_rc=0
+          terraform -chdir="${TF_DIR}" plan -refresh-only -detailed-exitcode -input=false -no-color -lock-timeout=5m \
+            -out="${work}/plan.bin" > "${work}/plan.log" 2>&1 || plan_rc=$?
+
+          if [ "${plan_rc}" -eq 0 ]; then
+            echo "drift 없음 (종료 코드 0)"
+            echo "status=clean" >> "$GITHUB_OUTPUT"
+            echo "exit_code=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif [ "${plan_rc}" -eq 2 ]; then
+            terraform -chdir="${TF_DIR}" show -json "${work}/plan.bin" > "${work}/plan.json" 2> "${work}/show.log" \
+              || record_failure "terraform show 실패" "${work}/show.log"
+            python3 "${RUNNER_TEMP}/reporter/plan_summary.py" drift "${work}/plan.json" > "${summary}"
+            echo "status=drift" >> "$GITHUB_OUTPUT"
+            echo "exit_code=2" >> "$GITHUB_OUTPUT"
+            exit 0
+          else
+            record_failure "terraform plan -refresh-only 실패 (종료 코드 ${plan_rc})" "${work}/plan.log"
+          fi
+
+      - name: drift·실패 결과 이슈 기록
+        # 인증·설정 등 앞 단계 실패도 추적 이슈로 남김(failure())
+        # 정상(clean) 결과는 열린 추적 이슈가 있을 때만 그 이슈에 복구 결과로 남김(operations.md 4절 재점검 기록)
+        if: always() && (failure() || steps.drift.outputs.status != '')
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          DRIFT_STATUS: ${{ steps.drift.outputs.status }}
+          TARGET_REF: ${{ steps.ref.outputs.target }}
+          REF_SOURCE: ${{ steps.ref.outputs.source }}
+        with:
+          script: |
+            const fs = require('fs');
+            const status = process.env.DRIFT_STATUS;
+            const path = `${process.env.RUNNER_TEMP}/tfdrift/summary.md`;
+            const summary = status === 'clean'
+              ? '원격 자원과 state가 일치합니다(변경 없음).'
+              : fs.existsSync(path)
+                ? fs.readFileSync(path, 'utf8')
+                : '요약을 생성하지 못했습니다. Actions 로그를 확인하세요.';
+            const targetRef = process.env.TARGET_REF || '(미결정)';
+            const refSource = process.env.REF_SOURCE;
+            const nowUtc = new Date().toISOString();
+            const MARKER = '<!-- terraform-drift-envs-prod -->';
+            const { owner, repo } = context.repo;
+
+            const statusText = status === 'clean'
+              ? '재점검 결과 drift 없음 (종료 코드 0)'
+              : status === 'drift'
+              ? '원격 자원과 state 차이(drift) 감지 (종료 코드 2)'
+              : status === 'error'
+                ? 'drift 점검 plan 실행 실패 (종료 코드 1, 점검 미완료)'
+                : 'drift 점검 준비 단계 실패 (기준 커밋·설정·OIDC 인증 등, 점검 미완료)';
+
+            const section = [
+              `### 점검 결과: ${statusText}`,
+              `- 실행 시각(UTC): \`${nowUtc}\``,
+              `- 기준 커밋: \`${targetRef.slice(0, 12)}\` (${refSource})`,
+              `- 실행 기록: ${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+              '',
+              summary,
+              '',
+              '_plan 원문·값은 공개 저장소 규칙에 따라 표시하지 않습니다._',
+            ].join('\n');
+
+            // 열려 있는 기존 drift 추적 이슈가 있으면 중복 생성하지 않고 코멘트로 누적
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: 'open',
+              labels: '🧹 CHORE',
+              per_page: 100,
+            });
+            const existing = openIssues.find(
+              (issue) => !issue.pull_request && issue.body && issue.body.includes(MARKER)
+            );
+
+            if (status === 'clean' && !existing) {
+              core.info('drift 없음. 열린 추적 이슈가 없어 기록하지 않습니다.');
+              return;
+            }
+
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: existing.number,
+                body: section,
+              });
+              core.info(`기존 drift 이슈 #${existing.number}에 결과를 기록했습니다.`);
+            } else {
+              const body = [
+                MARKER,
+                '### ✨ 작업 내용',
+                '',
+                '정기·수동 `terraform plan -refresh-only` 실행에서 drift 또는 점검 실패가 감지됨. `docs/guides/operations.md` 4절 기준에 따라 영업일 2일 안에 원인을 판정하고 5일 안에 종결함.',
+                '',
+                section,
+                '',
+                '### ✅ 작업 상세 내용(check-list)',
+                '',
+                '- [ ] drift 원인 확인(콘솔 선조치·시즌 전환 알려진 차이·비인가 변경 구분)',
+                '- [ ] 코드 수용 PR 또는 콘솔 원복으로 차이 해소',
+                '- [ ] 재점검에서 종료 코드 0 확인',
+                '',
+                '### 📎 참고',
+                '',
+                '- 운영 절차: `docs/guides/operations.md` 4절',
+              ].join('\n');
+
+              const created = await github.rest.issues.create({
+                owner,
+                repo,
+                title: '[Chore] 운영 인프라 drift 감지 및 점검 대응',
+                labels: ['🧹 CHORE'],
+                body,
+              });
+              core.info(`새 drift 이슈 #${created.data.number}를 생성했습니다.`);
+            }
+
+      - name: 임시 파일 정리
+        if: always()
+        run: rm -rf "${RUNNER_TEMP}/tfdrift" "${TF_DIR}/backend.hcl" "${TF_DIR}/terraform.tfvars" "${TF_DIR}/.terraform"
+
+      - name: 점검 실패 시 워크플로 실패 처리
+        if: steps.drift.outputs.status == 'error'
+        run: |
+          echo "::error::drift 점검 plan이 실패했습니다(종료 코드 1). 이슈와 로그를 확인하세요."
+          exit 1

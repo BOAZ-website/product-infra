@@ -7,6 +7,7 @@
 
   python3 scripts/plan_summary.py summary plan.json   # 마크다운 요약(값 없음, 주소·action·update 속성 이름만)
   python3 scripts/plan_summary.py redact < plan.log   # 오류 로그에서 계정 ID·자원 ID·IP 마스킹
+  python3 scripts/plan_summary.py drift plan.json     # refresh-only plan의 resource_drift 요약(값 없음)
 
 외부 패키지 없이 표준 라이브러리만 사용한다.
 """
@@ -110,12 +111,15 @@ def changed_attributes(change: dict) -> list[str]:
     return sorted(names)
 
 
-def summarize(plan: dict) -> dict:
-    """plan JSON에서 값은 버리고 주소·action 분류·import 여부·update 속성 이름만 모은다."""
+def summarize(plan: dict, key: str = "resource_changes") -> dict:
+    """plan JSON에서 값은 버리고 주소·action 분류·import 여부·update 속성 이름만 모은다.
+
+    key가 "resource_drift"면 refresh-only plan이 기록한 원격 차이(drift)를 요약한다.
+    """
     counts: Counter[str] = Counter()
     changed: list[tuple[str, str, list[str]]] = []
     imports = 0
-    for rc in plan.get("resource_changes", []):
+    for rc in plan.get(key, []):
         change = rc.get("change", {})
         kind = classify(change.get("actions", []))
         if change.get("importing") is not None:
@@ -172,6 +176,11 @@ def main(argv: list[str]) -> int:
         with open(argv[2], encoding="utf-8") as f:
             plan = json.load(f)
         print(render(summarize(plan)))
+        return 0
+    if len(argv) == 3 and argv[1] == "drift":
+        with open(argv[2], encoding="utf-8") as f:
+            plan = json.load(f)
+        print(render(summarize(plan, key="resource_drift")))
         return 0
     if len(argv) == 2 and argv[1] == "redact":
         sys.stdout.write(redact(sys.stdin.read()))
