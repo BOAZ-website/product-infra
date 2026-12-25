@@ -250,6 +250,61 @@ def _is_alarm(alarm) -> bool:
     )
 
 
+BUDGET_LINE = re.compile(r"^(Budget Name|Alert Type|Alert Threshold|Budgeted Amount|(?:ACTUAL|FORECASTED) Amount):[ \t]*(.+?)[ \t]*$", re.MULTILINE)
+BUDGET_ALERT_NAMES = {"ACTUAL": "실제 비용", "FORECASTED": "예측 비용"}
+# 비용 알림은 기본 심각도 낮음(engineering-playbook process/incident.md 판정표)이라 "참고"로 씀
+COST_LABEL = "🔵 참고"
+ANOMALY_MAX_CAUSES = 3
+
+
+def _format_budget(raw: str) -> str | None:
+    """Budgets 알림(평문의 'Budget Name: ...' 줄들)을 풀어 씀. 필수 줄이 없으면 None."""
+    fields = {key: value for key, value in BUDGET_LINE.findall(raw)}
+    kind = fields.get("Alert Type")
+    amount_key = f"{kind} Amount"
+    if kind not in BUDGET_ALERT_NAMES or "Budget Name" not in fields or amount_key not in fields:
+        return None
+    lines = [TITLE_FORMAT.format(label=COST_LABEL, name=f"비용 예산({_escape(fields['Budget Name'])})")]
+    lines.append(f"- 알림 종류: {BUDGET_ALERT_NAMES[kind]}")
+    for label, key in (("기준", "Alert Threshold"), ("예산 금액", "Budgeted Amount"), ("실제 금액" if kind == "ACTUAL" else "예측 금액", amount_key)):
+        if key in fields:
+            lines.append(f"- {label}: {_escape(fields[key])}")
+    return "\n".join(lines)
+
+
+def _money(value) -> str:
+    return f"${float(value):,.2f}"
+
+
+def _format_anomaly(obj) -> str | None:
+    """Cost Anomaly Detection 알림(JSON)을 풀어 씀. 필수 필드가 없거나 형식이 다르면 None. 계정 ID는 쓰지 않음."""
+    try:
+        impact = obj["impact"]
+        monitor, total = obj["monitorName"], impact["totalImpact"]
+        if not isinstance(monitor, str) or not isinstance(obj["anomalyId"], str):
+            return None
+        total_text = _money(total)
+        if impact.get("totalImpactPercentage") is not None:
+            total_text += f" (+{float(impact['totalImpactPercentage']):.1f}%)"
+        lines = [TITLE_FORMAT.format(label=COST_LABEL, name=f"비용 이상({_escape(monitor)})"), f"- 영향 금액: {total_text}"]
+        causes = obj.get("rootCauses") if isinstance(obj.get("rootCauses"), list) else []
+        for cause in causes[:ANOMALY_MAX_CAUSES]:
+            region = cause.get("region")
+            where = f" · {REGION_NAMES.get(region, _escape(region))}" if region else ""
+            lines.append(f"- 원인: {_escape(cause.get('service') or '알 수 없음')}{where}")
+        if len(causes) > ANOMALY_MAX_CAUSES:
+            lines.append(f"- 원인 외 {len(causes) - ANOMALY_MAX_CAUSES}건")
+        if obj.get("anomalyStartDate"):
+            # 이상 비용 날짜는 일 단위(자정 UTC)라 KST로 바꾸지 않고 날짜만 씀
+            lines.append(f"- 시작일: {_escape(str(obj['anomalyStartDate'])[:10])}")
+        link = obj.get("anomalyDetailsLink")
+        if isinstance(link, str) and link.startswith("https://"):
+            lines += ["", f"[이상 비용 보기]({link})"]
+        return "\n".join(lines)
+    except (TypeError, AttributeError, KeyError, ValueError):
+        return None
+
+
 def format_message(sns: dict) -> str:
     """CloudWatch 경보 메시지면 항목별로 풀어 쓰고, 아니면 제목과 본문을 그대로 씀."""
     raw = sns["Message"]
@@ -264,6 +319,9 @@ def format_message(sns: dict) -> str:
         except (TypeError, AttributeError, KeyError, ValueError):
             # 경보처럼 보이지만 다른 필드(Trigger, AlarmArn 등) 형식이 다르면 Lambda 실패 대신 일반 메시지로 보냄
             pass
+    cost = _format_budget(raw) if alarm is None else _format_anomaly(alarm)
+    if cost:
+        return _truncate(cost)
     subject = sns.get("Subject") or "SNS 알림"
     return _truncate(f"**{_escape(subject)}**\n{_escape(raw)}")
 
