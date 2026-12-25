@@ -44,9 +44,13 @@ STATE_TITLES = {
     "INSUFFICIENT_DATA": "⚪ 데이터 부족",
 }
 RECOVERED_TITLE = "🟢 복구"
-# 경보 설명 첫 줄이 "장애 · 신호" 또는 "확인 필요 · 신호"면 제목에 씀(#271, #206). 신호는 첫 괄호 앞까지. 그 밖의 경보는 영문 이름을 제목에 씀
-SEVERITY_ICONS = {"장애": "🔴", "확인 필요": "🟡"}
-SEVERITY_LINE = re.compile(r"(장애|확인 필요) · (([^(]+).*)")
+# 경보 설명 첫 줄이 "장애·확인 필요·참고 · 신호 (...)"면 제목에 씀(#271, #206). 신호는 첫 괄호 앞까지. 그 밖의 경보는 영문 이름을 제목에 씀
+# 참고는 🔵. ⚪는 "데이터 부족"과 겹쳐 쓰지 않음
+SEVERITY_ICONS = {"장애": "🔴", "확인 필요": "🟡", "참고": "🔵"}
+# 끝에 괄호 형식 "(사용자 영향…, 심각도 …)"이 있는 줄만 인정함. 우연히 같은 접두어로 시작하는 콘솔 경보를 오인하지 않게 함
+SEVERITY_LINE = re.compile(r"(장애|확인 필요|참고) · (([^(]+).*\(.*\))")
+# 장애 경보가 울렸을 때만 메시지 끝에 붙임(복구·참고·확인 필요에는 붙이지 않음)
+RESPONDER_NOTE = "대응하는 사람은 이 메시지에 ✅ 반응을 남깁니다"
 STATE_NAMES = {"ALARM": "경보", "OK": "정상", "INSUFFICIENT_DATA": "데이터 부족"}
 REGION_NAMES = {"ap-northeast-2": "서울", "us-east-1": "버지니아 북부(us-east-1)"}
 # SNS 경보 메시지의 Statistic은 대문자(AVERAGE)로 옴. 대문자로 맞춰 찾음
@@ -161,6 +165,15 @@ def _current_value(reason: str, metric: str) -> str | None:
     return _number(match.group(1), metric) if match else None
 
 
+def _is_formula(trigger: dict) -> bool:
+    """수식(metric math) 경보인지. Trigger에 MetricName이 없고 Metrics 배열이 있음.
+
+    - 수식 경보는 NewStateReason의 값이 수식 결과가 아니라 개별 지표 값일 수 있어 '현재 값'을 믿을 수 없음
+    - 사유 문장도 지표 ID 나열이라 읽기 어려워 함께 생략함
+    """
+    return not trigger.get("MetricName") and bool(trigger.get("Metrics"))
+
+
 def _region(alarm: dict) -> str | None:
     arn = alarm.get("AlarmArn") or ""
     parts = arn.split(":")
@@ -193,6 +206,9 @@ def _format_alarm(alarm: dict) -> str:
     summary = description[0] if description else ""
     severity = SEVERITY_LINE.fullmatch(summary)
     fields = []
+    if severity and state == "INSUFFICIENT_DATA":
+        # 제목이 "데이터 부족"이므로 요약 줄의 "<구분> · " 접두어는 떼어 충돌을 피함
+        summary = severity.group(2)
     if severity and (state == "ALARM" or label == RECOVERED_TITLE):
         level, summary, signal = severity.groups()
         signal = signal.strip()
@@ -205,11 +221,12 @@ def _format_alarm(alarm: dict) -> str:
     if state != "OK" and summary:
         lines.append(_escape(summary))
 
-    value = _current_value(alarm.get("NewStateReason", ""), metric)
-    if value is not None:
-        fields.append(("현재 값", value))
-    elif state != "OK" and alarm.get("NewStateReason"):
-        fields.append(("사유", _escape(alarm["NewStateReason"])))
+    if not _is_formula(trigger):
+        value = _current_value(alarm.get("NewStateReason", ""), metric)
+        if value is not None:
+            fields.append(("현재 값", value))
+        elif state != "OK" and alarm.get("NewStateReason"):
+            fields.append(("사유", _escape(alarm["NewStateReason"])))
     condition = _condition(trigger)
     if state != "OK" and condition:
         fields.append(("조건", condition))
@@ -235,6 +252,8 @@ def _format_alarm(alarm: dict) -> str:
         name = urllib.parse.quote(alarm["AlarmName"], safe="")
         url = f"https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#alarmsV2:alarm/{name}"
         lines += ["", f"[경보 보기]({url})"]
+    if severity and state == "ALARM" and level == "장애":
+        lines += ["", RESPONDER_NOTE]
     return "\n".join(lines)
 
 

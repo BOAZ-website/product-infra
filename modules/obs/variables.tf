@@ -95,7 +95,7 @@ variable "existing_alarms" {
   description = "import하는 기존 경보. 역할 키 → 경보 설정(현행 값). target은 ec2_names의 키 또는 rds"
   type = map(object({
     name                = string
-    description         = optional(string)
+    description         = string
     target              = string
     namespace           = string
     metric              = string
@@ -113,6 +113,13 @@ variable "existing_alarms" {
   validation {
     condition     = alltrue([for a in var.existing_alarms : contains(["ec2_a", "ec2_b", "rds"], a.target)])
     error_message = "existing_alarms의 target은 ec2_a, ec2_b, rds 중 하나여야 합니다."
+  }
+
+  # 경보 설명은 Discord 메시지의 제목·먼저 볼 것이 됨. 비워 두거나 CloudWatch 상한(1024자)을 넘기면 안 됨(#206)
+  # try: 조건식은 단락 평가가 없어 description이 null이어도 오류 대신 검증 실패로 알림
+  validation {
+    condition     = alltrue([for a in var.existing_alarms : try(length(trimspace(a.description)) > 0 && length(a.description) <= 1024, false)])
+    error_message = "existing_alarms의 description은 비어 있지 않고 1024자 이하여야 합니다."
   }
 }
 
