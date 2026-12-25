@@ -130,6 +130,7 @@ A13 항목
 | #207 | `aws_cloudwatch_metric_alarm.www_4xx`(us-east-1) | 수정(설명, 수식, `evaluation_window` 추가) |
 | #272 | `aws_cloudwatch_metric_alarm.www_health` | 생성 1 |
 | #272 | Lambda `health_check`·`discord_notify`, 운영 대시보드 | 수정 |
+| #289(PR #290) | Lambda `discord_notify`(비용 알림 형식 추가) | 수정(코드) |
 
 - Lambda 2개의 `environment` 차이는 CI plan에만 나오고 로컬 plan에는 없을 수 있음(#207 본문)
 - 수신 시험 결과는 #271과 이 표 아래에 적음
