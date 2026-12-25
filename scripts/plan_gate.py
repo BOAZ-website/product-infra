@@ -206,7 +206,7 @@ def check_security_groups(plan: dict) -> list[Violation]:
 
 
 # Phase 2(import 단계) 동안은 모든 자원의 삭제·교체가 0건이어야 함(docs/records/decisions.md "Phase 2 게이트 범위").
-# 해제·예외(시즌 ALB 삭제 등)는 SEA-03·STA-11에서 다시 정함
+# 예외는 아래 두 가지(경보 이메일 구독 정리, 시즌 종료 ALB 삭제)만 둠
 # removed 블록(destroy = false)은 actions가 ["forget"]이라 delete가 없어 통과함
 _DELETE_REASONS = {
     "delete_because_no_resource_config": "코드에 없는 자원(다른 그룹 자원이면 dev 최신 기준으로 다시 plan)",
@@ -231,13 +231,36 @@ def _is_allowed_obs_subscription_delete(rc: dict, actions: list[str]) -> bool:
     )
 
 
+# 예외: 시즌 종료 2단계(SEA-03)의 ALB·리스너 삭제. plan 변수가 최종 off 상태(season_capacity = off, api_origin = ec2)이고
+# compute 모듈의 count 감소(alb_enabled = false)로 지우는 경우만 통과시킨다. 교체·다른 사유·다른 모듈·Target Group 등은 그대로 차단한다.
+# CloudFront Deployed·origin 복귀 확인은 plan으로 알 수 없어 apply 직전 scripts/check_season_off_gate.py로 따로 확인한다
+_SEASON_ALB_DELETE_TYPES = frozenset({"aws_lb", "aws_lb_listener"})
+_SEASON_ALB_MODULE_PREFIX = "module.compute."
+
+
+def _plan_var(plan: dict, name: str) -> Any:
+    var = (plan.get("variables") or {}).get(name)
+    return var.get("value") if isinstance(var, dict) else None
+
+
+def _is_allowed_season_alb_delete(plan: dict, rc: dict, actions: list[str]) -> bool:
+    return (
+        _plan_var(plan, "season_capacity") == "off"
+        and _plan_var(plan, "api_origin") == "ec2"
+        and rc.get("type") in _SEASON_ALB_DELETE_TYPES
+        and str(rc.get("address", "")).startswith(_SEASON_ALB_MODULE_PREFIX)
+        and actions == ["delete"]
+        and rc.get("action_reason") == "delete_because_count_index"
+    )
+
+
 def check_unprotected_delete(plan: dict) -> list[Violation]:
     out = []
     for rc in _managed(plan):
         if rc.get("type") in PROTECTED_TYPES:
             continue  # G1이 판정
         actions = _actions(rc)
-        if _is_allowed_obs_subscription_delete(rc, actions):
+        if _is_allowed_obs_subscription_delete(rc, actions) or _is_allowed_season_alb_delete(plan, rc, actions):
             continue
         if "delete" in actions:
             kind = "교체" if "create" in actions else "삭제"
