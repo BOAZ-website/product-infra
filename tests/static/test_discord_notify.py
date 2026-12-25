@@ -530,7 +530,11 @@ def test_anomaly_is_formatted_without_account_id():
 
 @pytest.mark.parametrize(
     "overrides",
-    [{"impact": {}}, {"impact": "x"}, {"monitorName": None}, {"anomalyId": 1}, {"impact": {"totalImpact": "abc"}}, {"rootCauses": [1]}],
+    [{"impact": {}}, {"impact": "x"}, {"monitorName": None}, {"anomalyId": 1}, {"impact": {"totalImpact": "abc"}}, {"rootCauses": [1]},
+     # 유한하지 않은 수치·불리언·범위를 넘는 정수는 $nan·$inf로 쓰거나 전송을 멈추지 않고 원문으로 대체함
+     {"impact": {"totalImpact": float("nan")}}, {"impact": {"totalImpact": "Infinity"}}, {"impact": {"totalImpact": True}},
+     {"impact": {"totalImpact": 10**309}}, {"impact": {"totalImpact": 1.0, "totalImpactPercentage": float("inf")}},
+     {"impact": {"totalImpact": 1.0, "totalImpactPercentage": False}}, {"impact": {"totalImpact": 1.0, "totalImpactPercentage": 10**309}}],
 )
 def test_anomaly_missing_or_bad_field_falls_back_to_plain_message(overrides):
     text = handler.format_message(_anomaly_sns(**overrides))

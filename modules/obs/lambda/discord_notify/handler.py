@@ -272,8 +272,21 @@ def _format_budget(raw: str) -> str | None:
     return "\n".join(lines)
 
 
+def _finite(value) -> float:
+    """금액·비율을 유한한 수로 바꿈. 불리언·NaN·무한대·범위를 넘는 정수는 ValueError(원문 대체)."""
+    if isinstance(value, bool):
+        raise ValueError("불리언은 수치가 아님")
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError("범위를 넘는 수치") from exc
+    if not math.isfinite(number):
+        raise ValueError("유한한 수치가 아님")
+    return number
+
+
 def _money(value) -> str:
-    return f"${float(value):,.2f}"
+    return f"${_finite(value):,.2f}"
 
 
 def _format_anomaly(obj) -> str | None:
@@ -285,7 +298,7 @@ def _format_anomaly(obj) -> str | None:
             return None
         total_text = _money(total)
         if impact.get("totalImpactPercentage") is not None:
-            total_text += f" (+{float(impact['totalImpactPercentage']):.1f}%)"
+            total_text += f" (+{_finite(impact['totalImpactPercentage']):.1f}%)"
         lines = [TITLE_FORMAT.format(label=COST_LABEL, name=f"비용 이상({_escape(monitor)})"), f"- 영향 금액: {total_text}"]
         causes = obj.get("rootCauses") if isinstance(obj.get("rootCauses"), list) else []
         for cause in causes[:ANOMALY_MAX_CAUSES]:
