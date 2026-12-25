@@ -32,6 +32,8 @@ if [[ " ${FROZEN_GROUPS} " == *" ${group} "* && "${ALLOW_FROZEN_GROUP:-}" != "1"
   echo "${group} 그룹은 동결 그룹이라 apply하지 않음. 동결 종료 뒤 착수 때만 ALLOW_FROZEN_GROUP=1로 실행" >&2
   exit 3
 fi
+# CI(apply.yml)는 그룹·동결 그룹 판정만 이 스크립트로 하고 나머지는 워크플로가 실행함(판정 기준을 한곳에 둠)
+[[ "${APPLY_GROUP_CHECK_ONLY:-}" == "1" ]] && exit 0
 
 root="$(git rev-parse --show-toplevel)"
 cd "${root}"
