@@ -102,15 +102,29 @@ def test_alarm_message_layout():
     ]
 
 
-WWW_DOWN = "장애 · 홈페이지가 열리지 않음(1분 점검 3번 연속 실패 또는 점검 데이터 끊김)"
-WWW_4XX = "확인 필요 · 홈페이지 오류 응답 증가(장애 또는 봇). 방화벽이 차단한 요청은 빼고 셈"
+WWW_DOWN = "장애 · 홈페이지가 열리지 않음 (영향 확인 필요, 심각도 높음)"
+WWW_4XX = "참고 · 홈페이지 4xx 오류 응답 증가 (영향 확인 필요, 심각도 낮음)"
+API_502_504 = "확인 필요 · API 서버가 502·504로 응답함 (영향 확인 필요, 심각도 중간)"
+RESPONDER_NOTE = "대응하는 사람은 이 메시지에 ✅ 반응을 남깁니다"
+# 수식 경보: Trigger에 MetricName이 없고 Metrics 배열이 있음. 실제 수신 메시지로 바꾸는 일은 2026-12-29 수신 시험 뒤 후속 커밋에서 함
+FORMULA_TRIGGER = {
+    "Metrics": [
+        {"Id": "count", "Expression": "(rate502 + rate504) / 100 * requests", "Label": "502·504 건수", "ReturnData": True},
+        {"Id": "requests", "MetricStat": {"Metric": {"Namespace": "AWS/CloudFront", "MetricName": "Requests"}, "Period": 60, "Stat": "Sum"}, "ReturnData": False},
+    ],
+    "EvaluationPeriods": 5,
+    "DatapointsToAlarm": 1,
+    "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+    "Threshold": 0.5,
+}
 
 
 @pytest.mark.parametrize(
     ("description", "title", "summary"),
     [
         (WWW_DOWN, "### 🔴 장애 · 홈페이지가 열리지 않음", WWW_DOWN.removeprefix("장애 · ")),
-        (WWW_4XX, "### 🟡 확인 필요 · 홈페이지 오류 응답 증가", WWW_4XX.removeprefix("확인 필요 · ")),
+        (WWW_4XX, "### 🔵 참고 · 홈페이지 4xx 오류 응답 증가", WWW_4XX.removeprefix("참고 · ")),
+        (API_502_504, "### 🟡 확인 필요 · API 서버가 502·504로 응답함", API_502_504.removeprefix("확인 필요 · ")),
     ],
 )
 def test_severity_line_becomes_title(description, title, summary):
@@ -131,9 +145,57 @@ def test_severity_line_is_not_title_without_alarm(state):
     assert text.splitlines()[0].endswith(" · EC2-A-CPU 과부하")
 
 
-def test_www_health_description_matches_title_format():
-    tf = (_PATH.parents[2] / "health_check.tf").read_text(encoding="utf-8")
-    assert f'"{WWW_DOWN}"' in tf
+@pytest.mark.parametrize(("file", "first_line"), [("health_check.tf", WWW_DOWN), ("www_cdn.tf", WWW_4XX), ("alarms.tf", API_502_504)])
+def test_description_matches_title_format(file, first_line):
+    tf = (_PATH.parents[2] / file).read_text(encoding="utf-8")
+    assert f'"{first_line}"' in tf
+
+
+def test_responder_note_only_for_alarm_of_incident():
+    # 장애 경보에만 끝줄이 붙음. 복구·참고·확인 필요·데이터 부족·구분 없는 설명에는 없음
+    assert _format(AlarmDescription=WWW_DOWN).splitlines()[-1] == RESPONDER_NOTE
+    for overrides in (
+        {"AlarmDescription": WWW_4XX},
+        {"AlarmDescription": API_502_504},
+        {"AlarmDescription": WWW_DOWN, "NewStateValue": "OK", "OldStateValue": "ALARM"},
+        {"AlarmDescription": WWW_DOWN, "NewStateValue": "INSUFFICIENT_DATA"},
+        {"AlarmDescription": "EC2-A 서버 CPU 사용률이 높음"},
+    ):
+        assert RESPONDER_NOTE not in _format(**overrides), overrides
+
+
+def test_responder_note_follows_link_without_region():
+    # 리전이 없어 링크가 없어도 끝줄이 붙음
+    text = _format(AlarmDescription=WWW_DOWN, AlarmArn="", Region="")
+    assert "경보 보기" not in text and text.splitlines()[-1] == RESPONDER_NOTE
+
+
+def test_insufficient_data_summary_drops_severity_prefix():
+    text = _format(NewStateValue="INSUFFICIENT_DATA", OldStateValue="OK", AlarmDescription=WWW_DOWN)
+    assert text.splitlines()[:2] == ["### ⚪ 데이터 부족 · EC2-A-CPU 과부하", "홈페이지가 열리지 않음 (영향 확인 필요, 심각도 높음)"]
+
+
+def test_description_without_prefix_keeps_summary_in_insufficient_data():
+    text = _format(NewStateValue="INSUFFICIENT_DATA", AlarmDescription="EC2-A 서버 CPU 사용률이 높음")
+    assert text.splitlines()[1] == "EC2-A 서버 CPU 사용률이 높음"
+
+
+@pytest.mark.parametrize("state", ["ALARM", "INSUFFICIENT_DATA"])
+def test_formula_alarm_omits_value_reason_and_condition(state):
+    text = _format(
+        AlarmDescription=API_502_504,
+        NewStateValue=state,
+        NewStateReason="Threshold Crossed: 1 datapoint [1.0 (25/11/25 03:00:00)] was greater than or equal to the threshold (0.5).",
+        Trigger=FORMULA_TRIGGER,
+    )
+    assert "현재 값" not in text and "사유" not in text and "조건" not in text
+    assert "- 상태 변화: 정상 → " in text
+
+
+def test_metric_alarm_keeps_value_and_reason():
+    # Trigger가 아예 없는 경보(수식으로 판별할 수 없음)는 예전처럼 사유를 보임
+    text = _format(Trigger={}, NewStateReason="Threshold Crossed: no value")
+    assert "- 사유: Threshold Crossed: no value" in text
 
 
 def test_ok_message_is_short():
@@ -448,3 +510,10 @@ def test_alarm_with_unexpected_field_types_falls_back_to_plain_message(overrides
     sns = event["Records"][0]["Sns"]
     text = handler.format_message(sns)
     assert text.startswith("**ALARM**\n")
+
+
+def test_first_line_without_trailing_parentheses_is_not_severity_line():
+    # "참고 · "로 시작해도 끝에 "(…)"가 없으면 구분 줄이 아님(콘솔에서 만든 경보 오인 방지)
+    text = _format(AlarmDescription="참고 · 콘솔에서 만든 경보\n확인")
+    assert text.splitlines()[0] == "### 🔴 경보 · EC2-A-CPU 과부하"
+    assert RESPONDER_NOTE not in text

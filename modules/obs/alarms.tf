@@ -61,8 +61,14 @@ resource "aws_cloudwatch_metric_alarm" "cloudfront_5xx" {
   # www 키(#162 www 4xx 경보용)가 들어와도 www 5xx 경보가 새로 생기지 않게 api만 둠
   for_each = { api = local.api_distribution_id }
 
-  alarm_name          = "${var.name_prefix}-cloudfront-${each.key}-5xx-rate-high"
-  alarm_description   = "CloudFront ${each.key} 배포의 5xx 비율이 임계값을 넘은 상태로 10분간 유지됨(OBS-01-04)"
+  alarm_name = "${var.name_prefix}-cloudfront-${each.key}-5xx-rate-high"
+  # 5xx 비율이 10분간 임계값 초과(OBS-01-04). 헬스체크 대용 경보
+  alarm_description = join("\n", [
+    "장애 · API 응답 오류 비율 높음 (영향 확인 필요, 심각도 높음)",
+    "브라우저 시크릿 창(기록이 남지 않는 창)에서 홈페이지의 지원·조회 화면을 열어 실제로 오류가 나는지 확인하고 인프라 담당에게 바로 공유",
+    "인프라 담당: API 헬스체크 경보가 함께 울렸는지 확인. 정상이고 일부 경로만 실패하면 심각도를 중간으로 낮춤. 5분 요청이 10건 미만인 구간의 일시 실패는 사용자 영향 없음을 확인한 뒤 낮출 수 있음",
+    "인프라 담당: 앱 로그 그룹(/boaz/api/application)과 대시보드 boaz-prod-ops에서 같은 시각의 5xx 경로와 오류 확인",
+  ])
   namespace           = "AWS/CloudFront"
   metric_name         = "5xxErrorRate"
   dimensions          = { DistributionId = each.value, Region = "Global" }
@@ -124,11 +130,13 @@ resource "aws_cloudwatch_metric_alarm" "cloudfront_api_502_504" {
   provider = aws.us_east_1
 
   alarm_name = "${var.name_prefix}-cloudfront-api-502-504-count"
+  # OBS-01-09
   alarm_description = join("\n", [
-    "api CloudFront가 502·504를 응답함. 앱(EC2-A, 시즌에는 ALB)이 응답하지 못함 (OBS-01-09)",
-    "CodeDeploy 배포 직후라면 재시작 중 502일 수 있음. 헬스체크 경보가 함께 울렸는지 확인",
-    "앱 로그 그룹(/boaz/api/application)에서 같은 시각의 오류·재시작 기록 확인",
-    "EC2-A 상태 검사·CPU·메모리 경보가 함께 울렸는지 확인",
+    "확인 필요 · API 서버가 502·504로 응답함 (영향 확인 필요, 심각도 중간)",
+    "모집 기간이면 지원서 제출·임시저장·결과 조회가 되는지 바로 확인. 하나라도 실패하면 장애로 올리고 인프라 담당에게 공유",
+    "배포나 서버 재시작 직후라면 재시작 중 일시 오류일 수 있음. API 헬스체크 경보가 함께 울렸는지 확인(함께 울렸거나 10분 넘게 이어지면 장애)",
+    "인프라 담당: 앱 로그 그룹(/boaz/api/application)에서 같은 시각의 오류·재시작 기록 확인",
+    "인프라 담당: API 서버 A 상태 검사·CPU·메모리 경보가 함께 울렸는지 확인(시즌에는 로드밸런서 대상 상태도 확인)",
   ])
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 0.5
@@ -180,11 +188,13 @@ resource "aws_cloudwatch_metric_alarm" "waf_api_rate_limit" {
   provider = aws.us_east_1
 
   alarm_name = "${var.name_prefix}-waf-api-rate-limit-blocked"
+  # OBS-01-09. 정상 사용자 차단 사례: 2026-06-28, 2026-12-21(서류 평가 중 운영진 1명의 CORS 사전 확인 OPTIONS 요청 차단)
   alarm_description = join("\n", [
-    "api WAF 요청 수 제한 규칙(RateLimitPerIP, IP당 5분 750건)이 5분 동안 10건 이상 막음 (OBS-01-09)",
-    "WAF 콘솔 → api 웹 ACL → 샘플 요청에서 막힌 IP·경로 확인",
-    "관리자·평가 화면 경로이고 운영진 IP로 보이면 정상 사용자 차단(2026-06-28 사례, 2026-12-21 서류 평가 중 운영진 1명의 CORS 사전 확인 요청 OPTIONS 차단). 프론트엔드 재조회 여부와 기준 상향 검토",
-    "취약점 탐색·봇 요청이면 조치 없음",
+    "참고 · 방화벽이 요청 수 제한으로 차단함 (영향 확인 필요, 심각도 낮음)",
+    "운영진이나 관리자 화면을 쓰는 사람이 막혔다는 제보가 있는지 확인. 있으면 정상 사용자 차단이므로 인프라 담당에게 바로 공유(심각도 중간)",
+    "인프라 담당: WAF 콘솔의 api 웹 ACL 샘플 요청에서 막힌 IP·경로 확인(IP당 5분 750건 규칙 RateLimitPerIP이 5분에 10건 이상 차단)",
+    "인프라 담당: 관리자·평가 화면 경로이고 운영진 IP로 보이면 정상 사용자 차단임. 프론트엔드 재조회 여부와 기준 상향 검토",
+    "인프라 담당: 취약점 탐색·봇 요청이면 조치 없음",
   ])
   namespace           = "AWS/WAFV2"
   metric_name         = "BlockedRequests"

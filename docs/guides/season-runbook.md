@@ -173,10 +173,12 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
 | 조건 | 1분 최솟값 < 2가 3번 연속 |
 | 데이터 없음 | 실패로 봄(breaching). 만들기 전에 콘솔 지표에서 1분마다 값이 있는지 확인하고, 비는 구간이 있으면 "누락(missing)"으로 둠 |
 | 알림 | 서울 `boaz-alerts`. 복구 알림도 같은 주제 |
+| 설명 첫 줄 | `확인 필요 · 로드밸런서 정상 서버 수 부족 (영향 확인 필요, 심각도 중간)`. Discord 알림 제목과 요약이 이 줄에서 나옴. 형식은 `modules/obs`의 Terraform 관리 경보와 같고, 둘째 줄부터 "먼저 볼 것"을 적음 |
 
 - 만든 날 decisions.md에 기록함("시즌 중 콘솔 변경 범위": 대상, 값, 날짜, 이유)
 - season-down 때 ALB를 지우기 전에 이 경보를 지움. 남겨 두면 데이터 없음으로 계속 울림. 지운 뒤 season-down이 실패하거나 취소되어 ALB가 계속 운영되면 위 표의 조건으로 바로 다시 만듦. Terraform 반영은 시즌 ALB를 Terraform으로 옮길 때(SEA-02) 정함
-- EC2-B 에이전트 데이터 누락 경보 `boaz-prod-ec2-b-agent-data-missing`도 시즌 전용임(2026-12-05 생성). `BOAZ/Backend` `mem_used_percent`(EC2-B) 5분 샘플 수 < 1이 2번 연속이면 울림(데이터 없음은 실패로 봄). season-up 때 없으면 같은 조건으로 만들고, season-down 때 EC2-B를 멈추기 전에 ALB 경보와 함께 지움. 지운 뒤 중지가 실패하거나 season-down을 취소·되돌려 EC2-B가 계속 운영되면 같은 조건으로 바로 다시 만듦. 남겨 두면 데이터 없음으로 계속 울림. 설정과 기록은 `docs/records/decisions.md` "앱 5xx·에이전트 데이터 누락 경보(시즌 중 콘솔)"
+- EC2-B 에이전트 데이터 누락 경보 `boaz-prod-ec2-b-agent-data-missing`도 시즌 전용임(2026-12-05 생성). `BOAZ/Backend` `mem_used_percent`(EC2-B) 5분 샘플 수 < 1이 2번 연속이면 울림(데이터 없음은 실패로 봄). season-up 때 없으면 같은 조건으로 만들고, season-down 때 EC2-B를 멈추기 전에 ALB 경보와 함께 지움. 지운 뒤 중지가 실패하거나 season-down을 취소·되돌려 EC2-B가 계속 운영되면 같은 조건으로 바로 다시 만듦. 남겨 두면 데이터 없음으로 계속 울림. 설정과 기록은 `docs/records/decisions.md` "앱 5xx·에이전트 데이터 누락 경보(시즌 중 콘솔)". 설명 첫 줄은 `참고 · 예비 서버 B 지표 수집이 끊김 (영향 확인 필요, 심각도 낮음)`으로 적음
+- 위 두 경보의 설명 첫 줄은 #206 형식이며 콘솔에서 손으로 적으므로, Terraform 관리 경보와 달리 코드가 형식을 검사하지 않음. 시즌 경보를 코드로 옮길 때(#212) 설명도 함께 코드화함
 
 ### 6-3. 경보가 울렸을 때 먼저 볼 곳
 
