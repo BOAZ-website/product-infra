@@ -69,8 +69,9 @@ module "obs" {
   name_prefix      = "boaz-prod"
   alert_topic_name = local.obs_alert_topic_name
 
-  # 경보 대상 이름(inventory.md 4·5절). compute·database import 뒤 output 참조로 바꿈
-  ec2_names              = { ec2_a = "boaz-api-prod-A", ec2_b = "boaz-api-prod-B" }
+  # 경보 대상 이름. EC2는 compute output 참조
+  # RDS 식별자는 database 모듈 호출이 아직 없어 local로 둠. RDB-01 import 뒤 module.database.db_instance_identifier 참조로 바꿈(STA-08 후속)
+  ec2_names              = module.compute.ec2_names
   db_instance_identifier = local.obs_db_instance_identifier
 
   # CloudWatch Agent가 쓰는 기존 로그 그룹(2026-05-16 생성). 2026-11-24 30일에서 90일로 변경(OBS-01-03, 사후 원인 조사용)
@@ -86,9 +87,9 @@ module "obs" {
   lambda_log_retention_days      = 30
 
   # api 헬스체크(OBS-01-08). 사용자와 같은 경로(api CloudFront)로 부름
-  health_check_url = "https://api.bigdataboaz.com/actuator/health"
+  health_check_url = "https://api.${local.cdn_domain_name}/actuator/health"
   # 홈페이지 점검(#271). 같은 Lambda가 방문자와 같은 경로(www CloudFront·웹 ACL)로 부름
-  www_base_url = "https://www.bigdataboaz.com"
+  www_base_url = "https://www.${local.cdn_domain_name}"
 
   # 운영 대시보드의 admin 5xx 비율 위젯용. storage 그룹 값의 admin 배포 ID를 같이 씀(#174)
   dashboard_admin_distribution_id = local.group_vars.storage.frontend_distribution_ids["admin"]
