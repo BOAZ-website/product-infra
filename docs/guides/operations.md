@@ -8,7 +8,7 @@
 - 이 문서가 운영 기준임. 아래 문서와 내용이 다르면 이 문서를 따름
   - `import-procedure.md` "2. apply 순서 규칙": import 그룹 작업 중 머지·apply 순서와 잠금 요약. 잠금 해제·state 복구는 이 문서 5·6절이 기준
   - `season-runbook.md`: 시즌 전환(season-up/down) 실행 단계. 동결 기간 규칙은 이 문서 3절이 기준
-  - 9절: 평시(시즌 밖)에 EC2-A를 쓸 수 없을 때 예비 서버(EC2-B)를 투입하는 절차(검증 전 초안)
+- 9절은 평시(시즌 밖)에 EC2-A를 쓸 수 없을 때 예비 서버(EC2-B)를 투입하는 절차임(검증 전 초안)
 - 실행 주체: apply 권한자(Admin 그룹 운영진 중 apply를 맡은 사람). apply 권한자는 2명이며 실행과 확인은 서로 다른 사람이 맡음
 - 계정 ID·자원 ID·ARN·IP는 `docs/records/` 밖에 적지 않음
 
@@ -152,26 +152,29 @@
 
 ## 9. 평시 예비 서버(EC2-B) 투입
 
-> 검증 전 초안임. playbook `process/incident.md`의 평시 복구 순서(결정 0032)에는 아직 포함되지 않음. 리허설은 하위 이슈에서 하며, 리허설 전에는 실제 장애에서 이 절차를 단독 근거로 쓰지 않고 인프라 담당과 PM이 함께 판단함
+> 검증 전 초안임. 리허설(#278) 전에는 실제 장애에서 이 절차를 단독 근거로 쓰지 않고 인프라 담당과 PM이 함께 판단함
 
-평시에는 EC2-B가 중지 상태이고 CloudFront 원본은 EC2-A(포트 8080)임. EC2-A가 복구되지 않을 때 EC2-B를 켜고 EC2-A의 고정 IP(Elastic IP)를 EC2-B로 옮기는 절차임. ALB·Target Group·`season_capacity`는 쓰지 않음
+평시에는 EC2-B가 중지 상태이고 CloudFront api 원본은 EC2-A(포트 8080)임. EC2-A가 복구되지 않을 때 EC2-B를 켜고 EC2-A의 고정 IP(Elastic IP)를 EC2-B로 옮기는 절차임. api 원본이 ALB인 시즌 구성에서는 쓰지 않음
 
-- 값은 `docs/records/inventory.md`와 SSM `/boaz/infra/*`에 있음. 아래 명령의 `<EC2_B_ID>` 같은 자리표시자는 그 값으로 바꿔 실행함. 실제 값은 이 문서에 적지 않음
-- CloudFront api 원본은 고정 IP에서 나온 퍼블릭 DNS라, 고정 IP를 옮기면 원본 설정을 바꾸지 않아도 요청이 EC2-B로 감. CloudFront 원본을 바꾸는 방식은 전파에 5~15분이 걸리고, 원본이 EC2-B인 채로 중지하면 공인 IP가 반납되어 쓰지 않음
-- 고정 IP 이동은 Terraform이 아니라 CLI로 함. `compute` import 뒤에는 옮길 때마다 연결 ID가 바뀌어 state와 어긋나므로 9-6의 정리가 필요함
-- 리허설 시작 조건(실제 장애 투입에는 적용하지 않음)
-  - 시험 등급은 B(PM 승인, 24시간 전과 시작 직전 공지)로 봄. 고정 IP는 playbook `process/incident.md`가 금지(C)하는 보호 리소스(RDS, S3, CloudFront)에 없음. 등급은 PM이 리허설 이슈에서 확정함
-  - `compute`·`cdn` import가 끝나고 plan이 "No changes"인 상태에서 시작함. 그 전에는 9-6의 plan 확인으로 원상 복구를 판정할 수 없음
+- api 원본 주소는 고정 IP에서 나온 퍼블릭 DNS라, 고정 IP를 옮기면 CloudFront 설정을 바꾸지 않아도 요청이 EC2-B로 감
+- 고정 IP 이동은 Terraform이 아니라 CLI로 함. 옮길 때마다 연결 ID가 바뀌므로 9-6의 5번 정리가 필요함
+- 어느 단계든 통과하지 못하면 다음 단계로 가지 않고 9-7을 따름
+- 코드 블록은 하나씩 실행하고 결과를 확인한 뒤 다음으로 감
+
+리허설에만 적용하는 조건
+
+- 시험 등급은 PM이 #278에서 확정함. playbook `process/incident.md`가 금지(C)하는 보호 리소스(RDS, S3, CloudFront)에 고정 IP는 없어 B로 볼 수 있으나, 이 저장소는 고정 IP와 연결을 보호 자원으로 다룸(`scripts/plan_gate.py` G1)
+- `compute`·`cdn` import가 끝나고 plan이 "No changes"인 상태에서 시작함
 
 ### 9-0. 투입 판단
 
-- 투입 조건: 평시 복구 순서 1~3단계를 해도 복구되지 않거나 EC2-A 복구가 불가능하다고 판단한 경우. 투입 전에 PM에게 알림
-- 전환이 끝날 때까지 backend `main` 머지와 수동 배포 금지(`cd.yml`이 `main` CI 완료 시 자동 배포함)
-- 전환이 끝날 때까지 `cdn`·`compute` 그룹 apply 금지(EC2-B 태그·전원이 코드와 달라 되돌려지고, 고정 IP도 EC2-A로 돌아갈 수 있음)
+- 투입 조건: 직전 배포 되돌리기, 앱 재시작, 서버 재시작으로 복구되지 않거나 EC2-A 복구가 불가능하다고 판단한 경우. 투입 전에 PM에게 알림
+- 9-6을 마칠 때까지 backend `main` 머지와 수동 배포 금지(`cd.yml`이 `main` CI 완료 시 자동 배포함)
+- 9-6을 마칠 때까지 `envs/prod` apply 금지(EC2-B가 중지되거나 고정 IP가 EC2-A로 돌아갈 수 있음)
 - 보안 그룹을 임시로 열지 않음
-- 동결 기간이면 3절 승인(PM 1명 + apply 권한자 1명)과 사후 기록 규칙을 따름. 평시면 투입 시각·근거·승인자·실행한 명령을 `docs/records/decisions.md`에 남김
+- 투입 시각·근거·승인자·실행한 명령을 장애 이슈와 `docs/records/decisions.md`에 남기고, playbook `process/incident.md`의 운영 변경 기록 규칙을 따름. 동결 기간이면 3절 승인(PM 1명 + apply 권한자 1명)도 따름
 - 명령은 저장소 루트에서 실행함. 9-3에는 로컬 `session-manager-plugin`과 MFA 세션 자격 증명이 필요함
-- 설정 값 불러오기(`season-runbook.md` 0단계와 같음)
+- 아래 블록으로 값을 불러옴. `<관리자 프로필>`만 직접 바꿈. 새 터미널을 열면 이 블록부터 다시 실행함(고정 IP를 옮긴 뒤에도 동작함)
 
 ```bash
 export AWS_PROFILE='<관리자 프로필>' AWS_REGION=ap-northeast-2
@@ -182,19 +185,21 @@ ssm_get() {
 EC2_B_ID=$(ssm_get "EC2_B_ID")
 CODEDEPLOY_APP=$(ssm_get "CODEDEPLOY_APP")
 CODEDEPLOY_GROUP=$(ssm_get "CODEDEPLOY_GROUP")
-
-# EC2-A와 고정 IP. 옮긴 뒤에는 고정 IP를 EC2-A로 찾을 수 없으므로 두 값을 작업이 끝날 때까지 보관함
-EC2_A_ID=$(aws ec2 describe-instances --filters "Name=tag:Name,Values=boaz-api-prod-A" \
+EC2_A_ID=$(aws ec2 describe-instances \
+  --filters "Name=tag:Name,Values=boaz-api-prod-A" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
   --query 'Reservations[].Instances[].InstanceId' --output text)
-EIP_ALLOC_ID=$(aws ec2 describe-addresses --filters "Name=instance-id,Values=$EC2_A_ID" \
+# 고정 IP는 EC2-A와 EC2-B 중 어느 쪽에 붙어 있어도 찾음
+EIP_ALLOC_ID=$(aws ec2 describe-addresses --filters "Name=instance-id,Values=$EC2_A_ID,$EC2_B_ID" \
   --query 'Addresses[].AllocationId' --output text)
+echo "A=[$EC2_A_ID] B=[$EC2_B_ID] 고정 IP=[$EIP_ALLOC_ID]"
 ```
 
-- 두 값이 각각 1개가 아니면 9-1로 가지 않고 중단함
+- 대괄호 안의 값이 각각 1개여야 함. 비었거나 2개 이상이면 9-1로 가지 않음. 출력은 공개 이슈에 붙이지 않음
+- EC2-A가 삭제된(terminated) 경우는 이 절의 범위 밖임. 고정 IP 할당 ID는 `docs/records/inventory.md`에서 확인하고, 진행 방법은 인프라 담당과 PM이 정함
 
 ### 9-1. 기동
 
-`season-runbook.md` 1단계와 같음. 기동 전에 CodeDeploy 대상 태그를 붙여야 9-2 재배포 대상에 EC2-B가 들어감
+`season-runbook.md` 1단계와 같음
 
 ```bash
 aws ec2 create-tags --resources "$EC2_B_ID" --tags "Key=app,Value=boaz-api"
@@ -202,45 +207,55 @@ aws ec2 start-instances --instance-ids "$EC2_B_ID" > /dev/null
 aws ec2 wait instance-running --instance-ids "$EC2_B_ID"
 ```
 
-- 미검증(리허설에서 확인): 서브넷의 공인 IP 자동 부여 설정으로 EC2-B에 공인 IP가 붙는지. 붙지 않으면 고정 IP를 옮기기 전까지 외부 통신이 안 되어 9-2와 9-3을 할 수 없음
+- 미검증(리허설에서 확인): 서브넷의 공인 IP 자동 부여 설정으로 EC2-B에 공인 IP가 붙는지. 붙지 않으면 외부 통신이 안 되어 9-2와 9-3을 할 수 없음
 
 ### 9-2. 마지막 성공 번들 재배포
 
-`season-runbook.md` 2단계의 `redeploy_last_success` 함수를 그대로 씀. EC2-A가 죽어 있어도 대상에 포함되어 있으면 배포가 EC2-A 쪽에서 실패하거나 지연될 수 있음
-
-- 배포 그룹 대상은 `app=boaz-api` 태그가 붙은 서버 전체임(`modules/deploy/main.tf`). EC2-A가 살아 있으면 EC2-A도 다시 배포되고, 배포 스크립트가 앱을 중지하므로 api가 끊김
-- 리허설에서는 EC2-B만 배포 대상이어야 함. 재배포 직전에 아래로 확인하고, EC2-B 한 대가 아니면 재배포하지 않고 중단함
+배포 대상은 `app=boaz-api` 태그가 붙은 서버 전체임(`modules/deploy/main.tf`). EC2-A에 태그가 남아 있으면 EC2-A 배포가 먼저 실패해 EC2-B까지 배포되지 않거나, 살아 있는 EC2-A의 앱이 중지될 수 있음. 그래서 EC2-A의 태그를 먼저 뗌(9-6에서 다시 붙임)
 
 ```bash
-# 출력이 EC2-B 인스턴스 ID 하나여야 함
+aws ec2 delete-tags --resources "$EC2_A_ID" --tags "Key=app,Value=boaz-api"
+
+# 배포 대상 확인: 출력이 EC2_B_ID 하나와 같아야 함(중지된 서버도 대상이 되므로 함께 조회함)
 aws ec2 describe-instances \
-  --filters "Name=tag:app,Values=boaz-api" "Name=instance-state-name,Values=running" \
+  --filters "Name=tag:app,Values=boaz-api" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
   --query 'Reservations[].Instances[].InstanceId' --output text
 ```
 
-- 미정(리허설 전에 결정): 리허설에서 EC2-B만 대상으로 만드는 방법. 후보는 EC2-B 전용 임시 배포 그룹, EC2-A `app` 태그 임시 제거. 임시 배포 그룹을 쓰면 위 명령 대신 그 그룹의 대상을 확인함
-- 미검증(리허설에서 확인): EC2-A 장애 상태에서 CodeDeploy 배포가 EC2-B까지 도달하는지, EC2-A의 `app` 태그를 임시로 떼야 하는지. 태그 제거는 Terraform과 어긋나는 변경(drift)이므로 리허설에서만 시험함
-- 결과는 EC2-B 대상만 `Succeeded`인지 `aws deploy batch-get-deployment-targets`로 확인함(런북 2-1은 A·B 모두를 보지만 평시에는 EC2-A가 죽어 있음). 이 변형도 리허설에서 검증함
-- 미검증(리허설에서 확인): 재배포 시간 상한(분). 상한을 정한 뒤 이를 넘기면 9-3 이후로 가지 않고 중단해 PM에게 보고함
+1. 출력이 EC2-B 하나인지 확인함. 아니면 재배포하지 않음
+2. `season-runbook.md` 2단계 코드 블록을 실행함. 블록의 마지막 줄이 재배포를 바로 시작하므로 1번을 확인하기 전에 붙여 넣지 않음
+3. 명령이 실패로 끝나도 `season-runbook.md` 2-1의 명령으로 결과를 확인함. 대상이 EC2-B 하나이고 `Succeeded`여야 9-3으로 감
+
+- 미검증(리허설에서 확인): EC2-A의 태그를 뗀 상태에서 EC2-B만 배포되는지
+- 미검증(리허설에서 확인): 재배포 시간 상한. 정하기 전에는 인프라 담당과 PM이 중단 시점을 판단함
 
 ### 9-3. EC2-B 직접 확인
 
-8080 포트는 CloudFront·ALB에서만 열려 있어 외부에서 부를 수 없음. SSM 세션으로 EC2-B 안에서 확인함. 보안 그룹은 열지 않음
+8080 포트는 CloudFront·ALB에서만 열려 있어 외부에서 부를 수 없음. SSM 세션으로 EC2-B 안에서 확인함
 
 ```bash
-# SSM 등록 확인: PingStatus가 Online이어야 세션을 열 수 있음
+# PingStatus가 Online이어야 세션을 열 수 있음
 aws ssm describe-instance-information \
   --filters "Key=InstanceIds,Values=$EC2_B_ID" \
   --query 'InstanceInformationList[0].PingStatus' --output text
+```
 
+```bash
 aws ssm start-session --target "$EC2_B_ID"
-# 세션 안에서
+```
+
+세션이 열린 뒤 그 안에서 실행함
+
+```bash
+hostname
 curl -s localhost:8080/actuator/health
 ```
 
 - 통과 기준: 응답에 `"status":"UP"`이 있음
+- 확인 뒤 `exit`로 세션을 끝내고 로컬 셸로 돌아옴
+- 통과한 뒤 EC2-B를 재기동했다면 다시 확인함
 - 미검증(리허설에서 확인): EC2-B가 SSM에 등록되어 세션이 열리는지. 인스턴스 역할에는 `AmazonSSMManagedInstanceCore`가 붙어 있으나 세션을 실제로 연 기록은 없음
-- `scripts/check_ec2b_redeploy.py`는 쓰지 않음. R6(가장 최근 배포에서 EC2-A·B 모두 성공)이 EC2-A가 죽은 평시 상황과 맞지 않음
+- `scripts/check_ec2b_redeploy.py`는 쓰지 않음. R6(가장 최근 배포에서 EC2-A·B 모두 성공)이 이 절차와 맞지 않음
 
 ### 9-4. 고정 IP 이동
 
@@ -250,41 +265,68 @@ curl -s localhost:8080/actuator/health
 aws ec2 associate-address --allocation-id "$EIP_ALLOC_ID" --instance-id "$EC2_B_ID" \
   --allow-reassociation > /dev/null
 
-# 출력이 EC2-B 인스턴스 ID여야 함
+# 출력이 EC2_B_ID와 같아야 함
 aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
   --query 'Addresses[0].InstanceId' --output text
 ```
 
 - 옮기는 순간 EC2-A에서 처리 중이던 요청은 실패할 수 있음
-- EC2-B의 임시 공인 IP는 반납됨. SSM 세션이 끊기면 다시 연결함
-- EC2-A가 켜져 있으면 새 공인 IP가 자동으로 붙음
-- 미검증(리허설에서 확인): 옮긴 뒤 api가 EC2-B로 응답하기까지 걸리는 시간
+- EC2-B의 임시 공인 IP는 반납됨
+- 미검증(리허설에서 확인): 옮긴 뒤 api가 EC2-B로 응답하기까지 걸리는 시간, 켜져 있는 EC2-A에 새 공인 IP가 자동으로 붙는지
 
 ### 9-5. 사용자 확인
 
 - api 도메인 경유 로그인과 조회가 정상인지 확인함
-- 요청이 EC2-B로 가는지 SSM 세션에서 `/var/log/boaz/application.log`로 확인함
+- 고정 IP가 붙은 서버의 `/var/log/boaz/application.log`에 방금 보낸 요청이 남는지 SSM 세션에서 확인함(투입 뒤에는 EC2-B, 되돌린 뒤에는 EC2-A)
 - 헬스체크 경보(`boaz-prod-api-health-check-failed`)가 해소되는지 확인함
 - 결과와 시각을 장애 이슈에 남김
 
 ### 9-6. 되돌리기
 
-1. EC2-A를 복구함
-2. 고정 IP를 EC2-A로 되돌림(아래 명령). 출력이 EC2-A 인스턴스 ID인지 확인함
-3. 사용자 확인을 다시 함
-4. EC2-B를 중지하고 `app` 태그를 제거함(아래 명령). 9-2에서 EC2-A의 `app` 태그를 뗐다면 다시 붙임
-5. `compute` import 뒤라면 고정 IP 연결을 state에 다시 맞춤. 되돌려도 연결 ID가 새로 생겨 plan에 `aws_eip_association` 추가 1건이 나올 것으로 예상됨. 새 연결 ID로 다시 import하고 `group-vars`와 `docs/records/inventory.md`의 값을 고침. 실제 방법은 리허설에서 확정함
-6. `cdn`·`compute` 그룹 plan이 "No changes"인지 확인함. 아니면 원인을 확인하기 전에 apply하지 않음
+1. EC2-A를 복구하고 9-3과 같은 방법(`--target "$EC2_A_ID"`)으로 `UP`인지 확인함. 확인하기 전에는 2번을 하지 않음
+2. 고정 IP를 EC2-A로 되돌림. 출력이 `EC2_A_ID`와 같아야 함
 
 ```bash
-# 2번
 aws ec2 associate-address --allocation-id "$EIP_ALLOC_ID" --instance-id "$EC2_A_ID" \
   --allow-reassociation > /dev/null
 aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
   --query 'Addresses[0].InstanceId' --output text
-
-# 4번
-aws ec2 stop-instances --instance-ids "$EC2_B_ID" > /dev/null
-aws ec2 wait instance-stopped --instance-ids "$EC2_B_ID"
-aws ec2 delete-tags --resources "$EC2_B_ID" --tags "Key=app,Value=boaz-api"
 ```
+
+3. 9-5를 다시 함. 정상이 아니면 4번을 하지 않고 9-7을 따름
+4. EC2-A에 `app` 태그를 다시 붙이고, EC2-B의 태그를 떼고 중지함. 고정 IP가 EC2-A에 없으면 아무것도 하지 않음
+
+```bash
+OWNER=$(aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
+  --query 'Addresses[0].InstanceId' --output text)
+if [ -n "$EC2_A_ID" ] && [ "$OWNER" = "$EC2_A_ID" ]; then
+  aws ec2 create-tags --resources "$EC2_A_ID" --tags "Key=app,Value=boaz-api" &&
+    aws ec2 delete-tags --resources "$EC2_B_ID" --tags "Key=app,Value=boaz-api" &&
+    aws ec2 stop-instances --instance-ids "$EC2_B_ID" > /dev/null &&
+    aws ec2 wait instance-stopped --instance-ids "$EC2_B_ID" && echo "정리 완료"
+else
+  echo "고정 IP가 EC2-A에 없음. 태그와 전원을 바꾸지 않음" >&2
+fi
+```
+
+5. 고정 IP 연결 ID를 새 값으로 맞춤. 맞추기 전에는 `envs/prod` plan이 실패하거나 연결 추가가 나와 인프라 PR 머지가 막힐 수 있음(예상, 리허설에서 확인)
+
+```bash
+aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
+  --query 'Addresses[0].AssociationId' --output text
+```
+
+   - 공통: 그룹 값 `compute.eip_association_id`(`import-procedure.md`)와 `docs/records/inventory.md`를 새 값으로 고침
+   - `compute` import 뒤: 새 연결 ID로 state에 다시 import함
+6. `envs/prod` plan을 확인함. import 전이면 승인된 import 항목만, import 뒤면 "No changes"여야 함. 아니면 원인을 확인하기 전에 apply하지 않음
+
+### 9-7. 중단할 때
+
+| 상황 | 조치 |
+| --- | --- |
+| 고정 IP를 옮기기 전(9-1~9-3 실패, 9-4 출력이 EC2-B가 아님) | 9-6의 4번을 실행해 태그와 EC2-B 전원을 되돌림. EC2-A 복구를 계속함 |
+| 고정 IP를 옮긴 뒤 EC2-B가 비정상이고 EC2-A는 `UP` | 9-6을 1번부터 따름 |
+| 고정 IP를 옮긴 뒤 두 서버가 모두 비정상 | 고정 IP와 EC2-B를 그대로 둠. EC2-B를 중지하지 않고 다음 행동을 인프라 담당과 PM이 정함 |
+
+- 모든 경우에 PM에게 알리고 장애 이슈에 시각과 상태를 남김
+- 정리가 끝날 때까지 9-0의 배포·apply 금지를 유지함
