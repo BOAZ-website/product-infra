@@ -159,6 +159,9 @@
 - 값은 `docs/records/inventory.md`와 SSM `/boaz/infra/*`에 있음. 아래 명령의 `<EC2_B_ID>` 같은 자리표시자는 그 값으로 바꿔 실행함. 실제 값은 이 문서에 적지 않음
 - 원본 전환은 Terraform이 아니라 CLI로 함. `modules/cdn/variables.tf`가 api 원본을 `ec2_a:8080`, `alb:80`만 허용하므로 EC2-B를 원본으로 두는 plan은 만들 수 없음
 - Terraform 값 추가와 EC2-B 고정 IP 부여는 리허설 결과를 보고 판단함
+- 리허설 시작 조건(실제 장애 투입에는 적용하지 않음)
+  - playbook `process/incident.md` "시험 등급"은 CloudFront 변경을 수반하는 시험을 금지(C)함. EC2-A의 고정 IP를 EC2-B로 옮기는 방법으로 바꾸거나 규칙의 예외를 정하기 전에는 9-4를 리허설하지 않음
+  - `compute`·`cdn` import가 끝나고 plan이 "No changes"인 상태에서 시작함. 그 전에는 9-6의 plan 확인으로 원상 복구를 판정할 수 없음
 
 ### 9-0. 투입 판단
 
@@ -204,6 +207,17 @@ EC2_B_DOMAIN=$(aws ec2 describe-instances --instance-ids "$EC2_B_ID" \
 
 `season-runbook.md` 2단계의 `redeploy_last_success` 함수를 그대로 씀. EC2-A가 죽어 있어도 대상에 포함되어 있으면 배포가 EC2-A 쪽에서 실패하거나 지연될 수 있음
 
+- 배포 그룹 대상은 `app=boaz-api` 태그가 붙은 서버 전체임(`modules/deploy/main.tf`). EC2-A가 살아 있으면 EC2-A도 다시 배포되고, 배포 스크립트가 앱을 중지하므로 api가 끊김
+- 리허설에서는 EC2-B만 배포 대상이어야 함. 재배포 직전에 아래로 확인하고, EC2-B 한 대가 아니면 재배포하지 않고 중단함
+
+```bash
+# 출력이 EC2-B 인스턴스 ID 하나여야 함
+aws ec2 describe-instances \
+  --filters "Name=tag:app,Values=boaz-api" "Name=instance-state-name,Values=running" \
+  --query 'Reservations[].Instances[].InstanceId' --output text
+```
+
+- 미정(리허설 전에 결정): 리허설에서 EC2-B만 대상으로 만드는 방법. 후보는 EC2-B 전용 임시 배포 그룹, EC2-A `app` 태그 임시 제거. 임시 배포 그룹을 쓰면 위 명령 대신 그 그룹의 대상을 확인함
 - 미검증(리허설에서 확인): EC2-A 장애 상태에서 CodeDeploy 배포가 EC2-B까지 도달하는지, EC2-A의 `app` 태그를 임시로 떼야 하는지. 태그 제거는 Terraform과 어긋나는 변경(drift)이므로 리허설에서만 시험함
 - 결과는 EC2-B 대상만 `Succeeded`인지 `aws deploy batch-get-deployment-targets`로 확인함(런북 2-1은 A·B 모두를 보지만 평시에는 EC2-A가 죽어 있음). 이 변형도 리허설에서 검증함
 - 미검증(리허설에서 확인): 재배포 시간 상한(분). 상한을 정한 뒤 이를 넘기면 9-3 이후로 가지 않고 중단해 PM에게 보고함
@@ -231,11 +245,17 @@ curl -s localhost:8080/actuator/health
 
 `scripts/season/season-up.sh` 5단계와 같은 방식임. 포트는 EC2-A와 같은 8080을 유지함. EC2-B 공인 DNS는 중지 뒤 기동할 때마다 바뀌므로, 9-1 이후 재기동했다면 `EC2_B_DOMAIN`을 다시 조회함
 
+- 바꾸기 전에 현재 원본이 `EC2_A_DOMAIN`과 같은지 확인함. 다르면 9-6에서 잘못된 곳으로 되돌리게 되므로 중단함
+
 ```bash
 ETAG=$(aws cloudfront get-distribution-config --id "$CLOUDFRONT_DIST_ID" \
   --query 'ETag' --output text)
 DIST_CONFIG=$(aws cloudfront get-distribution-config --id "$CLOUDFRONT_DIST_ID" \
   --query 'DistributionConfig' --output json)
+
+# 현재 원본 확인: EC2_A_DOMAIN과 같아야 함
+python3 -c 'import json,sys; print(json.load(sys.stdin)["Origins"]["Items"][0]["DomainName"])' <<< "$DIST_CONFIG"
+echo "$EC2_A_DOMAIN"
 
 NEW_CONFIG=$(NEW_DOMAIN="$EC2_B_DOMAIN" NEW_HTTP_PORT="$EC2_A_PORT" \
   python3 scripts/season/cf_set_origin.py <<< "$DIST_CONFIG")
@@ -243,6 +263,9 @@ NEW_CONFIG=$(NEW_DOMAIN="$EC2_B_DOMAIN" NEW_HTTP_PORT="$EC2_A_PORT" \
 aws cloudfront update-distribution --id "$CLOUDFRONT_DIST_ID" \
   --distribution-config "$NEW_CONFIG" \
   --if-match "$ETAG" > /dev/null
+
+# 전파 완료 대기
+aws cloudfront wait distribution-deployed --id "$CLOUDFRONT_DIST_ID"
 ```
 
 - 전파에 5~15분이 걸림
@@ -251,6 +274,7 @@ aws cloudfront update-distribution --id "$CLOUDFRONT_DIST_ID" \
 ### 9-5. 사용자 확인
 
 - api 도메인 경유 로그인과 조회가 정상인지 확인함
+- 요청이 EC2-B로 가는지 SSM 세션에서 `/var/log/boaz/application.log`로 확인함
 - 헬스체크 경보(`boaz-prod-api-health-check-failed`)가 해소되는지 확인함
 - 결과와 시각을 장애 이슈에 남김
 
@@ -258,6 +282,13 @@ aws cloudfront update-distribution --id "$CLOUDFRONT_DIST_ID" \
 
 1. EC2-A를 복구함
 2. CloudFront 원본을 9-4와 같은 방식으로 EC2-A로 복원함(`NEW_DOMAIN="$EC2_A_DOMAIN"`, `NEW_HTTP_PORT="$EC2_A_PORT"`). `scripts/season/season-down.sh` 1단계와 같음
-3. 전파 뒤 사용자 확인을 다시 함
-4. EC2-B를 중지하고 `app` 태그를 제거함. 9-2에서 EC2-A의 `app` 태그를 뗐다면 다시 붙임
+3. `aws cloudfront wait distribution-deployed --id "$CLOUDFRONT_DIST_ID"`로 전파 완료를 확인한 뒤 사용자 확인을 다시 함
+4. 전파가 끝난 뒤에만 EC2-B를 중지하고 `app` 태그를 제거함(아래 명령). 원본이 EC2-B인 채로 중지하면 공인 IP가 반납되어 사용자 요청이 다른 서버로 갈 수 있음. 9-2에서 EC2-A의 `app` 태그를 뗐다면 다시 붙임
 5. `cdn`·`compute` 그룹 plan이 "No changes"인지 확인함. 아니면 원인을 확인하기 전에 apply하지 않음
+
+```bash
+# 4번
+aws ec2 stop-instances --instance-ids "$EC2_B_ID" > /dev/null
+aws ec2 wait instance-stopped --instance-ids "$EC2_B_ID"
+aws ec2 delete-tags --resources "$EC2_B_ID" --tags "Key=app,Value=boaz-api"
+```
