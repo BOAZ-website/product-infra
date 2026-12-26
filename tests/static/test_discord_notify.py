@@ -102,6 +102,40 @@ def test_alarm_message_layout():
     ]
 
 
+WWW_DOWN = "장애 · 홈페이지가 열리지 않음(1분 점검 3번 연속 실패 또는 점검 데이터 끊김)"
+WWW_4XX = "확인 필요 · 홈페이지 오류 응답 증가(장애 또는 봇). 방화벽이 차단한 요청은 빼고 셈"
+
+
+@pytest.mark.parametrize(
+    ("description", "title", "summary"),
+    [
+        (WWW_DOWN, "### 🔴 장애 · 홈페이지가 열리지 않음", WWW_DOWN.removeprefix("장애 · ")),
+        (WWW_4XX, "### 🟡 확인 필요 · 홈페이지 오류 응답 증가", WWW_4XX.removeprefix("확인 필요 · ")),
+    ],
+)
+def test_severity_line_becomes_title(description, title, summary):
+    text = _format(AlarmDescription=f"{description}\n화면 확인")
+    assert text.splitlines()[:3] == [title, summary, "- 경보 이름: EC2-A-CPU 과부하"]
+    assert "    1. 화면 확인" in text
+
+
+def test_severity_alarm_recovery_title():
+    text = _format(NewStateValue="OK", OldStateValue="ALARM", AlarmDescription=WWW_DOWN)
+    assert text.splitlines()[:2] == ["### 🟢 복구 · '홈페이지가 열리지 않음' 해제", "- 경보 이름: EC2-A-CPU 과부하"]
+
+
+@pytest.mark.parametrize("state", ["OK", "INSUFFICIENT_DATA"])
+def test_severity_line_is_not_title_without_alarm(state):
+    # 새 경보 생성 직후(데이터 부족 → 정상)나 데이터 부족은 장애·복구로 표시하지 않음
+    text = _format(NewStateValue=state, OldStateValue="INSUFFICIENT_DATA", AlarmDescription=WWW_DOWN)
+    assert text.splitlines()[0].endswith(" · EC2-A-CPU 과부하")
+
+
+def test_www_health_description_matches_title_format():
+    tf = (_PATH.parents[2] / "health_check.tf").read_text(encoding="utf-8")
+    assert f'"{WWW_DOWN}"' in tf
+
+
 def test_ok_message_is_short():
     text = _format(
         NewStateValue="OK",

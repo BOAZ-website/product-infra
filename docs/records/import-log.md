@@ -53,7 +53,7 @@ secret 값·RDS password·복호화된 SSM 값은 어떤 필드에도 기록하�
 | 4 | storage | S3 버킷(codedeploy·prod-frontend·frontend-admin·recruitment·archiving) + 버킷별 정책·퍼블릭 차단·암호화·lifecycle(import 19건, #54, #94. 2026-11-15 apply, 다시 plan No changes). 2026-11-26 WAF 로그 버킷 `aws-waf-logs-boaz-prod-api` 생성(#120, `dev` af3face): create 6, 다시 plan No changes. 웹 ACL 로깅은 켜지 않음(decisions.md "api WAF 로그 S3 전송 보류") | 스토리지 담당 | 2026-11-07 | 완료 |
 | 5 | compute | EC2-A, EC2-B, EIP와 연결, Target Group과 EC2-A 등록(ALB는 `season_capacity = on`일 때만)(#56, #57) | 컴퓨팅 담당 | 2026-11-17 | 작업 중 |
 | 6 | database | RDS(암호화 키 포함), subnet group, parameter group | | | 대기 |
-| 7 | cdn | CloudFront api·www·admin(`web_acl_id`·OAC·오류 응답 포함), OAC 2개, Route53 zone·record, ACM(us-east-1) | | | 대기 |
+| 7 | cdn | CloudFront api·www·admin(`web_acl_id`·OAC·오류 응답 포함), OAC 2개, www 함수, Route53 zone·record, ACM(us-east-1)(import 11건, #61. apply는 #62) | CDN 담당 | 2026-12-23 | 작업 중 |
 | 8 | deploy | CodeDeploy app, deployment group(`ec2_tag_set` `app=boaz-api`, 자동 롤백)(import 2건, #63, #64, #81, #82. 2026-10-23 apply, 다시 plan No changes) | 인프라 담당 | 2026-10-20 | 완료 |
 
 ## 관리 제외 / 미확정 (조사 기준)

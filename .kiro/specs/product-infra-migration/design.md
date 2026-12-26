@@ -123,7 +123,7 @@ BOAZ-website/product-infra/
 │   ├── cdn/  deploy/  iam/  params/  obs/
 ├── scripts/
 │   ├── apply-group.sh            (관리자 로컬 apply 절차)
-│   ├── plan_gate.py              (안전 게이트 G1~G4)
+│   ├── plan_gate.py              (안전 게이트 G1~G5)
 │   ├── plan_summary.py           (plan 요약·마스킹)
 │   ├── check-sensitive.sh        (공개 금지 식별자 검사)
 │   └── check_ec2b_redeploy.py    (시즌 시작 재배포 게이트)
@@ -526,6 +526,7 @@ Protected_Resource인 RDS, EC2, CloudFront, Route53 record, S3에는 `prevent_de
 | G2 | 시크릿 노출(RDS 비밀번호 변경, 시크릿을 state에 저장하는 설정, sensitive output) |
 | G3 | `0.0.0.0/0`·`::/0`에서 80·443 외 포트를 여는 inbound 규칙 추가·변경 |
 | G4 | Phase 2 동안 보호 자원 밖을 포함한 모든 자원의 삭제·교체 |
+| G5 | 원본 주소가 미확정인 CloudFront 배포 생성·변경 |
 
 신규 생성·설정 변경·import·`removed` 블록(forget)은 통과시킨다. 같은 게이트를 PR CI plan 잡과 apply 직전 로컬 실행(`apply-group.sh`)에서 돌린다. PR CI 게이트는 관리자가 실제로 apply하는 plan 파일을 검사하지 않으므로 로컬 게이트가 필수다(결정 "Phase 2 게이트 범위").
 
@@ -795,7 +796,7 @@ Terraform configuration validation, 단순 CRUD/import, AWS API 호출, CloudFro
 
 ### PR 검사(`.github/workflows/ci.yml`)
 
-PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. 외부 액션은 커밋 SHA로 고정하고 `pull_request_target`은 쓰지 않는다(STA-05-04).
+PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. 외부 액션은 커밋 SHA로 고정하고 PR 코드를 받아 실행하므로 `pull_request_target`은 쓰지 않는다(STA-05-04).
 
 | 잡 | 내용 | AWS 자격 증명 |
 |---|---|---|
@@ -824,7 +825,7 @@ PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. �
 6. 같은 커밋에서 다시 plan해 "No changes" 확인(같은 `-target` 범위의 그룹 plan이라 다른 그룹의 drift는 보지 않음)
 7. 요약을 그룹 이슈와 apply한 PR에 코멘트로 기록
 
-전체 `envs/prod` plan 확인은 스크립트와 별도로 한다. OPS-02 착수 전에는 `-target` 없는 전체 plan에서 compute import 항목 외의 추가·변경·삭제가 0건인지, compute apply 직후에는 전체 plan을 다시 확인한다(`docs/wbs/01-schedule.md` "동결 후 묶음").
+전체 `envs/prod` plan 확인은 스크립트와 별도로 한다. OPS-02 착수 전에는 `-target` 없는 전체 plan에서 apply 전인 그룹의 import와 그 PR에서 승인된 추가·변경 외의 추가·변경·삭제·교체가 0건인지, compute apply 직후에는 전체 plan을 다시 확인한다(`docs/wbs/01-schedule.md` "동결 후 묶음").
 
 `terraform apply`를 직접 실행하지 않는다. 브랜치에서 apply하고 나중에 머지하면 그 사이 다른 그룹 plan에 이 그룹 자원이 코드에 없어 삭제로 나오기 때문에 머지 뒤 `dev`에서 실행한다.
 

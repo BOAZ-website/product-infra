@@ -13,8 +13,10 @@
 
 | 시즌 | 전환 방법 | 이 런북과의 관계 |
 | --- | --- | --- |
-| 2026-12 | `season-up.sh`(backend 저장소 `infra/scripts/`, OPS-01-02) | 스크립트가 1, 2단계(태그 부착, 기동, 재배포 성공 대기)를 끝낸 뒤에만 등록함(`set -eo pipefail`, `aws deploy wait deployment-successful`). 이 런북의 3·5단계 게이트는 Terraform 전환 이후에 사용함. 이번 시즌의 인스턴스별 배포 결과 확인은 이슈 #58의 운영 체크리스트를 따름 |
+| 2026-12 | `scripts/season/season-up.sh`(OPS-01-02. 2026-12 backend 저장소에서 이관, #266) | 스크립트가 1, 2단계(태그 부착, 기동, 재배포 성공 대기)를 끝낸 뒤에만 등록함(`set -eo pipefail`, `aws deploy wait deployment-successful`). 이 런북의 3·5단계 게이트는 Terraform 전환 이후에 사용함. 이번 시즌의 인스턴스별 배포 결과 확인은 이슈 #58의 운영 체크리스트를 따름 |
 | Terraform 전환 이후(SEA-02, Phase 4) | 1, 2단계는 CLI, 4단계는 `season_capacity = on` apply | 1~5단계를 이 순서로 실행함. 사람이 2단계와 4단계 사이에 apply를 하므로 3단계 게이트로 순서를 확인함 |
+
+Terraform 전환 이후에는 이 런북이 기본 절차임. `scripts/season/`의 스크립트는 백업용으로 남겨 두며, Terraform으로 전환할 수 없을 때만 씀. 스크립트로 전환하면 ALB 등이 Terraform 상태 밖에 생기므로, 다음 `envs/prod` apply 전에 plan을 확인함(`scripts/season/README.md` 첫머리)
 
 ## 0. 사전 조건
 
@@ -156,7 +158,11 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
 
 - ALB 뒤 서버 한 대가 빠지면 남은 한 대가 응답하므로 헬스체크는 성공하고 502도 나지 않을 수 있음. `season-up.sh`는 전환 때만 두 대가 healthy가 될 때까지 기다림
 - 2026-11-27 season-up 직후 경보를 만들었으므로(19:53 KST) 하루 2번 수동 확인은 하지 않음. 재시도 등으로 경보가 없는 동안에만 하루 2번(오전·저녁) `describe-target-health`로 두 대가 `healthy`인지 확인함
-- 운영 대시보드 `boaz-prod-ops`(2026-12-05 생성)의 "6. ALB" 구역은 시즌 ALB 지표를 봄. season-down 때 정리하기 전에 `aws cloudwatch get-dashboard --dashboard-name boaz-prod-ops`로 대시보드 정의(JSON)를 받아 팀 노션의 "BOAZ 웹서비스 모니터링 개선안 (최종)" 페이지 "대시보드 정의 보관" 항목에 파일 `boaz-prod-ops-YYYYMMDD.json`으로 첨부함(계정 ID가 들어 있어 이 저장소에는 두지 않음. #174에서 코드로 옮길 때 이 정의를 씀). 그다음 시즌 경보를 지우면서 이 구역 위젯과, 대시보드 맨 위 경보 상태 위젯의 시즌 경보(ALB 정상 서버 수, EC2-B 에이전트 데이터 누락)를 함께 지움. 다시 season-up 하면 새 ALB 기준으로 다시 넣음
+- 운영 대시보드 `boaz-prod-ops`(2026-12-05 생성)의 "6. ALB" 구역과 경보 상태 위젯의 시즌 경보 2개(ALB 정상 서버 수, EC2-B 에이전트 데이터 누락)는 `season_capacity` 값을 따라 Terraform이 넣고 뺌(#174, `modules/obs/dashboard.tf`). season-up·season-down 때 대시보드를 손으로 고치지 않음. 시즌 전환 PR이 `season_capacity`를 바꾸면 다음 obs apply에서 대시보드가 맞춰짐
+  - 예외: #174 최초 import 전 마지막 season-down(2026-12-20)은 이전 절차대로 콘솔에서 "6. ALB" 구역 위젯 3개와 경보 상태 위젯의 시즌 경보 2개를 한 번 지움. 지우지 않으면 import 전 운영 대시보드가 시즌 모양으로 남아 아래 apply 전 plan에 대시보드 변경이 나옴. 콘솔이 지운 자리로 아래 위젯을 당길 수 있으므로, 지운 직후 plan(`season_capacity` `off`)에서 대시보드가 변경 없이 import로 나오는지 확인하고, 위치 차이가 나오면 콘솔에서 위젯 위치를 템플릿 값으로 맞춤
+  - #174 최초 apply 직전에 `aws cloudwatch get-dashboard`로 운영 정의를 한 번 받아 노션 #174 티켓에 첨부함(계정 ID가 들어 있어 저장소에는 두지 않음). 대시보드가 잘못 바뀌면 이 정의로 `put-dashboard`해 되돌림. 지표 필터·경보는 import만 하므로 되돌릴 때는 `terraform state rm`으로 state에서만 뺌
+- #174 obs apply는 2026-12-29 이후에 함(decisions.md "Phase 2 2차 동결 후 착수 시점": 2026-12-29 전에는 #174 obs도 import·apply하지 않음). 시즌 중에는 apply하지 않음(`season.auto.tfvars`가 `off`인 채로 apply하면 시즌 구역이 지워짐). #174 import는 동결 해제 뒤 첫 apply에 함께 나가므로, apply 전 plan 대조·멈출 조건·apply 뒤 수신 시험은 `operations.md` 8절을 따름(#174 import는 그 표에 import로 들어감). 시즌 중 상태로 미리 확인할 때는 ALB가 남아 있는 시즌 중에만 `-var season_capacity=on`으로 plan을 실행하며(season-down 뒤에는 ALB 이름 조회가 실패함), 이때 대시보드는 변경 없이 import로 나와야 함
+- #174 import 뒤에는 대시보드·경보(시즌 구역 밖 위젯과 경보 임계값·설명 포함)를 콘솔에서 고치지 않음. 콘솔에서 고치면 다음 obs apply가 `modules/obs` 템플릿 값으로 되돌리므로 템플릿을 고치는 PR로 바꿈(#232 경보 3차 조정도 같음). 장애 대응으로 콘솔에서 먼저 고쳤다면 같은 내용을 PR로 옮기기 전에는 obs apply를 하지 않음
 - season-up 직후 아래 시즌 ALB 경보를 수동으로 만듦(서울, 2026-11-27 생성). 원복 뒤 다시 season-up 하면 새 ALB 기준으로 다시 만듦. ALB는 `season-up.sh`가 만들어 OBS Terraform에서 경보를 둘 수 없음
 
 | 항목 | 값 |

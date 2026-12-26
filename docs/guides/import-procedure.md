@@ -19,7 +19,7 @@
 | 파트 | 팀원 배정 단위 8개(OBS·NET·IAM·STO·CMP·RDB·CDN·DEP). IAM 파트가 iam·params 두 그룹을 맡음 |
 | 관리자 | AWS Admin 그룹 운영진. apply·그룹 값 갱신·잠금 강제 해제를 수행함 |
 | 읽기 전용 팀원 | AWS `terraform-readonly` 그룹. 재조사·plan까지 가능함 |
-| 안전 게이트 | `scripts/plan_gate.py`. plan JSON을 검사해 G1~G4 위반이면 실패함(2절) |
+| 안전 게이트 | `scripts/plan_gate.py`. plan JSON을 검사해 G1~G5 위반이면 실패함(2절) |
 | 그룹 값 | 코드에 적을 수 없는 자원 ID·CIDR. SSM 파라미터 `/boaz/terraform/group-vars`에 둠(1-1절 3번) |
 | plan | 적용 전에 Terraform이 바꿀 내용을 미리 보여 주는 명령. 자원을 바꾸지 않음 |
 | apply | plan 내용을 실제 AWS에 반영하는 명령. 관리자만 실행함 |
@@ -53,7 +53,7 @@
 선행: 관리자가 IAM 사용자를 만든 상태. 역할·질문 대상·리뷰어·마감은 GitHub Milestone 설명 참조. 처음 하루에 아래를 끝냄. 질문은 해당 티켓의 GitHub 이슈 코멘트에 남김
 
 - [ ] 도구 설치·버전 확인(0-3절)
-- [ ] IAM 사용자 첫 로그인과 비밀번호 변경, 액세스 키로 `boaz` 프로필 등록(0-1절)
+- [ ] IAM 사용자 첫 로그인과 비밀번호 변경, MFA 등록, `aws login`으로 `boaz` 프로필 등록(0-1절)
 - [ ] `git clone` 후 `git config core.hooksPath .githooks` 실행(0-3절)
 - [ ] `backend.hcl`·`terraform.tfvars` 준비, `init`·`plan` 성공(0-2절)
 - [ ] 1절(파일 규칙), 1-0-2절(코드 예시), 1-1절(자원 ID를 코드 밖으로 빼는 규칙), 3절(작업 순서), 4절(멈춰야 하는 경우) 읽기
@@ -76,14 +76,15 @@
 | 관리자(Admin 그룹) | 재조사, plan, apply(한 번에 한 그룹), 그룹 값 갱신, 잠금 강제 해제, state 복구 | 없음(시크릿 조회는 규칙으로 하지 않음) |
 | 읽기 전용(`terraform-readonly` 그룹) | 모든 조회, state 읽기, state 잠금 파일 쓰기, plan | 자원 생성·변경, apply, 그룹 값 갱신, 시크릿·S3 객체 내용 조회 |
 
-- CLI 자격 증명: 각자 액세스 키를 씀(decisions.md "팀원 AWS 접근 방식")
-  1. 콘솔 IAM → 본인 사용자 → 보안 자격 증명 → 액세스 키 생성
-  2. `aws configure --profile boaz` 실행. 리전 `ap-northeast-2`, 출력 형식 `json` 입력
-  3. `aws --profile boaz sts get-caller-identity`로 동작 확인
-- 액세스 키는 `~/.aws/credentials`에 평문으로 저장됨. 커밋·공유하지 않음. 쓰지 않는 키는 비활성화함
+- MFA 등록(필수, decisions.md "사람 계정 MFA 등록 필수"): MFA 없이 로그인하면 MFA 등록·비밀번호 변경 말고 모두 거부됨
+  1. 콘솔에 비밀번호로 로그인 → 오른쪽 위 계정 메뉴 → 보안 자격 증명 → MFA 디바이스 할당. 인증 앱(가상 MFA)은 장치 이름을 본인 IAM 사용자 이름으로 시작해야 함(예: `<본인 사용자 이름>-phone`). 다르면 생성이 거부됨
+  2. 등록 뒤 로그아웃하고 MFA로 다시 로그인해야 다른 작업이 됨(MFA 없이 시작한 세션은 등록 뒤에도 계속 거부됨)
+- CLI 자격 증명: `aws login`(브라우저 로그인 임시 세션)을 씀. 관리자·읽기 전용 모두 같음. AWS CLI 2.32 이상, Terraform 1.15.0 이상이 필요함(S3 backend가 `aws login` 자격 증명을 읽는 버전)
+  1. `aws login --profile boaz` 실행 → 브라우저에서 MFA로 콘솔 로그인. 리전 `ap-northeast-2`
+  2. `aws --profile boaz sts get-caller-identity`로 동작 확인
+- 장기 액세스 키는 만들지 않음. MFA 정보가 없어 모든 요청이 거부됨
 - 프로필 이름은 모든 문서·명령에서 `boaz`로 통일함
 - Terraform은 환경 변수 `AWS_PROFILE=boaz`로만 프로필을 지정함. `providers.tf`에 `profile`을 넣지 않음(공통 파일이고, PR CI의 OIDC 자격 증명과 충돌함)
-- `aws login`(브라우저 로그인 임시 세션)은 관리자만 선택해 쓸 수 있음. AWS CLI 2.32 이상과 로그인 권한(`SignInLocalDevelopmentAccess`)이 필요함. 읽기 전용 그룹에는 이 권한이 없음
 - 시크릿은 조회하지 않음. 읽기 전용 그룹·CI 역할은 `kms:Decrypt`, `secretsmanager:GetSecretValue`, SecureString 복호화, S3 객체 내용(state 제외)이 거부됨. 관리자 권한은 막혀 있지 않으므로 관리자도 규칙으로 조회하지 않음. import 재조사에는 `describe-*` 등 설정 조회만 필요함
 
 ### 0-2. 작업 파일 준비
@@ -105,9 +106,9 @@
 
 | 도구 | 버전 | 근거 |
 | --- | --- | --- |
-| Terraform | `1.15.8`(최소 1.11) | `.github/workflows/ci.yml` `TF_VERSION` |
-| AWS provider | 6.x | `envs/prod/versions.tf` |
-| AWS CLI | v2 | `aws login`은 2.32 이상(관리자 선택) |
+| Terraform | `1.15.8`(최소 1.15.0, `aws login` 자격 증명으로 S3 backend 사용) | `.github/workflows/ci.yml` `TF_VERSION` |
+| AWS provider | 6.x(`aws login`은 6.23.0 이상, 잠금 6.66.0) | `envs/prod/versions.tf` |
+| AWS CLI | v2 | `aws login`을 쓰므로 2.32 이상 |
 | tflint | `v0.64.0`(최소 0.64.0) | ci.yml, `.tflint.hcl` |
 | Python | 3.12 | ci.yml Python Tests |
 
@@ -564,7 +565,7 @@ module "cdn" {
 | storage | `bundle_bucket_name` | string | deploy(배포 번들 output 전달, STA-10 계약 검사용). CodeDeploy 리소스는 참조하지 않으며 STO-01 머지 뒤 별도 PR에서 연결 |
 | compute | `ec2_a_id`, `ec2_b_id` | string | obs(상태 검사 경보) |
 | compute | `ec2_names` | map(string), 키 `ec2_a`·`ec2_b`(Name 태그 값) | obs(경보 대상 조회) |
-| compute | `ec2_a_public_dns` | string, `sensitive = true` | cdn(api origin, CDN-02 1단계) |
+| compute | `ec2_a_public_dns` | string, `sensitive = true` | cdn(api origin, CDN-02) |
 | compute | `alb_dns_name` | string, 시즌 off면 null | cdn(api origin, 시즌 on) |
 | database | `db_instance_identifier` | string | obs(RDS 경보) |
 | cdn | `api_distribution_id` | string | IAM-03 P7 참조 전환. 소비 위치(iam·params)는 STA-08에서 확정 |
@@ -635,10 +636,12 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 | G2 | 시크릿 노출(RDS 비밀번호 변경, 시크릿을 state에 저장하는 설정, sensitive output) |
 | G3 | `0.0.0.0/0`·`::/0`에서 80·443 외 포트를 여는 inbound 규칙 추가·변경 |
 | G4 | Phase 2 동안 보호 자원 밖을 포함한 모든 자원의 삭제·교체 |
+| G5 | 원본 주소가 미확정인 CloudFront 배포 생성·변경(ALB 생성과 api 원본 전환을 한 plan에 넣은 경우 등) |
 
 - 게이트는 신규 생성(create)·설정 변경(update)·import·`removed` 블록(forget)은 통과시킴. "그 그룹의 import와 승인된 변경만 있는지"는 사람이 plan 요약을 보고 확인함. 다른 그룹 자원의 변경이 하나라도 보이면 멈추고 `dev` 최신 상태부터 다시 확인함
-- apply 대기가 겹치면 2026-12-07 시즌 동결 전 마감이 걸린 두 순서를 먼저 apply함(decisions.md): ① STO-01 → CDN-02 1단계 → CDN-03(관리자 페이지 오픈), ② IAM-02 → CMP-01 → CMP-02(시즌 전환). 나머지(OBS·NET·IAM-03·RDB·DEP 등)는 그 사이에 apply함
+- apply 대기가 겹치면 2026-12-07 시즌 동결 전 마감이 걸린 두 순서를 먼저 apply함(decisions.md): ① STO-01 → CDN-02 1단계 → CDN-03(관리자 페이지 오픈), ② IAM-02 → CMP-01 → CMP-02(시즌 전환). 2026-12-23부터 CDN-02는 단계를 나누지 않고 CMP-02 apply 뒤에 한 번에 apply함(decisions.md "CDN-02 진행 단위"). 나머지(OBS·NET·IAM-03·RDB·DEP 등)는 그 사이에 apply함
 - `apply 중`인 동안 다른 PR은 머지하지 않음
+- apply가 일부 자원만 반영하고 실패하면 원인을 고친 뒤 같은 스크립트를 다시 실행함. 이미 반영된 자원은 plan에서 빠져 건수가 줄어드므로, 건수 대신 남은 항목이 모두 처음 승인된 import·변경에 들어 있고 새로 생긴 생성·교체·삭제가 없는지 확인함. 실패 시각과 남은 건수를 `import-log.md`에 적고 3절 8단계 "No changes."로 마무리함
 - `dev` 브랜치 보호 적용일: [확인 필요: 적용일]. 적용 전까지 `Apply Ready` 통과·`apply 중` 동안 머지 금지는 GitHub가 강제하지 않으며 사람이 지키는 규칙임
 - 기다리는 사람은 plan만 실행하며 코드를 맞춤. plan도 state 잠금을 잡으므로 `-lock-timeout=5m`을 붙임. `-lock=false`는 쓰지 않음
 - 잠금이 오래 풀리지 않으면 잠금을 잡은 사람에게 먼저 확인함. 강제 해제·state 복구의 운영 기준은 `operations.md`(5·6절)이며, 아래는 import 작업 중 요약임
@@ -664,9 +667,10 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 
 - 완료 기준 예외(5·7단계)
   - obs(OBS-01): 기존 자원 import가 없음. plan에 신규 생성(create)만 있고 변경·교체·삭제 0건
+  - CDN-02: import 11건과 변경(update) 2건만 있고 생성·교체·삭제 0건. 변경은 www 함수(#191 임시 로그·설명 문구 제거. apply하면 운영에 게시되므로 #191 로그 사용이 끝난 뒤 apply함)와 api 배포(설정값은 같고 sensitive 표시만 추가). plan 요약에서 api 배포 옆에 속성 이름이 나오면 실제 값이 바뀌거나 미정인 것이므로 멈춤. 요약은 www 함수의 바뀐 내용을 보여 주지 않으므로, apply 직전에 `aws cloudfront get-function --name <함수 이름> --stage LIVE <저장소 밖 파일 경로>`로 받은 운영 코드를 `modules/cdn/functions/www-spa-rewrite.js`와 `diff`해 차이가 #191 임시 로그뿐인지 확인함. 받은 파일은 되돌리기용으로 보관함
   - CDN-03: import된 CloudFront의 설정 변경. plan에 명세서가 정한 설정 변경(update)만 있고 교체·삭제 0건. PR 본문에 변경 항목을 적고 리뷰를 받은 뒤 머지함
   - CDN-03-01(WAF 규칙)은 코드가 아니라 콘솔로 적용하고 decisions.md에 기록함(WebACL은 참조만 하는 결정). 이 항목은 plan에 나오지 않음
-  - 두 경우 모두 apply 뒤 8단계 "No changes."는 같게 적용함
+  - 모든 경우에 apply 뒤 8단계 "No changes."는 같게 적용함
 - 로컬 plan과 PR CI plan의 차이
   - PR CI는 PR 브랜치를 그 시점 `dev`에 합친 결과(`refs/pull/<번호>/merge`)로 plan함. 코멘트의 "커밋 xxx"는 브랜치 최신 커밋이지만 plan 대상은 합친 결과임
   - 로컬 plan은 현재 브랜치 그대로 plan함. 브랜치가 오래되면 그 사이 apply된 다른 그룹 자원이 삭제로 나옴. 5단계에서 `dev`를 먼저 합쳐 이를 막음
@@ -703,7 +707,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 
 - [ ] 수정 파일이 자기 그룹 파일(1절 표)과 `inventory.md`의 자기 그룹 부분뿐
 - [ ] 착수 기록(`import-log.md` `작업 중`)이 `dev`에 있음. `완료` 기록은 apply 뒤 작은 PR로 올림
-- [ ] PR CI plan 요약에 변경·교체·삭제가 0건(obs는 create만, CDN-03은 명세의 update만). 다른 그룹 자원이 나오지 않음(나오면 `dev` 변경 뒤 workflow 재실행 요청)
+- [ ] PR CI plan 요약에 변경·교체·삭제가 0건(obs는 create만, CDN-02는 3절 예외의 update 2건만, CDN-03은 명세의 update만). 다른 그룹 자원이 나오지 않음(나오면 `dev` 변경 뒤 workflow 재실행 요청)
 - [ ] 보호 대상 자원에 `prevent_destroy`가 있음
 - [ ] 코드에 시크릿 값, 계정 ID, 개인 IP, 자원 ID(`vpc-`·`subnet-`·`sg-`·`sgr-`·`i-`·`ami-`·CloudFront 배포 ID·Route53 영역 ID 등)가 없음. 자원 이름·`for_each` 키에도 없음
 - [ ] PR 본문에 plan 원문이 붙어 있지 않음
@@ -840,4 +844,4 @@ HYPOTHESIS_PROFILE=ci ~/.venvs/boaz-infra/bin/python -m pytest
 | init이 잠금 파일 때문에 실패함 | 새 provider가 필요한 경우임. STA 담당에게 잠금 파일 갱신을 요청함(1-0-1절) |
 | Terraform Validate의 `terraform test`만 실패함 | 그룹 값 mock 문제일 수 있음. 자기 그룹의 가짜 값·`override_resource`를 `season.tftest.hcl`에 추가함(1-2절) |
 | plan이 잠금을 못 얻음 | `-lock-timeout=5m`으로 다시 실행함. 계속되면 2절 순서로 관리자에게 요청함 |
-| `aws login`이 안 됨 | 읽기 전용 그룹에는 권한이 없음. 액세스 키 방식(0-1절)을 씀 |
+| `aws login`·CLI 호출이 거부됨 | MFA를 등록했는지, MFA로 콘솔에 로그인한 세션에서 `aws login`을 했는지 확인함(0-1절). AWS CLI 2.32 이상인지 확인함 |

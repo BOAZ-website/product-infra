@@ -44,6 +44,9 @@ STATE_TITLES = {
     "INSUFFICIENT_DATA": "⚪ 데이터 부족",
 }
 RECOVERED_TITLE = "🟢 복구"
+# 경보 설명 첫 줄이 "장애 · 신호" 또는 "확인 필요 · 신호"면 제목에 씀(#271, #206). 신호는 첫 괄호 앞까지. 그 밖의 경보는 영문 이름을 제목에 씀
+SEVERITY_ICONS = {"장애": "🔴", "확인 필요": "🟡"}
+SEVERITY_LINE = re.compile(r"(장애|확인 필요) · (([^(]+).*)")
 STATE_NAMES = {"ALARM": "경보", "OK": "정상", "INSUFFICIENT_DATA": "데이터 부족"}
 REGION_NAMES = {"ap-northeast-2": "서울", "us-east-1": "버지니아 북부(us-east-1)"}
 # SNS 경보 메시지의 Statistic은 대문자(AVERAGE)로 옴. 대문자로 맞춰 찾음
@@ -186,11 +189,22 @@ def _format_alarm(alarm: dict) -> str:
     description = [line.strip() for line in str(alarm.get("AlarmDescription") or "").splitlines() if line.strip()]
 
     old = alarm.get("OldStateValue")
-    lines = [TITLE_FORMAT.format(label=_title(state, old), name=_escape(alarm["AlarmName"]))]
-    if state != "OK" and description:
-        lines.append(_escape(description[0]))
-
+    label, name = _title(state, old), alarm["AlarmName"]
+    summary = description[0] if description else ""
+    severity = SEVERITY_LINE.fullmatch(summary)
     fields = []
+    if severity and (state == "ALARM" or label == RECOVERED_TITLE):
+        level, summary, signal = severity.groups()
+        signal = signal.strip()
+        if state == "ALARM":
+            label, name = f"{SEVERITY_ICONS[level]} {level}", signal
+        else:
+            name = f"'{signal}' 해제"
+        fields.append(("경보 이름", _escape(alarm["AlarmName"])))
+    lines = [TITLE_FORMAT.format(label=label, name=_escape(name))]
+    if state != "OK" and summary:
+        lines.append(_escape(summary))
+
     value = _current_value(alarm.get("NewStateReason", ""), metric)
     if value is not None:
         fields.append(("현재 값", value))
