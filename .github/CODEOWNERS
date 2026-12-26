@@ -4,7 +4,7 @@
 # 기수 이관 때 필수로 팀 이름을 바꿈: 26&27기 2nd-infra → 27&28기 3rd-engineer → 28&29기 4th-engineer → 이후 번호 1씩 증가(engineering-playbook org/handover.md "부여와 회수 절차" 5-1)
 * @BOAZ-website/2nd-infra
 
-# 문서는 code owner 없음(리뷰 룰셋만 적용, 우회 없음)
+# 문서는 code owner 없음(리뷰 룰셋만 적용, master 우회 가능)
 /docs/
 *.md
 

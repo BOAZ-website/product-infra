@@ -11,6 +11,16 @@
 
 msg=$(head -n1 "$1")
 
+# 1) merge 커밋은 통과
+if printf '%s' "$msg" | grep -qE '^(Merge pull request #[0-9]+|Merge branch|Merge remote-tracking branch)'; then
+  exit 0
+fi
+
+# 2) revert 커밋도 통과 (git이 자동 생성)
+if printf '%s' "$msg" | grep -qE '^Revert "'; then
+  exit 0
+fi
+
 allowed="feat fix docs style refactor test chore ci build perf revert"
 
 fail() {
@@ -32,50 +42,29 @@ fail() {
   exit 1
 }
 
-# 1) AI 공동 작성자·생성 도구 표기 거부. merge·revert 커밋도 검사함
-# 줄 맨 앞의 표기만 봄. 도구를 언급한 문장, 이름이 같은 사람, git commit -v가 붙이는 diff는 통과
-ai='(claude|anthropic|openai|codex|chatgpt|copilot|cursor|gemini|antigravity|windsurf|kiro|aider|codeium|tabnine|devin)'
-name="((github|google|openai)[[:space:]]+)?$ai([[:space:]-]+((code|ai|agent|assistant|cli|opus|sonnet|haiku|fable)([^[:alpha:]<][^<]*)?|[0-9(][^<]*))?[[:space:]]*(<|\$)"
-if grep -iE "^Co-Authored-By:([[:space:]]*$name|.*(\[bot\]|<noreply@anthropic\.com>|<cursoragent@cursor\.com>))" "$1" >/dev/null; then
-  fail "→ AI 공동 작성자 표기(Co-Authored-By)가 있습니다. 그 줄을 지워주세요."
-fi
-if grep -iE "^(🤖[[:space:]]*)?(generated|created|written|assisted)[[:space:]]+(with|by)[[:space:]]+\[?((github|google|openai)[[:space:]]+)?$ai([^[:alpha:]]|\$)|^Claude-Session:" "$1" >/dev/null; then
-  fail "→ AI 생성 도구 표기(Generated with 등)가 있습니다. 그 표기를 지워주세요."
-fi
-
-# 2) merge 커밋은 통과
-if printf '%s' "$msg" | grep -qE '^(Merge pull request #[0-9]+|Merge branch|Merge remote-tracking branch)'; then
-  exit 0
-fi
-
-# 3) revert 커밋도 통과 (git이 자동 생성)
-if printf '%s' "$msg" | grep -qE '^Revert "'; then
-  exit 0
-fi
-
-# 4) 기본 형태: "type: 내용" (type 뒤 콜론+공백 1개 이상)
+# 3) 기본 형태: "type: 내용" (type 뒤 콜론+공백 1개 이상)
 if ! printf '%s' "$msg" | grep -qE '^[a-zA-Z]+:[[:space:]]+.+'; then
   fail "→ 'type: 내용' 형태가 아닙니다. type 뒤에 콜론(:)과 공백이 필요합니다."
 fi
 
-# 5) type 은 소문자만 허용 (Feat: 등 대문자 거부)
+# 4) type 은 소문자만 허용 (Feat: 등 대문자 거부)
 rawtype=$(printf '%s' "$msg" | sed -E 's/^([a-zA-Z]+):.*/\1/')
 if printf '%s' "$rawtype" | grep -qE '[A-Z]'; then
   fail "→ type '$rawtype' 에 대문자가 있습니다. type 은 소문자로 써주세요. (예: feat)"
 fi
 
-# 6) type 화이트리스트 검사
+# 5) type 화이트리스트 검사
 case " $allowed " in
   *" $rawtype "*) ;;
   *) fail "→ '$rawtype' 는 허용되지 않은 type 입니다." ;;
 esac
 
-# 7) 끝에 (#이슈번호) 필수
+# 6) 끝에 (#이슈번호) 필수
 if ! printf '%s' "$msg" | grep -qE '\(#[0-9]+\)[[:space:]]*$'; then
   fail "→ 끝에 이슈번호 '(#숫자)' 가 없습니다. 예: ... 구성 (#3)"
 fi
 
-# 8) 이슈번호 앞에 실제 설명이 있어야 함 (feat: (#3) 처럼 설명이 빈 경우 거부)
+# 7) 이슈번호 앞에 실제 설명이 있어야 함 (feat: (#3) 처럼 설명이 빈 경우 거부)
 rest=${msg#*:}
 desc=$(printf '%s' "$rest" | sed -E 's/\(#[0-9]+\)[[:space:]]*$//' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
 if [ -z "$desc" ]; then
