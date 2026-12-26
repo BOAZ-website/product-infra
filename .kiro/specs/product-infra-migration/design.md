@@ -140,6 +140,7 @@ BOAZ-website/product-infra/
 │   ├── guides/                   (import-procedure, operations, season-runbook)
 │   ├── records/                  (decisions, inventory, import-log, 시즌 점검 기록)
 │   └── wbs/                      (WBS·명세서, 정본)
+├── AGENTS.md
 ├── CLAUDE.md
 ├── README.md
 └── .gitignore
