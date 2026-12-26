@@ -154,20 +154,20 @@
 
 > 검증 전 초안임. playbook `process/incident.md`의 평시 복구 순서(결정 0032)에는 아직 포함되지 않음. 리허설은 하위 이슈에서 하며, 리허설 전에는 실제 장애에서 이 절차를 단독 근거로 쓰지 않고 인프라 담당과 PM이 함께 판단함
 
-평시에는 EC2-B가 중지 상태이고 CloudFront 원본은 EC2-A(포트 8080)임. EC2-A가 복구되지 않을 때 EC2-B를 켜서 원본을 직접 옮기는 절차임. ALB·Target Group·`season_capacity`는 쓰지 않음
+평시에는 EC2-B가 중지 상태이고 CloudFront 원본은 EC2-A(포트 8080)임. EC2-A가 복구되지 않을 때 EC2-B를 켜고 EC2-A의 고정 IP(Elastic IP)를 EC2-B로 옮기는 절차임. ALB·Target Group·`season_capacity`는 쓰지 않음
 
 - 값은 `docs/records/inventory.md`와 SSM `/boaz/infra/*`에 있음. 아래 명령의 `<EC2_B_ID>` 같은 자리표시자는 그 값으로 바꿔 실행함. 실제 값은 이 문서에 적지 않음
-- 원본 전환은 Terraform이 아니라 CLI로 함. `modules/cdn/variables.tf`가 api 원본을 `ec2_a:8080`, `alb:80`만 허용하므로 EC2-B를 원본으로 두는 plan은 만들 수 없음
-- Terraform 값 추가와 EC2-B 고정 IP 부여는 리허설 결과를 보고 판단함
+- CloudFront api 원본은 고정 IP에서 나온 퍼블릭 DNS라, 고정 IP를 옮기면 원본 설정을 바꾸지 않아도 요청이 EC2-B로 감. CloudFront 원본을 바꾸는 방식은 전파에 5~15분이 걸리고, 원본이 EC2-B인 채로 중지하면 공인 IP가 반납되어 쓰지 않음
+- 고정 IP 이동은 Terraform이 아니라 CLI로 함. `compute` import 뒤에는 옮길 때마다 연결 ID가 바뀌어 state와 어긋나므로 9-6의 정리가 필요함
 - 리허설 시작 조건(실제 장애 투입에는 적용하지 않음)
-  - playbook `process/incident.md` "시험 등급"은 CloudFront 변경을 수반하는 시험을 금지(C)함. EC2-A의 고정 IP를 EC2-B로 옮기는 방법으로 바꾸거나 규칙의 예외를 정하기 전에는 9-4를 리허설하지 않음
+  - 시험 등급은 B(PM 승인, 24시간 전과 시작 직전 공지)로 봄. 고정 IP는 playbook `process/incident.md`가 금지(C)하는 보호 리소스(RDS, S3, CloudFront)에 없음. 등급은 PM이 리허설 이슈에서 확정함
   - `compute`·`cdn` import가 끝나고 plan이 "No changes"인 상태에서 시작함. 그 전에는 9-6의 plan 확인으로 원상 복구를 판정할 수 없음
 
 ### 9-0. 투입 판단
 
 - 투입 조건: 평시 복구 순서 1~3단계를 해도 복구되지 않거나 EC2-A 복구가 불가능하다고 판단한 경우. 투입 전에 PM에게 알림
 - 전환이 끝날 때까지 backend `main` 머지와 수동 배포 금지(`cd.yml`이 `main` CI 완료 시 자동 배포함)
-- 전환이 끝날 때까지 `cdn`·`compute` 그룹 apply 금지(EC2-B 태그·전원이 코드와 달라 되돌려짐)
+- 전환이 끝날 때까지 `cdn`·`compute` 그룹 apply 금지(EC2-B 태그·전원이 코드와 달라 되돌려지고, 고정 IP도 EC2-A로 돌아갈 수 있음)
 - 보안 그룹을 임시로 열지 않음
 - 동결 기간이면 3절 승인(PM 1명 + apply 권한자 1명)과 사후 기록 규칙을 따름. 평시면 투입 시각·근거·승인자·실행한 명령을 `docs/records/decisions.md`에 남김
 - 명령은 저장소 루트에서 실행함. 9-3에는 로컬 `session-manager-plugin`과 MFA 세션 자격 증명이 필요함
@@ -180,12 +180,17 @@ ssm_get() {
   aws ssm get-parameter --name "/boaz/infra/$1" --query "Parameter.Value" --output text
 }
 EC2_B_ID=$(ssm_get "EC2_B_ID")
-EC2_A_DOMAIN=$(ssm_get "EC2_A_DOMAIN")
-EC2_A_PORT=$(ssm_get "EC2_A_PORT")
-CLOUDFRONT_DIST_ID=$(ssm_get "CLOUDFRONT_DIST_ID")
 CODEDEPLOY_APP=$(ssm_get "CODEDEPLOY_APP")
 CODEDEPLOY_GROUP=$(ssm_get "CODEDEPLOY_GROUP")
+
+# EC2-A와 고정 IP. 옮긴 뒤에는 고정 IP를 EC2-A로 찾을 수 없으므로 두 값을 작업이 끝날 때까지 보관함
+EC2_A_ID=$(aws ec2 describe-instances --filters "Name=tag:Name,Values=boaz-api-prod-A" \
+  --query 'Reservations[].Instances[].InstanceId' --output text)
+EIP_ALLOC_ID=$(aws ec2 describe-addresses --filters "Name=instance-id,Values=$EC2_A_ID" \
+  --query 'Addresses[].AllocationId' --output text)
 ```
+
+- 두 값이 각각 1개가 아니면 9-1로 가지 않고 중단함
 
 ### 9-1. 기동
 
@@ -195,13 +200,9 @@ CODEDEPLOY_GROUP=$(ssm_get "CODEDEPLOY_GROUP")
 aws ec2 create-tags --resources "$EC2_B_ID" --tags "Key=app,Value=boaz-api"
 aws ec2 start-instances --instance-ids "$EC2_B_ID" > /dev/null
 aws ec2 wait instance-running --instance-ids "$EC2_B_ID"
-
-# 공인 DNS 확인(9-4 원본 전환에 씀). 빈 값이면 9-4로 가지 않고 PM에게 보고함
-EC2_B_DOMAIN=$(aws ec2 describe-instances --instance-ids "$EC2_B_ID" \
-  --query 'Reservations[0].Instances[0].PublicDnsName' --output text)
 ```
 
-- 미검증(리허설 1순위): 서브넷의 공인 IP 자동 부여 설정으로 EC2-B에 공인 DNS가 붙는지. 붙지 않으면 이 절차로는 원본 전환이 불가능하며, 대안은 리허설에서 정함
+- 미검증(리허설에서 확인): 서브넷의 공인 IP 자동 부여 설정으로 EC2-B에 공인 IP가 붙는지. 붙지 않으면 고정 IP를 옮기기 전까지 외부 통신이 안 되어 9-2와 9-3을 할 수 없음
 
 ### 9-2. 마지막 성공 번들 재배포
 
@@ -241,35 +242,23 @@ curl -s localhost:8080/actuator/health
 - 미검증(리허설에서 확인): EC2-B가 SSM에 등록되어 세션이 열리는지. 인스턴스 역할에는 `AmazonSSMManagedInstanceCore`가 붙어 있으나 세션을 실제로 연 기록은 없음
 - `scripts/check_ec2b_redeploy.py`는 쓰지 않음. R6(가장 최근 배포에서 EC2-A·B 모두 성공)이 EC2-A가 죽은 평시 상황과 맞지 않음
 
-### 9-4. CloudFront 원본 전환
+### 9-4. 고정 IP 이동
 
-`scripts/season/season-up.sh` 5단계와 같은 방식임. 포트는 EC2-A와 같은 8080을 유지함. EC2-B 공인 DNS는 중지 뒤 기동할 때마다 바뀌므로, 9-1 이후 재기동했다면 `EC2_B_DOMAIN`을 다시 조회함
-
-- 바꾸기 전에 현재 원본이 `EC2_A_DOMAIN`과 같은지 확인함. 다르면 9-6에서 잘못된 곳으로 되돌리게 되므로 중단함
+두 서버의 보안 그룹과 포트(8080)가 같아 다른 설정은 바꾸지 않음
 
 ```bash
-ETAG=$(aws cloudfront get-distribution-config --id "$CLOUDFRONT_DIST_ID" \
-  --query 'ETag' --output text)
-DIST_CONFIG=$(aws cloudfront get-distribution-config --id "$CLOUDFRONT_DIST_ID" \
-  --query 'DistributionConfig' --output json)
+aws ec2 associate-address --allocation-id "$EIP_ALLOC_ID" --instance-id "$EC2_B_ID" \
+  --allow-reassociation > /dev/null
 
-# 현재 원본 확인: EC2_A_DOMAIN과 같아야 함
-python3 -c 'import json,sys; print(json.load(sys.stdin)["Origins"]["Items"][0]["DomainName"])' <<< "$DIST_CONFIG"
-echo "$EC2_A_DOMAIN"
-
-NEW_CONFIG=$(NEW_DOMAIN="$EC2_B_DOMAIN" NEW_HTTP_PORT="$EC2_A_PORT" \
-  python3 scripts/season/cf_set_origin.py <<< "$DIST_CONFIG")
-
-aws cloudfront update-distribution --id "$CLOUDFRONT_DIST_ID" \
-  --distribution-config "$NEW_CONFIG" \
-  --if-match "$ETAG" > /dev/null
-
-# 전파 완료 대기
-aws cloudfront wait distribution-deployed --id "$CLOUDFRONT_DIST_ID"
+# 출력이 EC2-B 인스턴스 ID여야 함
+aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
+  --query 'Addresses[0].InstanceId' --output text
 ```
 
-- 전파에 5~15분이 걸림
-- `cf_set_origin.py`는 origin이 1개일 때만 동작하고, 아니면 오류로 멈춤. 멈추면 원본을 바꾸지 않은 상태임
+- 옮기는 순간 EC2-A에서 처리 중이던 요청은 실패할 수 있음
+- EC2-B의 임시 공인 IP는 반납됨. SSM 세션이 끊기면 다시 연결함
+- EC2-A가 켜져 있으면 새 공인 IP가 자동으로 붙음
+- 미검증(리허설에서 확인): 옮긴 뒤 api가 EC2-B로 응답하기까지 걸리는 시간
 
 ### 9-5. 사용자 확인
 
@@ -281,12 +270,19 @@ aws cloudfront wait distribution-deployed --id "$CLOUDFRONT_DIST_ID"
 ### 9-6. 되돌리기
 
 1. EC2-A를 복구함
-2. CloudFront 원본을 9-4와 같은 방식으로 EC2-A로 복원함(`NEW_DOMAIN="$EC2_A_DOMAIN"`, `NEW_HTTP_PORT="$EC2_A_PORT"`). `scripts/season/season-down.sh` 1단계와 같음
-3. `aws cloudfront wait distribution-deployed --id "$CLOUDFRONT_DIST_ID"`로 전파 완료를 확인한 뒤 사용자 확인을 다시 함
-4. 전파가 끝난 뒤에만 EC2-B를 중지하고 `app` 태그를 제거함(아래 명령). 원본이 EC2-B인 채로 중지하면 공인 IP가 반납되어 사용자 요청이 다른 서버로 갈 수 있음. 9-2에서 EC2-A의 `app` 태그를 뗐다면 다시 붙임
-5. `cdn`·`compute` 그룹 plan이 "No changes"인지 확인함. 아니면 원인을 확인하기 전에 apply하지 않음
+2. 고정 IP를 EC2-A로 되돌림(아래 명령). 출력이 EC2-A 인스턴스 ID인지 확인함
+3. 사용자 확인을 다시 함
+4. EC2-B를 중지하고 `app` 태그를 제거함(아래 명령). 9-2에서 EC2-A의 `app` 태그를 뗐다면 다시 붙임
+5. `compute` import 뒤라면 고정 IP 연결을 state에 다시 맞춤. 되돌려도 연결 ID가 새로 생겨 plan에 `aws_eip_association` 추가 1건이 나올 것으로 예상됨. 새 연결 ID로 다시 import하고 `group-vars`와 `docs/records/inventory.md`의 값을 고침. 실제 방법은 리허설에서 확정함
+6. `cdn`·`compute` 그룹 plan이 "No changes"인지 확인함. 아니면 원인을 확인하기 전에 apply하지 않음
 
 ```bash
+# 2번
+aws ec2 associate-address --allocation-id "$EIP_ALLOC_ID" --instance-id "$EC2_A_ID" \
+  --allow-reassociation > /dev/null
+aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
+  --query 'Addresses[0].InstanceId' --output text
+
 # 4번
 aws ec2 stop-instances --instance-ids "$EC2_B_ID" > /dev/null
 aws ec2 wait instance-stopped --instance-ids "$EC2_B_ID"
