@@ -187,6 +187,8 @@ def test_sta08_no_legacy_register_ssm_script_referenced_in_code():
         for path in sorted((ROOT / folder).rglob("*")):
             if not path.is_file() or path.suffix not in {".tf", ".py", ".sh"}:
                 continue
+            if path.name == "register-ssm-params.sh":  # 자기 파일의 사용법 주석은 참조가 아님(scripts/season/ 보관본, #266)
+                continue
             text = path.read_text(encoding="utf-8")
             assert "register-ssm-params.sh" not in text, f"구 스크립트 참조 발견: {path.relative_to(ROOT)}"
 
@@ -206,8 +208,8 @@ _HARDCODE_PATTERNS: dict[str, re.Pattern[str]] = {
 
 # 허용 목록: (저장소 기준 경로, 일치한 문자열). 근거는 해당 코드의 주석에 적음
 HARDCODE_ALLOWLIST: set[tuple[str, str]] = {
-    # 공개 API 도메인. 이를 내보내는 cdn output이 생기면(CDN-03) 참조로 바꾸고 이 항목을 지움
-    ("envs/prod/obs.tf", "api.bigdataboaz.com"),
+    # 도메인 이름을 정하는 곳(local.cdn_domain_name). 다른 파일은 이 local을 참조함
+    ("envs/prod/cdn.tf", "bigdataboaz.com"),
 }
 
 
@@ -259,7 +261,7 @@ def test_sta08_hardcode_scan_detects_injected_literal(tmp_path, literal):
 
 
 @pytest.mark.xfail(
-    reason="IAM-03 P7: 2차 그룹(database·cdn) 모듈 호출과 params 값 연결이 아직 없음. 연결 PR에서 xfail을 지움",
+    reason="IAM-03 P7: database 모듈 호출(RDB-01)과 params 값 연결이 아직 없음. 연결 PR에서 xfail을 지움",
 )
 def test_P7_ssm_param_values_come_from_managed_resource_attributes():
     """Feature: product-infra-migration, Property 7: SSM 파라미터 값은 관리 자원 속성에서 가져온다(IAM-03-03).

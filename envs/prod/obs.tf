@@ -87,11 +87,9 @@ module "obs" {
   lambda_log_retention_days      = 30
 
   # api 헬스체크(OBS-01-08). 사용자와 같은 경로(api CloudFront)로 부름
-  # 예외: 공개 API 도메인이며 이를 내보내는 cdn 그룹 output이 아직 없어 직접 적음.
-  # tests/static/test_module_wiring.py의 하드코딩 검사 허용 목록에 이 값만 등록돼 있음. CDN-03 뒤 output 참조로 바꾸고 허용 항목도 지움
-  health_check_url = "https://api.bigdataboaz.com/actuator/health"
+  health_check_url = "https://api.${local.cdn_domain_name}/actuator/health"
   # 홈페이지 점검(#271). 같은 Lambda가 방문자와 같은 경로(www CloudFront·웹 ACL)로 부름
-  www_base_url = "https://www.bigdataboaz.com"
+  www_base_url = "https://www.${local.cdn_domain_name}"
 
   # 운영 대시보드의 admin 5xx 비율 위젯용. storage 그룹 값의 admin 배포 ID를 같이 씀(#174)
   dashboard_admin_distribution_id = local.group_vars.storage.frontend_distribution_ids["admin"]
