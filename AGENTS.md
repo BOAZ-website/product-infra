@@ -69,7 +69,8 @@ AI 도구(Claude Code, Codex, Kiro 등)가 이 저장소에서 작업할 때 따
 ## 협업 규칙
 
 이 저장소에만 있는 규칙이다. 공통 규칙은 위 "작업별로 먼저 읽을 playbook 문서"를 따른다.
-- 커밋: `type: 설명 (#이슈번호)`, 훅 있음(`commit-msg`, `pre-commit`. `git config core.hooksPath .githooks`)
+- 커밋: `type: 설명 (#이슈번호)`, 훅 있음(`commit-msg`, `pre-commit`)
+- 커밋 훅: 클론한 뒤 `git config core.hooksPath .githooks`를 한 번 실행해 켠다. AI 도구는 커밋하기 전에 `git config core.hooksPath`가 `.githooks`인지 확인하고, 아니면 이 명령을 실행한다. 훅은 건너뛰지 않는다.
 - PR 전 검사: `terraform fmt -recursive`, `terraform -chdir=envs/prod validate`, `bash scripts/check-sensitive.sh`, `python -m pytest`. 준비와 plan 절차는 `CONTRIBUTING.md` "개발 환경과 PR 전 확인"을 본다
 - PR 저장소별 확인: 자기 그룹 파일만 수정, plan의 교체·삭제 0건, 보호 자원 `prevent_destroy`, 시크릿 없음, 계정·자원 ID는 `docs/records/`에만 있고 그 밖의 파일·PR 본문에는 없음
 - 이 저장소 고유 규칙은 이 절 말고도 아래 "공개 저장소 보안 규칙", "GitHub Milestone·이슈 생성 규칙", "이 저장소 고유 문서 규칙" 절에 있다. 작업 전에 함께 읽는다
@@ -83,7 +84,7 @@ AI 도구(Claude Code, Codex, Kiro 등)가 이 저장소에서 작업할 때 따
 - 그 밖의 문서에는 역할명으로 쓴다. 예: "EC2-A", "api CloudFront 배포", "운영진 개인 IP 2개"
 - AWS 조사 결과를 문서로 옮길 때도 위 규칙을 적용한다. 조회한 값을 그대로 붙여 넣지 않는다.
 - 시크릿은 조회 자체를 하지 않는다(SSM 복호화, RDS 비밀번호 조회 금지).
-- 커밋 전 `scripts/check-sensitive.sh`를 실행하거나 `.githooks/pre-commit` 훅을 켠다(`git config core.hooksPath .githooks`). 검사를 건너뛰지 않는다(`--no-verify` 금지).
+- 커밋 전 `scripts/check-sensitive.sh`를 실행하거나 `.githooks/pre-commit` 훅을 켠다("커밋 훅" 항목의 명령). 검사를 건너뛰지 않는다(`--no-verify` 금지).
 - push protection에 막히면 우회(bypass)하지 말고 값을 지운 뒤 커밋을 다시 만든다. CI의 gitleaks가 실패해도 같다.
 - `scripts/check-sensitive.sh`의 검사식을 바꾸면 `scripts/test-check-sensitive.sh`에 사례를 추가하고 함께 통과시킨다.
 - 식별자(계정 ID·ARN·자원 ID·CloudFront·Route53 ID·IAM 고유 ID·ELB·RDS·CloudFront 엔드포인트·UUID·액세스 키·공인 IP) 검사식은 `scripts/plan_summary.py`의 `_REDACT_PATTERNS`(PR·이슈 댓글 마스킹)와 같은 기준이다. 한쪽을 바꾸면 다른 쪽도 함께 바꾸고, 새 식별자 범주는 `tests/static/test_sensitive_redact_parity.py` 표본에도 추가해 통과시킨다(이 테스트는 자원 ID 접두어 목록과 표본 판정이 같은지만 봄).
