@@ -140,6 +140,7 @@ BOAZ-website/product-infra/
 │   ├── guides/                   (import-procedure, operations, season-runbook)
 │   ├── records/                  (decisions, inventory, import-log, 시즌 점검 기록)
 │   └── wbs/                      (WBS·명세서, 정본)
+├── AGENTS.md
 ├── CLAUDE.md
 ├── README.md
 └── .gitignore
@@ -352,7 +353,7 @@ EC2 role에는 SSM `GetParameter`/`GetParameters` with decryption, 배포 bundle
 - 시즌 값(`season_capacity`, `api_origin`)은 커밋하는 `envs/prod/season.auto.tfvars`가 가지며 변수 기본값은 없다. 기본값이 실제 상태와 다르면 plan에 ALB 삭제·EC2-B 중지·Multi-AZ 해제가 생기기 때문이다(결정 "시즌 값 관리 위치"). 그룹 모듈에는 변수 대신 `local.season`을 넘긴다.
 - storage와 cdn은 cdn이 storage output을 참조하고 storage 버킷 정책의 CloudFront 배포 ARN은 data source로 조회한다. 양방향 output 참조는 순환이 되기 때문이다(결정 "storage·cdn 참조 방향").
 - `envs/prod/tests/season.tftest.hcl`은 mock provider로 그룹 값을 가짜 JSON으로 바꿔 실행한다. 그룹 담당은 자기 그룹의 가짜 값과 `override_resource`를 같은 PR에서 추가한다(결정 "그룹 값 키 규칙·테스트 갱신 담당").
-- apply는 한 번에 한 그룹만 하며 `-target=module.<그룹>`으로 범위를 좁힌다. 시즌 전환 스크립트가 Terraform 밖에서 바꾸는 자원을 가진 compute·database·cdn은 동결 그룹이라, 동결 종료 전에는 apply하지 않는다(`ALLOW_FROZEN_GROUP=1` 없이는 `scripts/apply-group.sh`가 중단함). 동결 종료(season-down 후 3일, 이번 시즌은 2026-12-29부터) 뒤 OPS-02 전체 plan 확인을 통과한 다음에만 착수한다(결정 "Phase 2 2차 동결 후 착수 시점"). `ALLOW_FROZEN_GROUP=1`은 스크립트가 날짜나 OPS-02를 확인하지 않는 수동 허용이라, 운영자가 이 선행 조건을 확인한 뒤에만 붙인다.
+- apply는 한 번에 한 그룹만 하며 `-target=module.<그룹>`으로 범위를 좁힌다. 시즌 전환 스크립트가 Terraform 밖에서 바꾸는 자원을 가진 compute·database·cdn은 동결 그룹이라, 동결 종료 전에는 apply하지 않는다(`ALLOW_FROZEN_GROUP=1` 없이는 `scripts/apply-group.sh`가 중단함). 동결 종료(운영진의 서류 평가 종료. 이번 시즌 착수일은 2026-12-29부터) 뒤 OPS-02 전체 plan 확인을 통과한 다음에만 착수한다(결정 "Phase 2 2차 동결 후 착수 시점"). `ALLOW_FROZEN_GROUP=1`은 스크립트가 날짜나 OPS-02를 확인하지 않는 수동 허용이라, 운영자가 이 선행 조건을 확인한 뒤에만 붙인다.
 
 ### 시즌 상태 모델: `season_capacity` + `api_origin`
 
@@ -796,7 +797,7 @@ Terraform configuration validation, 단순 CRUD/import, AWS API 호출, CloudFro
 
 ### PR 검사(`.github/workflows/ci.yml`)
 
-PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. 외부 액션은 커밋 SHA로 고정하고 `pull_request_target`은 쓰지 않는다(STA-05-04).
+PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. 외부 액션은 커밋 SHA로 고정하고 PR 코드를 받아 실행하므로 `pull_request_target`은 쓰지 않는다(STA-05-04).
 
 | 잡 | 내용 | AWS 자격 증명 |
 |---|---|---|
@@ -811,7 +812,7 @@ PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. �
 
 ### 머지 게이트
 
-브랜치 전략은 `dev → main`이다(결정 "브랜치 전략"). 리뷰 룰셋(승인 1명, code owner 리뷰)과 plan 게이트 룰셋(필수 검사 `Apply Ready`, 우회 없음)으로 나눈다. `master` 팀은 승인 없이 머지할 수 있으나 `Apply Ready`는 반드시 통과해야 한다(결정 "룰셋 분리"). 상세는 `docs/guides/operations.md` 1절이 기준이다.
+브랜치 전략은 `dev → main`이다(결정 "브랜치 전략"). 리뷰 룰셋(승인 1명, code owner 리뷰)과 plan 게이트 룰셋(필수 검사 `Apply Ready`, 우회 없음)으로 나눈다. 두 룰셋 모두 우회 주체가 없어 `master` 팀도 승인과 `Apply Ready` 통과가 필요하다. 상세는 `docs/guides/operations.md` 1절이 기준이다.
 
 ### apply
 
