@@ -528,7 +528,7 @@ module "cdn" {
 | compute | `instance_ids` | map(string), 키 `ec2_a`·`ec2_b` | 인스턴스 import |
 | compute | `eip_allocation_id`, `eip_association_id` | string | EIP import |
 | compute | `target_group_arn` | string | 대상 그룹 import |
-| database | `kms_key_arn` | string | 암호화 키(data source로 대체되면 삭제) |
+| database | 없음 | - | 이름 기반 import. 암호화 키는 `data "aws_kms_alias"`(`alias/aws/rds`)로 조회 |
 | cdn | `distribution_ids` | map(string), 키 `api`·`www`·`admin` | 배포 import |
 | cdn | `oac_ids` | map(string), 키 `www`·`admin` | OAC import |
 | cdn | `web_acl_arns` | map(string), 키 `api`·`www`·`admin` | 연결된 웹 ACL 지정 |
