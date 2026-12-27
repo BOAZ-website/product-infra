@@ -54,8 +54,10 @@ def test_alarm_count():
 def test_every_existing_alarm_uses_a_description():
     obs = (ROOT / "envs/prod/obs.tf").read_text(encoding="utf-8")
     keys = {k.split(":")[1] for k in DESCRIPTIONS if k.startswith("obs.tf:")}
-    used = set(re.findall(r"description = local\.obs_alarm_descriptions\.(\w+)", obs))
-    assert used == keys
+    used = re.findall(r"^    (\w+)\s*= \{.*description = local\.obs_alarm_descriptions\.(\w+)", obs, flags=re.M)
+    # 경보 키와 설명 키가 같아야 다른 서버의 안내가 붙지 않음
+    assert used and all(alarm == description for alarm, description in used), used
+    assert {description for _, description in used} == keys
 
 
 @pytest.mark.parametrize("alarm", sorted(DESCRIPTIONS))
