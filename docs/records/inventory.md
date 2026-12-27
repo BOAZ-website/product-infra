@@ -16,7 +16,7 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 |---|---|
 | Account | `156312218841` |
 | Region | `ap-northeast-2` |
-| 계정 수준 S3 PublicAccessBlock | 미설정(공개 읽기 `boaz-archiving` 전환 뒤 적용, #242) |
+| 계정 수준 S3 PublicAccessBlock | 미설정(공개 읽기 `boaz-archiving` 전환 뒤 적용, #242). 전환 절차: [`archive-public-block.md`](archive-public-block.md) |
 | 콘솔 비밀번호 정책 | 14자, 대문자·소문자·숫자·특수문자 필수, 최근 24개 재사용 금지, 본인 변경 허용, 만료 없음(2026-12-21 설정, `bootstrap/` import #241) |
 | EBS 기본 암호화(서울) | 켬, 키 `alias/aws/ebs`(2026-12-21 설정, `bootstrap/` import #241). 기존 EC2 볼륨 2개·스냅샷 1개·AMI 1개는 암호화 안 됨 |
 | CloudTrail | 추적 `boaz-prod-management`(홈 리전 서울, 멀티 리전, 로그 파일 검증 켬). 관리 이벤트 전체 + `boaz-recruitment` 객체 쓰기·삭제. 로그 버킷 `boaz-prod-cloudtrail-156312218841`(2026-12-21 생성, `bootstrap/` import #241) |
@@ -130,9 +130,9 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 | RDS instance | `boaz-prod-db` | MySQL 8.4.11, db.t3.micro, AZ 2a, Multi-AZ false, 비공개, deletion_protection true, available | managed |
 | 스토리지 | - | gp3 20GB, iops 3000, throughput 125, max_allocated_storage 100, 암호화 true, KMS `arn:aws:kms:ap-northeast-2:156312218841:key/0274f4c7-b58a-4721-b0b0-6571745a562c` | managed |
 | 백업·유지보수 | - | backup retention 7일, backup window `19:00-19:30`, maintenance window `thu:20:00-thu:20:30`, copy_tags_to_snapshot true, auto minor upgrade true | managed |
-| 기타 | - | CloudWatch log export `error`, CA `rds-ca-rsa2048-g1` | managed |
+| 기타 | - | CloudWatch log export `error`, `slowquery`(2026-12-27 재조사), CA `rds-ca-rsa2048-g1`, 태그 `app = boaz-api`·`Environment = prod` | managed |
 | DB Subnet Group | `boaz-prod-rds-subnet-group` | VPC `...3cf40`, private subnet 2c/2a | managed |
-| DB Parameter Group | `boaz-prod-mysql84` | RDS 연결 | managed |
+| DB Parameter Group | `boaz-prod-mysql84` | RDS 연결. family `mysql8.4`. 기본값과 다른 값(2026-12-27 재조사): `time_zone = Asia/Seoul`(pending-reboot), `slow_query_log = 1`·`long_query_time = 1`·`log_output = FILE`(immediate) | managed |
 | Option Group | `default:mysql-8-4` | AWS 기본 | data_source |
 | RDS SG | `sg-031dfbcef8f27664b` | (보안그룹 참조) | managed |
 
