@@ -1,8 +1,8 @@
 """CI 보안 불변식(Property 9) 및 drift 감지 워크플로 정적 검증 (STA-12).
 
 - 모든 .github/workflows/*.yml에서 장기 AWS 액세스 키 사용 금지 확인
-- pull_request_target 트리거 미사용 확인
-- 외부 액션 uses: 커밋 SHA(40자리 16진수) 고정 확인(같은 조직 playbook @v2 호출 제외)
+- pull_request_target은 조직 재사용 워크플로만 호출하는 파일에서만 허용(PR 코드 실행 금지, STA-05-04)
+- 외부 액션 uses: 커밋 SHA(40자리 16진수) 고정 확인(조직 .github 재사용 워크플로 @v1 호출 제외)
 - actions/checkout의 persist-credentials: false 확인
 - AWS OIDC 인증 설정(id-token: write, role-to-assume, mask-aws-account-id: true) 확인
 - drift.yml의 -refresh-only, -detailed-exitcode, concurrency 공유, 마스킹 요약 확인
@@ -22,7 +22,8 @@ CI_PLAN_ROLE_TF = ROOT / "bootstrap" / "ci_plan_role.tf"
 
 SHA_USES_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}$")
 ALLOWED_ORG_REUSABLE_RE = re.compile(
-    r"^BOAZ-website/engineering-playbook/\.github/workflows/repo-rule-keeper(?:-issue)?\.yml@v2$"
+    r"^BOAZ-website/\.github/\.github/workflows/"
+    r"(?:repo-rule-keeper(?:-issue)?|docs-approve|dependabot-approve)\.yml@v1$"
 )
 
 LONG_LIVED_AWS_CRED_PATTERNS = [
@@ -59,12 +60,34 @@ def test_P9_no_long_lived_aws_credentials_in_workflows(wf: Path):
         assert not pattern.search(text), f"{wf.name}에 장기 AWS 자격 증명 패턴 발견: {pattern.pattern}"
 
 
+def _unsafe_pull_request_target(text: str) -> bool:
+    """pull_request_target을 쓰면서 허용한 조직 재사용 워크플로 호출 말고 다른 작업을 하면 True."""
+    code = "\n".join(_strip_yaml_comment(line) for line in text.splitlines())
+    if "pull_request_target" not in code:
+        return False
+    uses = [u.strip("'\"") for u in re.findall(r"\buses:\s*(\S+)", code)]
+    only_org_calls = bool(uses) and all(ALLOWED_ORG_REUSABLE_RE.match(u) for u in uses)
+    return not only_org_calls or bool(re.search(r"\b(?:run|steps):", code))
+
+
 @pytest.mark.parametrize("wf", _workflow_files(), ids=lambda p: p.name)
-def test_P9_no_pull_request_target_trigger(wf: Path):
-    """모든 워크플로가 pull_request_target 트리거를 쓰지 않는다."""
-    for line in wf.read_text(encoding="utf-8").splitlines():
-        code = _strip_yaml_comment(line)
-        assert "pull_request_target" not in code, f"{wf.name}에 pull_request_target 사용 발견"
+def test_P9_pull_request_target_never_runs_pr_code(wf: Path):
+    """pull_request_target 워크플로는 PR 코드를 받거나 실행하지 않는다(STA-05-04, playbook 결정 0035)."""
+    assert not _unsafe_pull_request_target(wf.read_text(encoding="utf-8")), (
+        f"{wf.name}: pull_request_target에서는 허용한 조직 재사용 워크플로 호출만 쓸 수 있음"
+    )
+
+
+def test_P9_pull_request_target_check_rejects_unsafe():
+    """허용한 호출만 통과하고 checkout·run·다른 저장소 호출은 막는다(회귀)."""
+    head = "on:\n  pull_request_target:\njobs:\n  a:\n"
+    call = "    uses: BOAZ-website/.github/.github/workflows/docs-approve.yml@v1\n"
+    assert not _unsafe_pull_request_target(head + call)
+    assert not _unsafe_pull_request_target("# pull_request_target\non: push\n")
+    assert _unsafe_pull_request_target(head + "    steps:\n      - run: make\n")
+    assert _unsafe_pull_request_target(head + call + "  b:\n    steps:\n      - run: make\n")
+    assert _unsafe_pull_request_target(head + f"    steps:\n      - uses: actions/checkout@{'a' * 40}\n")
+    assert _unsafe_pull_request_target(head + "    uses: other/repo/.github/workflows/x.yml@v1\n")
 
 
 @pytest.mark.parametrize("wf", _workflow_files(), ids=lambda p: p.name)
