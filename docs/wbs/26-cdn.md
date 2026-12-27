@@ -31,7 +31,7 @@
 
 **목적:** 3개 배포와 DNS·인증서를 import하고 WAF 연결을 유지함. PR과 apply를 한 번에 진행함(2026-12-23 변경, decisions.md "CDN-02 진행 단위")
 - www·admin의 origin은 S3라 storage 그룹 output을, api의 origin은 EC2-A(평시)·ALB(시즌)라 compute 그룹 output을 씀. compute 그룹 apply가 끝난 뒤 apply함
-- cdn apply는 운영 www 함수의 임시 로그(#191)를 지움. 로그를 쓰는 확인이 끝났는지 apply 전에 #191에서 확인함
+- cdn apply는 운영 www 함수의 로그(#191)에서 홈페이지 가용성 점검 요청을 빼고, 나머지 로그는 유지함. apply 뒤 로그가 계속 남는지 확인함
 - 다른 문서와 CDN-03에 적힌 "CDN-02 1단계"·"2단계"는 모두 이 한 번의 진행을 뜻함
 
 > 공통 절차 적용 → 공통 절차(`docs/guides/import-procedure.md`) 참조
