@@ -3,7 +3,7 @@
 # AWS provider 6.x: docs/records/decisions.md "AWS provider 버전"
 
 terraform {
-  required_version = ">= 1.11.0, < 2.0.0"
+  required_version = ">= 1.15.0, < 2.0.0"
 
   required_providers {
     aws = {
