@@ -83,12 +83,12 @@
 
 > 진행: 완료(#31). 2026-10-02 bootstrap apply·secret 3개 등록, 샘플 PR #45에서 plan 코멘트·`Apply Ready`를 확인했습니다.
 > - `ci.yml`에 plan 작업(`Terraform Plan (envs/prod)`)과 집계 작업(`Apply Ready`)을 추가했습니다. Apply Ready는 민감 정보·gitleaks·fmt·validate·tflint·plan이 모두 성공해야 초록입니다(STA-05-02).
-> - plan 역할: `bootstrap/ci_plan_role.tf`. 기존 GitHub OIDC provider를 참조하고(IAM 그룹이 import 예정), 이 저장소 `pull_request` 토큰만 허용합니다. ReadOnlyAccess + state 조회·`.tflock` 쓰기를 주고, S3 객체(state 제외)·복호화·시크릿·로그 읽기를 명시적으로 거부합니다.
+> - plan 역할: `bootstrap/ci_plan_role.tf`. 기존 GitHub OIDC provider를 참조하고(IAM 그룹에서 import 완료), 이 저장소 `pull_request` 토큰만 허용합니다. ReadOnlyAccess + state 조회·`.tflock` 쓰기를 주고, S3 객체(state 제외)·복호화·시크릿·로그 읽기를 명시적으로 거부합니다.
 > - 공개 저장소라 plan 원문·plan JSON은 출력·업로드하지 않습니다. `scripts/plan_summary.py`가 개수와 자원 주소만 요약하고 오류 로그는 식별자를 가립니다(검사: `tests/static/test_plan_summary.py`).
 > - 모든 workflow의 `uses:`를 커밋 SHA로 고정했습니다. `pull_request_target`은 PR 코드를 받거나 실행하는 workflow(plan 포함)에서 쓰지 않습니다. 기존 제목·base 검사·자동 라벨 workflow는 코드를 checkout하지 않는 github-script만 실행해 유지합니다.
 > - 운영 반영 완료(2026-10-02): bootstrap apply(plan 역할·정책 생성 3건, 기존 자원 변경 0), 저장소 secret 3개(`AWS_PLAN_ROLE_ARN`, `TF_STATE_BUCKET`, `AWS_ACCOUNT_ID`) 등록, 샘플 PR #45에서 OIDC plan·"No changes" 코멘트·안전 게이트 통과·`Apply Ready` 성공을 확인했습니다.
 > - `Apply Ready`는 모든 PR에서 실행하고 skip하지 않습니다. job이 `if:`로 skip되면 GitHub가 필수 검사를 Success로 처리하기 때문입니다. plan이 돌지 않은 PR(포크 PR, secret 미구성)은 실패로 판정합니다.
-> - 남은 것: `dev` 브랜치 보호(필수 검사 `Apply Ready` 하나, PR 필수, 승인 1명). 인프라 리드 기초 작업이 끝나고 팀원 착수 직전에 적용합니다(CodeRabbit은 리뷰 한도 때문에 필수로 걸지 않습니다).
+> - `dev` 브랜치 보호 적용 완료: PR 필수, 승인 1명, 필수 검사 `Apply Ready`. 2026-11-29에 룰셋으로 옮겼습니다(decisions.md "룰셋 분리(리뷰·plan 게이트)". CodeRabbit은 리뷰 한도 때문에 필수로 걸지 않습니다).
 > - plan 역할은 `kms:Decrypt`를 거부합니다. 설계상 앱 시크릿(SecureString)은 값 관리 대상이 아니고(requirements.md Secret_Parameter, design.md "값 소유 resource로 만들지 않는다"), IAM-03이 import하는 `/boaz/infra/*` 12개는 String이라 복호화가 필요 없습니다. 앱 시크릿을 `aws_ssm_parameter`로 import하면 plan이 권한 오류로 실패하고 안전 게이트(G2)도 막습니다. 존재·타입 확인 방법은 `docs/wbs/22-iam.md` IAM-03을 참고합니다.
 
 | 규모 | 선행 | 차단 결정 | Phase | tasks.md | GitHub 이슈 |

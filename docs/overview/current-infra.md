@@ -3,7 +3,7 @@
 BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의 **현재 AWS 인프라 구성**을 정리한 문서입니다.
 
 - 성격: 현행 상태(as-is). "지금 무엇이 어떻게 구성되어 있는가"만 담습니다.
-- 기준: 2026-09-23 AWS 읽기 전용 조사(`docs/records/inventory.md`)
+- 기준: 2026-09-23 AWS 읽기 전용 조사(`docs/records/inventory.md`). 그 뒤 바뀐 것으로 확인한 항목은 바뀐 날짜를 함께 적습니다.
 - 자원 ID(VPC·서브넷·보안 그룹·인스턴스·CloudFront 배포 ID 등), 계정 ID, 개인 IP는 이 문서에 적지 않습니다. 필요하면 `docs/records/inventory.md` 또는 AWS에서 직접 조회합니다.
 - Terraform 이전 방법은 `docs/overview/migration-plan.md`와 `docs/wbs/`에 있습니다. 이번 이전은 현행 구조를 그대로 코드로 옮기는 작업이라, 이 문서의 구성은 이전 전후가 같습니다.
 
@@ -15,7 +15,7 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 |---|---|
 | 리전 | `ap-northeast-2`(서울). CloudFront 인증서·WAF만 `us-east-1` |
 | 운영 도메인 | `bigdataboaz.com` (`www`, `api`, `admin`) |
-| IaC | 없음(콘솔 + 셸 스크립트로 운영) |
+| IaC | Terraform으로 이전 중. network·iam·params·storage·deploy는 import 완료, obs는 일부 적용, compute·database·cdn은 apply 전(`docs/records/import-log.md`). 시즌 전환은 셸 스크립트로 운영 |
 
 ---
 
@@ -57,10 +57,10 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 | `prod-alb-to-ec2-sg` | TCP 8080 ← `boaz-alb-sg` |
 | `prod-ec2-to-rds-sg` | 없음(RDS 접근용 출발지로 사용, 아웃바운드는 RDS 3306만) |
 | `prod-rds-sg` | TCP 3306 ← `prod-ec2-to-rds-sg` |
-| `prod-ssh-sg` | TCP 22 ← 운영진 개인 IP 2개(`/32`) |
+| `prod-ssh-sg` | TCP 22 ← 운영진 개인 IP 1개(`/32`, 2026-10-26 재조사) |
 
 - CloudFront 관리형 prefix list는 모든 CloudFront 배포를 포함합니다. BOAZ 배포에서 온 요청만 받는 오리진 보호는 아직 없습니다.
-- SSH는 IP 2개로만 제한되어 있습니다. EC2 롤에 Session Manager 권한이 있어 SSH 대신 Session Manager로 바꾸는 것을 검토 중입니다(`docs/records/decisions.md`).
+- SSH는 허용한 개인 IP에서만 접속할 수 있습니다. EC2 롤에 Session Manager 권한이 있지만 현행 SSH 방식을 유지하기로 했습니다(2026-10-02, `docs/records/decisions.md` "SSH 접근 방식"). Session Manager 전환은 별도 PR로 합니다.
 - 평시에 ALB는 없지만 `boaz-alb-sg`, `prod-alb-to-ec2-sg`는 시즌에 다시 쓰기 위해 상시 유지합니다.
 
 ---
@@ -130,8 +130,8 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 | 배포 | Alias | Origin | 비고 |
 |---|---|---|---|
 | api | `api.bigdataboaz.com` | EC2-A 퍼블릭 DNS, port 8080 | 캐시 끔, WAF 연결 |
-| www | `www.bigdataboaz.com` | `boaz-prod-frontend` S3 | SPA 오류 응답(403·404 → `/index.html`), WAF 연결 |
-| admin | `admin.bigdataboaz.com` | `boaz-prod-frontend-admin` S3 | 오류 응답 설정 없음, WAF 연결 |
+| www | `www.bigdataboaz.com` | `boaz-prod-frontend` S3 | SPA 경로는 CloudFront Function `boaz-prod-www-spa-rewrite`로 처리(2026-12-07 오류 응답 제거), WAF 연결 |
+| admin | `admin.bigdataboaz.com` | `boaz-prod-frontend-admin` S3 | SPA 오류 응답(403·404 → `/index.html`)과 보안 헤더 정책(2026-11-27 추가), WAF 연결 |
 
 - api 배포는 origin이 하나이며 평시 EC2-A ↔ 시즌 ALB로 교체됩니다.
 - 접근 로그는 꺼져 있습니다.
@@ -190,7 +190,7 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 | 인프라 식별자 `/boaz/infra/*` | 12개 | `EC2_B_ID`, `EC2_A_DOMAIN`, `EC2_A_PORT`, `CLOUDFRONT_DIST_ID`, `RDS_IDENTIFIER`, `S3_BUCKET`, `CODEDEPLOY_APP`, `CODEDEPLOY_GROUP`, `TARGET_GROUP_ARN`, `ALB_SG_ID`, `ALB_SUBNETS`, `ALB_PORT` |
 | 앱 시크릿(루트 경로) | 14개 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `S3_*_BUCKET_NAME`, `KAKAO_*`, `GOOGLE_*`, `NAVER_*`, `SWAGGER_*` |
 
-- 앱 시크릿 값은 조회하지 않았습니다. 비밀값 6개는 SecureString, `DB_URL`·`DB_USERNAME`은 일반 문자열입니다(전환 여부 결정 대기).
+- 앱 시크릿 값은 조회하지 않았습니다. SecureString 8개, 일반 문자열 6개입니다. `DB_URL`·`DB_USERNAME`은 2026-11-08에 SecureString으로 전환했습니다.
 
 ---
 
