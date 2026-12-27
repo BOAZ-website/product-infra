@@ -53,6 +53,7 @@ aws ec2 wait instance-running --instance-ids "$EC2_B_ID"
 ```bash
 redeploy_last_success() {
   local last_deploy_id bundle_bucket bundle_key
+  DEPLOYMENT_ID=""
   last_deploy_id=$(aws deploy get-deployment-group \
     --application-name "$CODEDEPLOY_APP" --deployment-group-name "$CODEDEPLOY_GROUP" \
     --query 'deploymentGroupInfo.lastSuccessfulDeployment.deploymentId' --output text) || return 1
@@ -83,6 +84,7 @@ redeploy_last_success
 
 - 재배포 성공 판정은 CodeDeploy ValidateService 훅(`/actuator/health` 200 확인)을 그대로 씀(decisions.md "EC2-B 기동·재배포 연동")
 - 재배포 명령이나 성공 대기가 실패하면 등록 단계로 이동하지 않음
+- 함수는 시작할 때 이전 `DEPLOYMENT_ID`를 비움. 실행 뒤에도 비어 있으면 이번 배포가 만들어지지 않은 것임. 2-1로 가지 않고 오류 원인을 확인함
 
 ### 2-1. 인스턴스별 배포 결과 확인
 

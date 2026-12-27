@@ -223,7 +223,8 @@ aws ec2 describe-instances \
 
 1. 출력이 EC2-B 하나인지 확인함. 아니면 재배포하지 않음
 2. `season-runbook.md` 2단계 코드 블록을 실행함. 블록의 마지막 줄이 재배포를 바로 시작하므로 1번을 확인하기 전에 붙여 넣지 않음
-3. 명령이 실패로 끝나도 `season-runbook.md` 2-1의 명령으로 결과를 확인함. 대상이 EC2-B 하나이고 `Succeeded`여야 9-3으로 감
+3. `echo "[$DEPLOYMENT_ID]"`로 이번 배포 ID를 확인함. 비어 있으면 배포가 만들어지지 않은 것이므로 9-3으로 가지 않고 9-7을 따름
+4. 배포 ID가 있으면 명령이 실패로 끝났더라도 `season-runbook.md` 2-1의 명령으로 결과를 확인함. 대상이 EC2-B 하나이고 `Succeeded`여야 9-3으로 감
 
 - 미검증(리허설에서 확인): EC2-A의 태그를 뗀 상태에서 EC2-B만 배포되는지
 - 미검증(리허설에서 확인): 재배포 시간 상한. 정하기 전에는 인프라 담당과 PM이 중단 시점을 판단함
@@ -277,7 +278,7 @@ aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
 
 - api 도메인 경유 로그인과 조회가 정상인지 확인함
 - 고정 IP가 붙은 서버의 `/var/log/boaz/application.log`에 방금 보낸 요청이 남는지 SSM 세션에서 확인함(투입 뒤에는 EC2-B, 되돌린 뒤에는 EC2-A)
-- 헬스체크 경보(`boaz-prod-api-health-check-failed`)가 해소되는지 확인함
+- 헬스체크 경보(`boaz-prod-api-health-check-failed`)가 있으면 해소되는지 확인함. obs apply 전이라 경보가 없으면 위 두 확인으로 판단함
 - 결과와 시각을 장애 이슈에 남김
 
 ### 9-6. 되돌리기
@@ -293,7 +294,7 @@ aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
   --query 'Addresses[0].InstanceId' --output text
 ```
 
-3. 9-5를 다시 함. 정상이 아니면 4번을 하지 않고 9-7을 따름
+3. 9-5를 다시 함. 정상이 아니면 4번을 하지 않고 9-7의 "되돌린 뒤 사용자 확인 실패"를 따름
 4. EC2-A에 `app` 태그를 다시 붙이고, EC2-B의 태그를 떼고 중지함. 고정 IP가 EC2-A에 없으면 아무것도 하지 않음
 
 ```bash
@@ -327,8 +328,11 @@ aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
 | 고정 IP를 옮기기 전(9-1~9-3 실패, 9-4 출력이 EC2-B가 아님). 아래 대안을 쓰는 경우는 제외 | 9-6의 4번을 실행해 태그와 EC2-B 전원을 되돌림. EC2-A 복구를 계속함 |
 | 고정 IP를 옮긴 뒤 EC2-B가 비정상이고 EC2-A는 `UP` | 9-6을 1번부터 따름 |
 | 고정 IP를 옮긴 뒤 두 서버가 모두 비정상 | 고정 IP와 EC2-B를 그대로 둠. EC2-B를 중지하지 않고 다음 행동을 인프라 담당과 PM이 정함 |
+| 되돌린 뒤 사용자 확인 실패(고정 IP는 EC2-A) | EC2-B를 중지하지 않고 9-3으로 상태를 다시 확인함. EC2-B가 `UP`이고 투입 중 9-5를 통과했으면 9-4로 고정 IP를 EC2-B에 다시 옮기고 9-5를 확인함. 그 밖의 경우(EC2-B 상태를 확인할 수 없는 경우 포함)는 고정 IP를 EC2-A에 두고 다음 행동을 인프라 담당과 PM이 정함 |
 
 - 모든 경우에 PM에게 알리고 장애 이슈에 시각과 상태를 남김
+- 고정 IP를 EC2-B에 다시 옮긴 뒤에는 EC2-A의 원인을 찾기 전에 되돌리기를 다시 하지 않음
+- 미검증(리허설에서 확인): 고정 IP를 뗀 EC2-B에 새 공인 IP가 붙어 SSM 세션이 다시 열리는지
 - 정리가 끝날 때까지 9-0의 배포·apply 금지를 유지함
 - 대안(미검증): 9-3은 통과했지만 고정 IP 이동이 실패하면 CloudFront api 원본을 EC2-B의 퍼블릭 DNS(포트 8080)로 바꿀 수 있음(`scripts/season/cf_set_origin.py`). 보호 자원 변경이라 PM 승인을 먼저 받음. 고정 IP 이동보다 전파에 시간이 더 걸리지만 EC2-A의 공인 IP는 유지됨
   - 원본이 EC2-B인 동안에는 고정 IP가 EC2-A에 있어도 9-6의 4번을 실행하지 않음. 실행하면 사용 중인 EC2-B가 중지됨. 원본을 EC2-A로 되돌리고 9-5를 통과한 뒤 실행함
