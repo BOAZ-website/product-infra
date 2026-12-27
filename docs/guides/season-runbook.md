@@ -26,6 +26,8 @@ Terraform 전환 이후에는 이 런북이 기본 절차임. `scripts/season/`�
 - 설정 값 불러오기. `/boaz/infra/*`는 String 파라미터라 복호화하지 않음(`season-up.sh` 0단계와 같음)
 
 ```bash
+# Windows Git Bash가 /boaz/... 를 Windows 경로로 바꾸는 것을 막음(다른 환경에서는 영향 없음)
+export MSYS_NO_PATHCONV=1
 export AWS_PROFILE='<관리자 프로필>' AWS_REGION=ap-northeast-2
 
 ssm_get() {
@@ -53,6 +55,7 @@ aws ec2 wait instance-running --instance-ids "$EC2_B_ID"
 ```bash
 redeploy_last_success() {
   local last_deploy_id bundle_bucket bundle_key
+  DEPLOYMENT_ID=""
   last_deploy_id=$(aws deploy get-deployment-group \
     --application-name "$CODEDEPLOY_APP" --deployment-group-name "$CODEDEPLOY_GROUP" \
     --query 'deploymentGroupInfo.lastSuccessfulDeployment.deploymentId' --output text) || return 1
@@ -83,6 +86,7 @@ redeploy_last_success
 
 - 재배포 성공 판정은 CodeDeploy ValidateService 훅(`/actuator/health` 200 확인)을 그대로 씀(decisions.md "EC2-B 기동·재배포 연동")
 - 재배포 명령이나 성공 대기가 실패하면 등록 단계로 이동하지 않음
+- 함수는 시작할 때 이전 `DEPLOYMENT_ID`를 비움. 실행 뒤에도 비어 있으면 이번 배포가 만들어지지 않은 것임. 2-1로 가지 않고 오류 원인을 확인함
 
 ### 2-1. 인스턴스별 배포 결과 확인
 
