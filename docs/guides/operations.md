@@ -7,7 +7,8 @@
 - `envs/prod` 운영 중 룰셋·머지 게이트, hotfix, 동결 기간 hotfix, 동결 해제 뒤 첫 apply, drift 점검, state 잠금 고착 해제, state 복구, RDS 여유 메모리 경보 대응의 기준 절차를 정함
 - 이 문서가 운영 기준임. 아래 문서와 내용이 다르면 이 문서를 따름
   - `import-procedure.md` "2. apply 순서 규칙": import 그룹 작업 중 머지·apply 순서와 잠금 요약. 잠금 해제·state 복구는 이 문서 5·6절이 기준
-  - `season-runbook.md`: 시즌 전환(season-up/down) 실행 단계. 동결 기간 규칙은 이 문서 3절이 기준
+  - `season-runbook.md`: 시즌 전환(season-up/down) 실행 단계. 동결의 정의와 기간은 engineering-playbook `products/infra.md` "동결", 동결 중 예외 처리는 이 문서 3절이 기준
+- 9절은 평시(시즌 밖)에 EC2-A를 쓸 수 없을 때 예비 서버(EC2-B)를 투입하는 절차임(검증 전 초안)
 - 실행 주체: apply 권한자(Admin 그룹 운영진 중 apply를 맡은 사람). apply 권한자는 2명이며 실행과 확인은 서로 다른 사람이 맡음
 - 계정 ID·자원 ID·ARN·IP는 `docs/records/` 밖에 적지 않음
 
@@ -15,12 +16,12 @@
 
 | 룰셋 | 대상 | 내용 | 우회 |
 | --- | --- | --- | --- |
-| dev 리뷰 | dev | PR 필수, 승인 1명, 새 커밋 시 승인 무효화, code owner 리뷰, 대화 해결, merge commit만, 필수 검사 `repo-rule-keeper`, 강제 push·삭제 금지 | `master` 팀(PR 머지 때만) |
-| main 리뷰 | main | 위와 같음, 필수 검사 `repo-rule-keeper (main)` | `master` 팀(PR 머지 때만) |
+| dev 리뷰 | dev | PR 필수, 승인 1명, 새 커밋 시 승인 무효화, code owner 리뷰, 대화 해결, merge commit만, 필수 검사 `repo-rule-keeper`, 강제 push·삭제 금지 | 없음 |
+| main 리뷰 | main | 위와 같음. 단, code owner 리뷰는 요구하지 않음. 필수 검사 `repo-rule-keeper (main)` | 없음 |
 | dev plan 게이트 | dev | 필수 검사 `Apply Ready`(출처 GitHub Actions), strict(최신 브랜치 요구) 켬, code owner 리뷰 필수(승인 수 0, code owner만), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
-| main plan 게이트 | main | 필수 검사 `Apply Ready`, strict 끔(apply 직전 재plan·게이트가 대신함), code owner 리뷰 필수(승인 수 0, code owner만), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
+| main plan 게이트 | main | 필수 검사 `Apply Ready`, strict 끔(apply 직전 재plan·게이트가 대신함), code owner 리뷰는 요구하지 않음(장애 hotfix를 봇이 승인할 수 있게 함, engineering-playbook 결정 0036), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
 
-- 동작: 팀원은 승인 1명 + `Apply Ready` 통과가 필요함. `master`는 승인 없이 머지할 수 있으나 `Apply Ready`는 반드시 통과해야 함. CI 장애로 `Apply Ready`가 돌지 못하면 누구도 머지할 수 없음
+- 동작: `master`를 포함한 모든 팀원은 승인 1명 + `Apply Ready` 통과가 필요함. CI 장애로 `Apply Ready`가 돌지 못하면 누구도 머지할 수 없음
 
 - `Apply Ready`는 `ci.yml`의 `apply-ready` 잡. `pull_request`(base dev·main)에서만 실행되고, sensitive·gitleaks·fmt·validate·tflint·python-tests·plan이 모두 성공해야 통과함. plan 잡의 안전 게이트가 보호 자원(RDS, S3, CloudFront) 삭제·교체를 막음. `terraform apply`는 실행하지 않으며 apply는 관리자가 따로 실행함
 - `ci.yml`에서 `Apply Ready`를 조건부로 건너뛰게 바꾸지 않음(건너뛴 필수 검사는 통과로 처리됨)
@@ -29,9 +30,8 @@
   1. plan 게이트 룰셋 우회 주체 없음
   2. `Apply Ready` 미통과 PR은 `master`도 머지 불가
   3. strict는 dev에만 걸려 있음
-- 게이트 변경 운영 규칙(2026-11-29 범위 확대): `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있음. Terraform 코드(`data "external"`은 plan 때 임의 프로그램을 실행할 수 있고 같은 잡에서 게이트 스크립트를 덮어쓸 수 있음), `scripts/` 새 파일(모듈 이름 가로채기), `tests/`·`pyproject.toml`·`pytest.ini`·`.gitleaks.toml`·`.tflint.hcl`·lock 파일 변경으로도 `Apply Ready`를 무력화할 수 있음. 따라서 code owner 범위는 문서를 뺀 모든 파일임. CODEOWNERS는 `*`가 현 기수 엔지니어 팀(26&27기 `2nd-infra`, 27&28기 `3rd-engineer`, 28&29기 `4th-engineer`), `/docs/`·`*.md`는 code owner 없음, `/.github/`는 md 포함 다시 보호함. plan 게이트 룰셋의 code owner 리뷰 필수로 GitHub가 강제하므로 인프라 코드·설정 PR은 `master`도 엔지니어 팀 다른 구성원의 승인이 필요함. 작성자 본인 승인은 인정되지 않음. `master` 우회는 문서만 바꾼 PR에서만 실질적으로 쓰임. 일반 팀원은 승인 1명 + `Apply Ready`로 변동 없음. 머지 뒤 감사 로그를 확인해도 됨
+- 게이트 변경 운영 규칙(2026-11-29 범위 확대): `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있음. Terraform 코드(`data "external"`은 plan 때 임의 프로그램을 실행할 수 있고 같은 잡에서 게이트 스크립트를 덮어쓸 수 있음), `scripts/` 새 파일(모듈 이름 가로채기), `tests/`·`pyproject.toml`·`pytest.ini`·`.gitleaks.toml`·`.tflint.hcl`·lock 파일 변경으로도 `Apply Ready`를 무력화할 수 있음. 따라서 code owner 범위는 문서를 뺀 모든 파일임. CODEOWNERS는 `*`가 현 기수 엔지니어 팀(26&27기 `2nd-infra`, 27&28기 `3rd-engineer`, 28&29기 `4th-engineer`), `/docs/`·`*.md`는 code owner 없음, `/.github/`는 md 포함 다시 보호함. `dev` 룰셋의 code owner 리뷰 필수로 GitHub가 강제하므로 `dev` 대상 인프라 코드·설정 PR은 `master`도 엔지니어 팀 다른 구성원의 승인이 필요함. 작성자 본인 승인은 인정되지 않음. 머지 뒤 감사 로그를 확인해도 됨
 - 기수 이관 필수 절차: CODEOWNERS의 엔지니어 팀 이름 전체를 새 기수 엔지니어 팀으로 바꿈(26&27기 `2nd-infra` → 27&28기 `3rd-engineer` → 28&29기 `4th-engineer` → 이후 번호 1씩 증가). `.github/CODEOWNERS`를 고치는 PR로 하며, 새 팀에 이 저장소 쓰기 권한을 먼저 줌(engineering-playbook `org/handover.md` "부여와 회수 절차" 5-1)
-- 우회 머지 규칙: `master`가 승인 없이 머지하면 PR에 `우회 사유:` 댓글을 남기고 영업일 2일 안에 사후 리뷰를 받음
 - 비상 절차: 서비스운영팀장 부재 시 다른 Owner는 리뷰 룰셋만 잠시 고칠 수 있고 plan 게이트 룰셋은 고치지 않음
 - 후속 과제(시즌 뒤)
   - `plan_gate.py`가 잡지 못하는 in-place 위험(IAM 권한 확대, 보안 그룹 개방 등)의 보안 스캔·규칙 추가
@@ -52,7 +52,7 @@
 
 ## 3. 동결 기간 인프라 hotfix (A)
 
-- 동결 기간: season-up 둘째 주부터 season-down 후 3일까지(이번 시즌은 `envs/prod` apply 금지가 2026-11-30부터이고 시즌 동결이 2026-12-07부터이므로 가장 이른 2026-11-30을 시작일로 봄. 근거: `docs/records/decisions.md` "2026-12 시즌 apply 금지 유예", `docs/wbs/01-schedule.md` 12월 시즌 일정. 시즌 동결 2026-12-07은 같은 문서와 `docs/records/2026-12-season-readiness.md`). `envs/prod` 일반 apply·import·설정 변경 금지
+- 동결 기간: 정의와 기간은 engineering-playbook `products/infra.md` "동결"을 따름. 동결은 운영진의 서류 평가가 끝날 때까지 이어지고, 실제 착수일은 `docs/records/decisions.md`에 적음(28기는 2026-12-29부터). 시작일은 시즌 이슈를 따름(이번 시즌은 `envs/prod` apply 금지가 2026-11-30부터이고 시즌 동결이 2026-12-07부터이므로 가장 이른 2026-11-30을 시작일로 봄. 근거: `docs/records/decisions.md` "2026-12 시즌 apply 금지 유예", `docs/wbs/01-schedule.md` 12월 시즌 일정. 시즌 동결 2026-12-07은 같은 문서와 `docs/records/2026-12-season-readiness.md`). `envs/prod` 일반 apply·import·설정 변경 금지
 - 동결 중 허용: 장애 복구, season-up/down 런북, 코드·PR 준비
 - 대상: 심각도 높음, 지원·접수 기능 중단, 또는 모집 기간에 지원서 제출·임시저장을 눈에 띄게 느리게 만드는 성능 저하(제출이 완료되더라도 포함. 해당 여부는 PM이 판단하고, 응답 시간 수치 기준은 응답 시간 경보(#131)를 만든 뒤 시즌 뒤에 정함). 불명확하면 한 단계 높게 봄
 - 승인: PM 1명 + apply 권한자 1명(실행자와 다른 사람). 콘솔 선조치는 PM에게 알린 뒤 진행하고 승인은 사후 기록함. 미충족이면 동결 해제 뒤로 미루고 PR만 준비함
@@ -149,3 +149,218 @@
 - 1번 표는 시즌마다 새로 만들고, 그 시즌 기록에만 둠. 이 절에는 PR 번호를 적지 않음
 - 동결 중 콘솔로 선조치한 변경(3절)은 사후 PR로 이미 코드에 들어왔어야 함. 표를 만들 때 사후 PR이 빠진 콘솔 변경이 있는지 함께 확인함
 
+## 9. 평시 예비 서버(EC2-B) 투입
+
+> 검증 전 초안임. 리허설(#278) 전에는 실제 장애에서 이 절차를 단독 근거로 쓰지 않고 인프라 담당과 PM이 함께 판단함
+
+평시에는 EC2-B가 중지 상태이고 CloudFront api 원본은 EC2-A(포트 8080)임. EC2-A가 복구되지 않을 때 EC2-B를 켜고 EC2-A의 고정 IP(Elastic IP)를 EC2-B로 옮기는 절차임. api 원본이 ALB인 시즌 구성에서는 쓰지 않음
+
+- api 원본 주소는 고정 IP에서 나온 퍼블릭 DNS라, 고정 IP를 옮기면 CloudFront 설정을 바꾸지 않아도 요청이 EC2-B로 감
+- 고정 IP 이동은 Terraform이 아니라 CLI로 함. 옮길 때마다 연결 ID가 바뀌므로 9-6의 5번 정리가 필요함
+- 어느 단계든 통과하지 못하면 다음 단계로 가지 않고 9-7을 따름
+- 코드 블록은 하나씩 실행하고 결과를 확인한 뒤 다음으로 감
+
+리허설에만 적용하는 조건
+
+- 시험 등급은 PM이 #278에서 확정함. playbook `process/incident.md`가 금지(C)하는 보호 리소스(RDS, S3, CloudFront)에 고정 IP는 없어 B로 볼 수 있으나, 이 저장소는 고정 IP와 연결을 보호 자원으로 다룸(`scripts/plan_gate.py` G1)
+- `compute`·`cdn` import가 끝나고 plan이 "No changes"인 상태에서 시작함
+
+### 9-0. 투입 판단
+
+- 투입 조건: 원인이 EC2-A 서버에 있다고 판단했고, 직전 배포 되돌리기, 앱 재시작, 서버 재시작으로 복구되지 않거나 EC2-A 복구가 불가능한 경우. 투입 전에 PM에게 알림
+- 투입하지 않는 경우: DB 장애나 배포 번들 자체의 문제. EC2-B도 같은 DB와 마지막 성공 번들을 쓰므로 같은 이유로 실패함
+- 9-6을 마칠 때까지 backend `main` 머지와 수동 배포 금지(`cd.yml`이 `main` CI 완료 시 자동 배포함)
+- 9-6을 마칠 때까지 `envs/prod` apply 금지(EC2-B가 중지되거나 고정 IP가 EC2-A로 돌아갈 수 있음)
+- 보안 그룹을 임시로 열지 않음
+- 투입 시각·근거·승인자·실행한 명령을 장애 이슈와 `docs/records/decisions.md`에 남기고, playbook `process/incident.md`의 운영 변경 기록 규칙을 따름. 동결 기간이면 3절 승인(PM 1명 + apply 권한자 1명)도 따름
+- 명령은 저장소 루트에서 실행함. 9-3에는 로컬 `session-manager-plugin`과 MFA 세션 자격 증명이 필요함
+- 아래 블록으로 값을 불러옴. `<관리자 프로필>`만 직접 바꿈. 새 터미널을 열면 이 블록부터 다시 실행함(고정 IP를 옮긴 뒤에도 동작함)
+
+```bash
+# Windows Git Bash가 /boaz/... 를 Windows 경로로 바꾸는 것을 막음(다른 환경에서는 영향 없음)
+export MSYS_NO_PATHCONV=1
+export AWS_PROFILE='<관리자 프로필>' AWS_REGION=ap-northeast-2
+
+ssm_get() {
+  aws ssm get-parameter --name "/boaz/infra/$1" --query "Parameter.Value" --output text
+}
+EC2_B_ID=$(ssm_get "EC2_B_ID")
+CODEDEPLOY_APP=$(ssm_get "CODEDEPLOY_APP")
+CODEDEPLOY_GROUP=$(ssm_get "CODEDEPLOY_GROUP")
+EC2_A_ID=$(aws ec2 describe-instances \
+  --filters "Name=tag:Name,Values=boaz-api-prod-A" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+  --query 'Reservations[].Instances[].InstanceId' --output text)
+# 고정 IP는 EC2-A와 EC2-B 중 어느 쪽에 붙어 있어도 찾음
+EIP_ALLOC_ID=$(aws ec2 describe-addresses --filters "Name=instance-id,Values=$EC2_A_ID,$EC2_B_ID" \
+  --query 'Addresses[].AllocationId' --output text)
+echo "A=[$EC2_A_ID] B=[$EC2_B_ID] 고정 IP=[$EIP_ALLOC_ID]"
+```
+
+- 대괄호 안의 값이 각각 1개여야 함. 비었거나 2개 이상이면 9-1로 가지 않음. 출력은 공개 이슈에 붙이지 않음
+- EC2-A가 삭제된(terminated) 경우는 이 절의 범위 밖임. 고정 IP 할당 ID는 `docs/records/inventory.md`에서 확인하고, 진행 방법은 인프라 담당과 PM이 정함
+
+### 9-1. 기동
+
+`season-runbook.md` 1단계와 같음
+
+```bash
+aws ec2 create-tags --resources "$EC2_B_ID" --tags "Key=app,Value=boaz-api"
+aws ec2 start-instances --instance-ids "$EC2_B_ID" > /dev/null
+aws ec2 wait instance-running --instance-ids "$EC2_B_ID"
+```
+
+- EC2-B 서브넷은 공인 IP 자동 부여가 켜져 있어(`modules/network/vpc.tf`) 기동하면 공인 IP가 붙음. NAT가 없어 공인 IP가 없으면 외부 통신이 안 되고 9-2와 9-3을 할 수 없음. 시즌에 EC2-B 배포가 성공한 기록이 있어 외부 통신은 확인됨
+- EC2-A는 가용 영역 2a, EC2-B는 2c에 있음(`docs/records/inventory.md`)
+
+### 9-2. 마지막 성공 번들 재배포
+
+배포 대상은 `app=boaz-api` 태그가 붙은 서버 전체임(`modules/deploy/main.tf`). EC2-A에 태그가 남아 있으면 EC2-A 배포가 먼저 실패해 EC2-B까지 배포되지 않거나, 살아 있는 EC2-A의 앱이 중지될 수 있음. 그래서 EC2-A의 태그를 먼저 뗌(9-6에서 다시 붙임)
+
+```bash
+aws ec2 delete-tags --resources "$EC2_A_ID" --tags "Key=app,Value=boaz-api"
+
+# 배포 대상 확인: 출력이 EC2_B_ID 하나와 같아야 함(중지된 서버도 대상이 되므로 함께 조회함)
+aws ec2 describe-instances \
+  --filters "Name=tag:app,Values=boaz-api" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+  --query 'Reservations[].Instances[].InstanceId' --output text
+```
+
+1. 출력이 EC2-B 하나인지 확인함. 아니면 재배포하지 않음
+2. `season-runbook.md` 2단계 코드 블록을 실행함. 블록의 마지막 줄이 재배포를 바로 시작하므로 1번을 확인하기 전에 붙여 넣지 않음
+3. `echo "[$DEPLOYMENT_ID]"`로 이번 배포 ID를 확인함. 비어 있으면 배포가 만들어지지 않은 것이므로 9-3으로 가지 않고 9-7을 따름
+4. 배포 ID가 있으면 명령이 실패로 끝났더라도 `season-runbook.md` 2-1의 명령으로 결과를 확인함. 대상이 EC2-B 하나이고 `Succeeded`여야 9-3으로 감
+
+- 미검증(리허설에서 확인): EC2-A의 태그를 뗀 상태에서 EC2-B만 배포되는지
+- 미검증(리허설에서 확인): 재배포 시간 상한. 정하기 전에는 인프라 담당과 PM이 중단 시점을 판단함
+
+### 9-3. EC2-B 직접 확인
+
+8080 포트는 CloudFront·ALB에서만 열려 있어 외부에서 부를 수 없음. SSM 세션으로 EC2-B 안에서 확인함
+
+```bash
+# PingStatus가 Online이어야 세션을 열 수 있음
+aws ssm describe-instance-information \
+  --filters "Key=InstanceIds,Values=$EC2_B_ID" \
+  --query 'InstanceInformationList[0].PingStatus' --output text
+```
+
+```bash
+aws ssm start-session --target "$EC2_B_ID"
+```
+
+세션이 열린 뒤 그 안에서 실행함
+
+```bash
+hostname
+curl -s localhost:8080/actuator/health
+```
+
+- 통과 기준: 응답에 `"status":"UP"`이 있음
+- 확인 뒤 `exit`로 세션을 끝내고 로컬 셸로 돌아옴
+- 통과한 뒤 EC2-B를 재기동했다면 다시 확인함
+- 미검증(리허설에서 확인): EC2-B에서 세션이 열리는지. 시즌에 EC2-B가 SSM에 상태를 보고한 기록은 있으나 세션을 연 기록은 EC2-A에만 있음
+- `scripts/check_ec2b_redeploy.py`는 쓰지 않음. R6(가장 최근 배포에서 EC2-A·B 모두 성공)이 이 절차와 맞지 않음
+
+### 9-4. 고정 IP 이동
+
+두 서버의 보안 그룹과 포트(8080)가 같아 다른 설정은 바꾸지 않음
+
+```bash
+aws ec2 associate-address --allocation-id "$EIP_ALLOC_ID" --instance-id "$EC2_B_ID" \
+  --allow-reassociation > /dev/null
+
+# 출력이 EC2_B_ID와 같아야 함
+aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
+  --query 'Addresses[0].InstanceId' --output text
+```
+
+- 옮기는 순간 EC2-A에서 처리 중이던 요청은 실패할 수 있음
+- EC2-B의 임시 공인 IP는 반납됨
+- 미검증(리허설에서 확인): 옮긴 뒤 api가 EC2-B로 응답하기까지 걸리는 시간, 켜져 있는 EC2-A에 새 공인 IP가 자동으로 붙는지
+
+### 9-5. 사용자 확인
+
+로컬 셸에서 실행함. 응답 코드가 200이고 본문에 `"status":"UP"`이 있어야 함
+
+```bash
+curl -i https://api.bigdataboaz.com/actuator/health
+```
+
+고정 IP가 붙은 서버(투입 뒤에는 EC2-B, 되돌린 뒤에는 EC2-A)에 9-3처럼 SSM 세션을 열고, 그 안에서 실행함. 끝내려면 `Ctrl+C`를 누름
+
+```bash
+sudo tail -n 50 -f /var/log/boaz/application.log
+```
+
+- 로그를 띄워 둔 채 홈페이지에서 로그인과 조회를 해 봄. 둘 다 정상이고 그 요청이 로그에 남아야 함
+- 로그는 개인정보가 있을 수 있어 공개 이슈에 붙이지 않음
+- 헬스체크 경보(`boaz-prod-api-health-check-failed`)가 있으면 해소되는지 확인함. obs apply 전이라 경보가 없으면 위 확인만으로 판단함
+- 결과와 시각을 장애 이슈에 남김
+
+### 9-6. 되돌리기
+
+1. EC2-A를 복구하고 9-3과 같은 방법(`--target "$EC2_A_ID"`)으로 `UP`인지 확인함. 확인하기 전에는 2번을 하지 않음
+   - EC2-A의 `PingStatus`가 `Online`이 아니면 공인 IP가 없어 SSM에 연결하지 못하는 것일 수 있음. EC2-A를 중지했다가 다시 시작해 새 공인 IP를 받은 뒤 확인함(미검증, 리허설에서 확인)
+2. 고정 IP를 EC2-A로 되돌림. 출력이 `EC2_A_ID`와 같아야 함
+
+```bash
+aws ec2 associate-address --allocation-id "$EIP_ALLOC_ID" --instance-id "$EC2_A_ID" \
+  --allow-reassociation > /dev/null
+aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
+  --query 'Addresses[0].InstanceId' --output text
+```
+
+3. 9-5를 다시 함. 정상이 아니면 4번을 하지 않고 9-7의 "되돌린 뒤 사용자 확인 실패"를 따름
+4. EC2-A에 `app` 태그를 다시 붙이고, EC2-B의 태그를 떼고 중지함. 고정 IP가 EC2-A에 없으면 아무것도 하지 않음
+   - 먼저 남은 배포가 없는지 확인함. 배포 그룹에 자동 롤백이 켜져 있어 9-2가 실패하면 롤백 배포가 새로 생길 수 있음
+
+```bash
+# 출력이 비어 있어야 함
+aws deploy list-deployments \
+  --application-name "$CODEDEPLOY_APP" --deployment-group-name "$CODEDEPLOY_GROUP" \
+  --include-only-statuses Created Queued InProgress \
+  --query 'deployments' --output text
+```
+
+   - 배포 ID가 나오면 끝날 때까지 기다렸다가 다시 확인함. 끝나지 않으면 아래 블록을 실행하지 않고 인프라 담당과 PM이 정함
+   - 출력이 비어 있으면 아래 블록을 실행함
+
+```bash
+OWNER=$(aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
+  --query 'Addresses[0].InstanceId' --output text)
+if [ -n "$EC2_A_ID" ] && [ "$OWNER" = "$EC2_A_ID" ]; then
+  aws ec2 create-tags --resources "$EC2_A_ID" --tags "Key=app,Value=boaz-api" &&
+    aws ec2 delete-tags --resources "$EC2_B_ID" --tags "Key=app,Value=boaz-api" &&
+    aws ec2 stop-instances --instance-ids "$EC2_B_ID" > /dev/null &&
+    aws ec2 wait instance-stopped --instance-ids "$EC2_B_ID" && echo "정리 완료"
+else
+  echo "고정 IP가 EC2-A에 없음. 태그와 전원을 바꾸지 않음" >&2
+fi
+```
+
+5. 고정 IP 연결 ID를 새 값으로 맞춤. 맞추기 전에는 `envs/prod` plan이 실패하거나 연결 추가가 나와 인프라 PR 머지가 막힐 수 있음(예상, 리허설에서 확인)
+
+```bash
+aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
+  --query 'Addresses[0].AssociationId' --output text
+```
+
+   - 공통: 그룹 값 `compute.eip_association_id`(`import-procedure.md`)와 `docs/records/inventory.md`를 새 값으로 고침
+   - `compute` import 뒤: 새 연결 ID로 state에 다시 import함
+6. `envs/prod` plan을 확인함. import 전이면 승인된 import 항목만, import 뒤면 "No changes"여야 함. 아니면 원인을 확인하기 전에 apply하지 않음
+
+### 9-7. 중단할 때
+
+| 상황 | 조치 |
+| --- | --- |
+| 고정 IP를 옮기기 전(9-1~9-3 실패, 9-4 출력이 EC2-B가 아님). 아래 대안을 쓰는 경우는 제외 | 9-6의 4번을 실행해 태그와 EC2-B 전원을 되돌림. EC2-A 복구를 계속함 |
+| 고정 IP를 옮긴 뒤 EC2-B가 비정상이고 EC2-A는 `UP` | 9-6을 1번부터 따름 |
+| 고정 IP를 옮긴 뒤 두 서버가 모두 비정상 | 고정 IP와 EC2-B를 그대로 둠. EC2-B를 중지하지 않고 다음 행동을 인프라 담당과 PM이 정함 |
+| 되돌린 뒤 사용자 확인 실패(고정 IP는 EC2-A) | EC2-B를 중지하지 않고 9-3으로 상태를 다시 확인함. EC2-B가 `UP`이고 투입 중 9-5를 통과했으면 9-4로 고정 IP를 EC2-B에 다시 옮기고 9-5를 확인함. 그 밖의 경우(EC2-B 상태를 확인할 수 없는 경우 포함)는 고정 IP를 EC2-A에 두고 다음 행동을 인프라 담당과 PM이 정함 |
+
+- 모든 경우에 PM에게 알리고 장애 이슈에 시각과 상태를 남김
+- 고정 IP를 EC2-B에 다시 옮긴 뒤에는 EC2-A의 원인을 찾기 전에 되돌리기를 다시 하지 않음
+- 미검증(리허설에서 확인): 고정 IP를 뗀 EC2-B에 새 공인 IP가 붙어 SSM 세션이 다시 열리는지
+- 정리가 끝날 때까지 9-0의 배포·apply 금지를 유지함
+- 대안(미검증): 9-3은 통과했지만 고정 IP 이동이 실패하면 CloudFront api 원본을 EC2-B의 퍼블릭 DNS(포트 8080)로 바꿀 수 있음(`scripts/season/cf_set_origin.py`). 보호 자원 변경이라 PM 승인을 먼저 받음. 고정 IP 이동보다 전파에 시간이 더 걸리지만 EC2-A의 공인 IP는 유지됨
+  - 원본이 EC2-B인 동안에는 고정 IP가 EC2-A에 있어도 9-6의 4번을 실행하지 않음. 실행하면 사용 중인 EC2-B가 중지됨. 원본을 EC2-A로 되돌리고 9-5를 통과한 뒤 실행함
