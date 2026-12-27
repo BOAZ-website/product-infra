@@ -111,6 +111,7 @@
 | AWS CLI | v2 | `aws login`을 쓰므로 2.32 이상 |
 | tflint | `v0.64.0`(최소 0.64.0) | ci.yml, `.tflint.hcl` |
 | Python | 3.12 | ci.yml Python Tests |
+| Node.js | 24 | `tests/static/test_www_spa_rewrite.py`가 CloudFront Function 코드를 `node`로 실행함. CI는 러너에 설치된 Node를 씀 |
 
 - 클론 후 1회: `git config core.hooksPath .githooks`
   - `pre-commit`: 민감 정보 검사(`scripts/check-sensitive.sh`)
@@ -666,7 +667,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 
 - 완료 기준 예외(5·7단계)
   - obs(OBS-01): 기존 자원 import가 없음. plan에 신규 생성(create)만 있고 변경·교체·삭제 0건
-  - CDN-02: import 11건과 변경(update) 2건만 있고 생성·교체·삭제 0건. 변경은 www 함수(#191 임시 로그·설명 문구 제거. apply하면 운영에 게시되므로 #191 로그 사용이 끝난 뒤 apply함)와 api 배포(설정값은 같고 sensitive 표시만 추가). plan 요약에서 api 배포 옆에 속성 이름이 나오면 실제 값이 바뀌거나 미정인 것이므로 멈춤. 요약은 www 함수의 바뀐 내용을 보여 주지 않으므로, apply 직전에 `aws cloudfront get-function --name <함수 이름> --stage LIVE <저장소 밖 파일 경로>`로 받은 운영 코드를 `modules/cdn/functions/www-spa-rewrite.js`와 `diff`해 차이가 #191 임시 로그뿐인지 확인함. 받은 파일은 되돌리기용으로 보관함
+  - CDN-02: import 11건과 변경(update) 2건만 있고 생성·교체·삭제 0건. 변경은 www 함수(#191 로그에서 가용성 점검 요청 제외, 주석·설명 문구 변경. apply하면 운영에 게시됨)와 api 배포(설정값은 같고 sensitive 표시만 추가). plan 요약에서 api 배포 옆에 속성 이름이 나오면 실제 값이 바뀌거나 미정인 것이므로 멈춤. 요약은 www 함수의 바뀐 내용을 보여 주지 않으므로, apply 직전에 `aws cloudfront get-function --name <함수 이름> --stage LIVE <저장소 밖 파일 경로>`로 받은 운영 코드를 `modules/cdn/functions/www-spa-rewrite.js`와 `diff`해 차이가 가용성 점검 요청 제외 조건과 주석뿐인지 확인함. 받은 파일은 되돌리기용으로 보관함
   - CDN-03: import된 CloudFront의 설정 변경. plan에 명세서가 정한 설정 변경(update)만 있고 교체·삭제 0건. PR 본문에 변경 항목을 적고 리뷰를 받은 뒤 머지함
   - CDN-03-01(WAF 규칙)은 코드가 아니라 콘솔로 적용하고 decisions.md에 기록함(WebACL은 참조만 하는 결정). 이 항목은 plan에 나오지 않음
   - 모든 경우에 apply 뒤 8단계 "No changes."는 같게 적용함
@@ -696,7 +697,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 - plan 출력에 비밀번호·시크릿 값이 보이는 경우. 출력을 어디에도 붙이지 않음
 - 시크릿을 조회해야만 진행되는 경우
 - 조사로 확정되지 않은 식별자를 써야 하는 경우(추정값 사용 금지)
-- 12월 시즌 동결 기간(2026-12-07부터 season-down 후 3일까지)이거나 2027-01 출결 기능 배포 주인 경우(OPS-03-04)
+- 12월 시즌 동결 기간(2026-12-07부터 운영진의 서류 평가가 끝날 때까지. 기준은 engineering-playbook `products/infra.md` "동결")이거나 2027-01 출결 기능 배포 주인 경우(OPS-03-04)
 
 멈추면 PR(PR이 없으면 티켓 이슈)에 상황을 적고 STA 담당·관리자·해당 그룹 담당이 함께 확인함. plan 원문 대신 PR CI 요약 코멘트의 자원 주소와 사유만 적음
 
@@ -810,6 +811,8 @@ unset TF_DATA_DIR
 tflint --init --config "$PWD/.tflint.hcl" && tflint --recursive --config "$PWD/.tflint.hcl"
 
 # Python 테스트. 가상 환경은 저장소 밖에 둠(.venv/는 gitignore 대상이 아님)
+# CloudFront Function 시험이 node를 실행함. 없으면 https://nodejs.org 에서 24 버전을 먼저 설치함
+node --version
 python3.12 -m venv ~/.venvs/boaz-infra
 ~/.venvs/boaz-infra/bin/pip install --require-hashes --no-deps -r tests/requirements.txt
 HYPOTHESIS_PROFILE=ci ~/.venvs/boaz-infra/bin/python -m pytest

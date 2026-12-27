@@ -5,7 +5,7 @@ name: CI
 # - PR에서만: envs/prod plan(GitHub OIDC, 읽기 전용 역할) → 요약을 PR 코멘트로 게시
 # - Apply Ready: 위 검사가 모두 성공해야 초록. 이 체크가 "apply 대상" 표시(STA-05-02)
 # 공개 저장소라 Actions 로그·코멘트는 누구나 본다. plan 원문·plan JSON은 출력·업로드하지 않는다.
-# 외부 액션은 커밋 SHA로 고정하고(주석은 버전), pull_request_target은 쓰지 않는다(STA-05-04).
+# 외부 액션은 커밋 SHA로 고정하고(주석은 버전), PR 코드를 받아 실행하므로 pull_request_target은 쓰지 않는다(STA-05-04).
 # apply / drift는 별도 workflow(STA-11·STA-12)에서 다룬다.
 
 on:
