@@ -64,7 +64,7 @@ OBS-01-05의 "기존 운영 자원은 변경하지 않음"은 OBS-01 import 단�
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
-| OBS-02-01 | CloudFront 접근 로그를 S3에 90일 보관 | 버킷 수명 주기 규칙에 90일 만료 설정 |
+| OBS-02-01 | CloudFront 접근 로그를 S3에 90일 보관. 대상 없음: 배포 3개가 Free 플랜이라 표준 로깅을 쓸 수 없음(`docs/records/decisions.md` "시즌 중 홈페이지 CDN 4xx 경보 apply 예외" 행). #217에서 닫음 | 해당 없음 |
 | OBS-02-02 | 대시보드 1개. 맨 위에 사용자 증상(가용성, 지연, WAF 차단)과 SLO, 그 아래 계층별 상세(CloudFront → WAF → 애플리케이션 → EC2 → RDS)를 둠. EC2 CPU 크레딧 포함. API별 오류 수·처리 시간은 Logs Insights 위젯으로 봄. 시즌 중 콘솔로 만들고 시즌 뒤 Terraform에 반영 | 대시보드 접속 시 위젯 정상 표시 |
 
 ---
