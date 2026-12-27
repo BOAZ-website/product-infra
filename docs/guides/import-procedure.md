@@ -8,7 +8,7 @@
 - 대상 독자: Phase 2 그룹 담당 팀원(Terraform 처음 쓰는 팀원 포함), PR 리뷰어, apply를 실행하는 관리자
 - 적용 티켓: OBS-01(신규 생성), NET-01, IAM-02, IAM-03, STO-01, CMP-01, CMP-02, RDB-01, CDN-01·CDN-02·CDN-03, DEP-01·DEP-02
 - 각 명세서(`docs/wbs/2x-*.md`)에는 그 그룹에만 해당하는 항목만 있음. 이 문서의 절차는 모든 그룹이 따름
-- 예외는 두 가지뿐임: obs는 기존 자원 import 없이 새로 만듦, CDN-03은 import된 자원의 설정을 바꿈(3절 완료 기준 참조)
+- 예외는 네 가지뿐임: obs는 기존 자원 import 없이 새로 만듦, CDN-02와 RDB-01은 import와 함께 정해진 update가 나옴, CDN-03은 import된 자원의 설정을 바꿈(3절 완료 기준 참조)
 - GitHub 이슈 본문의 체크리스트는 완료 조건임. 구현 순서는 3절, 코드 모양은 1-0-2절 예시가 기준임
 
 용어
@@ -667,6 +667,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 - 완료 기준 예외(5·7단계)
   - obs(OBS-01): 기존 자원 import가 없음. plan에 신규 생성(create)만 있고 변경·교체·삭제 0건
   - CDN-02: import 11건과 변경(update) 2건만 있고 생성·교체·삭제 0건. 변경은 www 함수(#191 임시 로그·설명 문구 제거. apply하면 운영에 게시되므로 #191 로그 사용이 끝난 뒤 apply함)와 api 배포(설정값은 같고 sensitive 표시만 추가). plan 요약에서 api 배포 옆에 속성 이름이 나오면 실제 값이 바뀌거나 미정인 것이므로 멈춤. 요약은 www 함수의 바뀐 내용을 보여 주지 않으므로, apply 직전에 `aws cloudfront get-function --name <함수 이름> --stage LIVE <저장소 밖 파일 경로>`로 받은 운영 코드를 `modules/cdn/functions/www-spa-rewrite.js`와 `diff`해 차이가 #191 임시 로그뿐인지 확인함. 받은 파일은 되돌리기용으로 보관함
+  - RDB-01: import 3건과 인스턴스 변경(update) 1건만 있고 생성·교체·삭제 0건. update는 AWS에 저장되지 않는 Terraform 전용 속성 3개(`skip_final_snapshot`, `final_snapshot_identifier`, `apply_immediately`)만 허용함. plan 요약에서 인스턴스 옆에 다른 속성 이름이 나오면 실제 DB 설정이 바뀌는 것이므로 멈춤
   - CDN-03: import된 CloudFront의 설정 변경. plan에 명세서가 정한 설정 변경(update)만 있고 교체·삭제 0건. PR 본문에 변경 항목을 적고 리뷰를 받은 뒤 머지함
   - CDN-03-01(WAF 규칙)은 코드가 아니라 콘솔로 적용하고 decisions.md에 기록함(WebACL은 참조만 하는 결정). 이 항목은 plan에 나오지 않음
   - 모든 경우에 apply 뒤 8단계 "No changes."는 같게 적용함
@@ -706,7 +707,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 
 - [ ] 수정 파일이 자기 그룹 파일(1절 표)과 `inventory.md`의 자기 그룹 부분뿐
 - [ ] 착수 기록(`import-log.md` `작업 중`)이 `dev`에 있음. `완료` 기록은 apply 뒤 작은 PR로 올림
-- [ ] PR CI plan 요약에 변경·교체·삭제가 0건(obs는 create만, CDN-02는 3절 예외의 update 2건만, CDN-03은 명세의 update만). 다른 그룹 자원이 나오지 않음(나오면 `dev` 변경 뒤 workflow 재실행 요청)
+- [ ] PR CI plan 요약에 변경·교체·삭제가 0건(obs는 create만, CDN-02는 3절 예외의 update 2건만, RDB-01은 3절 예외의 인스턴스 update 1건만, CDN-03은 명세의 update만). 다른 그룹 자원이 나오지 않음(나오면 `dev` 변경 뒤 workflow 재실행 요청)
 - [ ] 보호 대상 자원에 `prevent_destroy`가 있음
 - [ ] 코드에 시크릿 값, 계정 ID, 개인 IP, 자원 ID(`vpc-`·`subnet-`·`sg-`·`sgr-`·`i-`·`ami-`·CloudFront 배포 ID·Route53 영역 ID 등)가 없음. 자원 이름·`for_each` 키에도 없음
 - [ ] PR 본문에 plan 원문이 붙어 있지 않음
