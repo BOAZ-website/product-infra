@@ -167,7 +167,8 @@
 
 ### 9-0. 투입 판단
 
-- 투입 조건: 직전 배포 되돌리기, 앱 재시작, 서버 재시작으로 복구되지 않거나 EC2-A 복구가 불가능하다고 판단한 경우. 투입 전에 PM에게 알림
+- 투입 조건: 원인이 EC2-A 서버에 있다고 판단했고, 직전 배포 되돌리기, 앱 재시작, 서버 재시작으로 복구되지 않거나 EC2-A 복구가 불가능한 경우. 투입 전에 PM에게 알림
+- 투입하지 않는 경우: DB 장애나 배포 번들 자체의 문제. EC2-B도 같은 DB와 마지막 성공 번들을 쓰므로 같은 이유로 실패함
 - 9-6을 마칠 때까지 backend `main` 머지와 수동 배포 금지(`cd.yml`이 `main` CI 완료 시 자동 배포함)
 - 9-6을 마칠 때까지 `envs/prod` apply 금지(EC2-B가 중지되거나 고정 IP가 EC2-A로 돌아갈 수 있음)
 - 보안 그룹을 임시로 열지 않음
@@ -176,6 +177,8 @@
 - 아래 블록으로 값을 불러옴. `<관리자 프로필>`만 직접 바꿈. 새 터미널을 열면 이 블록부터 다시 실행함(고정 IP를 옮긴 뒤에도 동작함)
 
 ```bash
+# Windows Git Bash가 /boaz/... 를 Windows 경로로 바꾸는 것을 막음(다른 환경에서는 영향 없음)
+export MSYS_NO_PATHCONV=1
 export AWS_PROFILE='<관리자 프로필>' AWS_REGION=ap-northeast-2
 
 ssm_get() {
@@ -206,7 +209,8 @@ aws ec2 start-instances --instance-ids "$EC2_B_ID" > /dev/null
 aws ec2 wait instance-running --instance-ids "$EC2_B_ID"
 ```
 
-- 미검증(리허설에서 확인): 서브넷의 공인 IP 자동 부여 설정으로 EC2-B에 공인 IP가 붙는지. 붙지 않으면 외부 통신이 안 되어 9-2와 9-3을 할 수 없음
+- EC2-B 서브넷은 공인 IP 자동 부여가 켜져 있어(`modules/network/vpc.tf`) 기동하면 공인 IP가 붙음. NAT가 없어 공인 IP가 없으면 외부 통신이 안 되고 9-2와 9-3을 할 수 없음. 시즌에 EC2-B 배포가 성공한 기록이 있어 외부 통신은 확인됨
+- EC2-A는 가용 영역 2a, EC2-B는 2c에 있음(`docs/records/inventory.md`)
 
 ### 9-2. 마지막 성공 번들 재배포
 
@@ -254,7 +258,7 @@ curl -s localhost:8080/actuator/health
 - 통과 기준: 응답에 `"status":"UP"`이 있음
 - 확인 뒤 `exit`로 세션을 끝내고 로컬 셸로 돌아옴
 - 통과한 뒤 EC2-B를 재기동했다면 다시 확인함
-- 미검증(리허설에서 확인): EC2-B가 SSM에 등록되어 세션이 열리는지. 인스턴스 역할에는 `AmazonSSMManagedInstanceCore`가 붙어 있으나 세션을 실제로 연 기록은 없음
+- 미검증(리허설에서 확인): EC2-B에서 세션이 열리는지. 시즌에 EC2-B가 SSM에 상태를 보고한 기록은 있으나 세션을 연 기록은 EC2-A에만 있음
 - `scripts/check_ec2b_redeploy.py`는 쓰지 않음. R6(가장 최근 배포에서 EC2-A·B 모두 성공)이 이 절차와 맞지 않음
 
 ### 9-4. 고정 IP 이동
@@ -276,9 +280,21 @@ aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
 
 ### 9-5. 사용자 확인
 
-- api 도메인 경유 로그인과 조회가 정상인지 확인함
-- 고정 IP가 붙은 서버의 `/var/log/boaz/application.log`에 방금 보낸 요청이 남는지 SSM 세션에서 확인함(투입 뒤에는 EC2-B, 되돌린 뒤에는 EC2-A)
-- 헬스체크 경보(`boaz-prod-api-health-check-failed`)가 있으면 해소되는지 확인함. obs apply 전이라 경보가 없으면 위 두 확인으로 판단함
+로컬 셸에서 실행함. 응답 코드가 200이고 본문에 `"status":"UP"`이 있어야 함
+
+```bash
+curl -i https://api.bigdataboaz.com/actuator/health
+```
+
+고정 IP가 붙은 서버(투입 뒤에는 EC2-B, 되돌린 뒤에는 EC2-A)에 9-3처럼 SSM 세션을 열고, 그 안에서 실행함. 끝내려면 `Ctrl+C`를 누름
+
+```bash
+sudo tail -n 50 -f /var/log/boaz/application.log
+```
+
+- 로그를 띄워 둔 채 홈페이지에서 로그인과 조회를 해 봄. 둘 다 정상이고 그 요청이 로그에 남아야 함
+- 로그는 개인정보가 있을 수 있어 공개 이슈에 붙이지 않음
+- 헬스체크 경보(`boaz-prod-api-health-check-failed`)가 있으면 해소되는지 확인함. obs apply 전이라 경보가 없으면 위 확인만으로 판단함
 - 결과와 시각을 장애 이슈에 남김
 
 ### 9-6. 되돌리기
@@ -296,6 +312,18 @@ aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
 
 3. 9-5를 다시 함. 정상이 아니면 4번을 하지 않고 9-7의 "되돌린 뒤 사용자 확인 실패"를 따름
 4. EC2-A에 `app` 태그를 다시 붙이고, EC2-B의 태그를 떼고 중지함. 고정 IP가 EC2-A에 없으면 아무것도 하지 않음
+   - 먼저 남은 배포가 없는지 확인함. 배포 그룹에 자동 롤백이 켜져 있어 9-2가 실패하면 롤백 배포가 새로 생길 수 있음
+
+```bash
+# 출력이 비어 있어야 함
+aws deploy list-deployments \
+  --application-name "$CODEDEPLOY_APP" --deployment-group-name "$CODEDEPLOY_GROUP" \
+  --include-only-statuses Created Queued InProgress \
+  --query 'deployments' --output text
+```
+
+   - 배포 ID가 나오면 끝날 때까지 기다렸다가 다시 확인함. 끝나지 않으면 아래 블록을 실행하지 않고 인프라 담당과 PM이 정함
+   - 출력이 비어 있으면 아래 블록을 실행함
 
 ```bash
 OWNER=$(aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \

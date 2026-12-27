@@ -26,6 +26,8 @@ Terraform 전환 이후에는 이 런북이 기본 절차임. `scripts/season/`�
 - 설정 값 불러오기. `/boaz/infra/*`는 String 파라미터라 복호화하지 않음(`season-up.sh` 0단계와 같음)
 
 ```bash
+# Windows Git Bash가 /boaz/... 를 Windows 경로로 바꾸는 것을 막음(다른 환경에서는 영향 없음)
+export MSYS_NO_PATHCONV=1
 export AWS_PROFILE='<관리자 프로필>' AWS_REGION=ap-northeast-2
 
 ssm_get() {
