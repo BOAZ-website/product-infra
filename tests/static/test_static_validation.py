@@ -311,7 +311,9 @@ def test_ci_and_pytest_include_all_sta13_checks():
 
     # Apply Ready 잡의 실제 needs 목록(주석 제외)에 모든 정적·테스트·plan 잡이 포함되는지 확인
     non_comment_ci = "\n".join(l for l in ci_text.splitlines() if not l.lstrip().startswith("#"))
-    needs_m = re.search(r"^\s*apply-ready:\s*\n(?:[ \t]+.*\n)*?\s+needs:\s*\[([^\]]+)\]", non_comment_ci, re.MULTILINE)
+    jobs = re.split(r"^  (?=[\w-]+:)", non_comment_ci, flags=re.MULTILINE)
+    apply_ready = next(job for job in jobs if job.startswith("apply-ready:"))
+    needs_m = re.search(r"^    needs: *\[([^\]]+)\]", apply_ready, re.MULTILINE)
     assert needs_m is not None
     needs = {item.strip() for item in needs_m.group(1).split(",")}
     assert {"sensitive", "gitleaks", "fmt", "validate", "tflint", "python-tests", "plan"}.issubset(needs)
