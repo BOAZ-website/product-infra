@@ -30,7 +30,7 @@
 
 ## OPS-02 시즌 종료 후 plan 재확인
 
-**목적:** 평시 상태로 돌아온 뒤 plan이 다시 "No changes"인지 확인함
+**목적:** 평시 상태로 돌아온 뒤 전체 plan이 OPS-02-01 기준을 통과하는지 확인함
 
 | 규모 | 선행 | 차단 결정 | Phase | tasks.md | GitHub 이슈 |
 | --- | --- | --- | --- | --- | --- |
@@ -38,7 +38,7 @@
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
-| OPS-02-01 | 시즌 종료 후 전체 `terraform plan`을 확인함(`-target` 쓰지 않음). compute apply 전(2026-12 시즌 뒤 compute 그룹 import 블록만 있는 상태)에는 import 대상이 compute 그룹 항목뿐이고 추가·변경·삭제가 0건인지 확인함. 이때 plan은 "No changes"가 아니라 `N to import, 0 to add, 0 to change, 0 to destroy`로 나옴. compute apply 직후에는 "No changes"를 확인함 | apply 전: plan 로그의 import 대상 목록과 `0 to add, 0 to change, 0 to destroy`. apply 후: plan 로그의 "No changes" |
+| OPS-02-01 | 시즌 종료 후 전체 `terraform plan`을 확인함(`-target` 쓰지 않음). compute apply 전에는 `dev`에 머지됐고 아직 apply하지 않은 그룹의 import와 그 PR에서 승인된 추가·변경만 있고, 그 밖의 추가·변경과 모든 삭제·교체가 0건인지 확인함(2026-12-23 변경, #61). compute apply 직후에는 compute 항목이 없고 apply 전인 다른 그룹의 승인된 항목만 남았는지 확인함. 모든 그룹을 apply한 뒤에는 "No changes"를 확인함 | apply 전: plan 로그의 대상 목록이 승인된 항목과 일치하고 `0 to destroy`. compute apply 직후: compute 항목 없음, 남은 항목은 승인된 것뿐이고 `0 to destroy`. 모든 그룹 apply 후: plan 로그의 "No changes" |
 | OPS-02-02 | "평시 모델 실측 검증 완료"로 Import_Log에 기록 | import-log.md에 표기·시점 존재 |
 
 ## OPS-03 2027-01 앱 릴리스 월 동결 절차
@@ -155,5 +155,5 @@
 
 - 12월 season-down 날짜: 2026-12-20 서류 모집 마감(23:59) 직후(12-21 00:00 이후)로 확정(마감일은 decisions.md "28기 서류 모집 마감일과 배포 금지 기간", 마감 시각은 공고 등록 마감 시각(2026-12-20 23:59:59)). season-up은 2026-11-27에 함
 - 2027-01 출결 배포 주 [확인 필요]
-- 동결 종료 시점: season-down 후 3일로 확정(decisions.md "동결 종료 시점"). 이번 시즌은 2026-12-24 예정이며, 실제 season-down 완료일을 기준으로 다시 계산함. 이번 시즌 apply·import(#174 obs 포함)는 최종 발표 다음 날인 2026-12-29부터 함(decisions.md "Phase 2 2차 동결 후 착수 시점")
+- 동결 종료 시점: 운영진의 서류 평가가 끝난 뒤(engineering-playbook `products/infra.md` "동결", 결정 0026). decisions.md "동결 종료 시점"의 season-down 후 3일 기준을 대신함. 이번 시즌 apply·import(#174 obs 포함)는 최종 발표 다음 날인 2026-12-29부터 함(decisions.md "Phase 2 2차 동결 후 착수 시점")
 - OPS-07 판정 방식: 자동 스크립트 vs 체크리스트와 명령 출력 캡처 [확인 필요] → 결정·확인 필요 레지스터 "최종 인수 판정 방식"

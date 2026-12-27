@@ -4,10 +4,10 @@
 
 ## 이 문서의 범위
 
-- `envs/prod` 운영 중 룰셋·머지 게이트, hotfix, 동결 기간 hotfix, drift 점검, state 잠금 고착 해제, state 복구, RDS 여유 메모리 경보 대응의 기준 절차를 정함
+- `envs/prod` 운영 중 룰셋·머지 게이트, hotfix, 동결 기간 hotfix, 동결 해제 뒤 첫 apply, drift 점검, state 잠금 고착 해제, state 복구, RDS 여유 메모리 경보 대응의 기준 절차를 정함
 - 이 문서가 운영 기준임. 아래 문서와 내용이 다르면 이 문서를 따름
   - `import-procedure.md` "2. apply 순서 규칙": import 그룹 작업 중 머지·apply 순서와 잠금 요약. 잠금 해제·state 복구는 이 문서 5·6절이 기준
-  - `season-runbook.md`: 시즌 전환(season-up/down) 실행 단계. 동결 기간 규칙은 이 문서 3절이 기준
+  - `season-runbook.md`: 시즌 전환(season-up/down) 실행 단계. 동결의 정의와 기간은 engineering-playbook `products/infra.md` "동결", 동결 중 예외 처리는 이 문서 3절이 기준
 - 실행 주체: apply 권한자(Admin 그룹 운영진 중 apply를 맡은 사람). apply 권한자는 2명이며 실행과 확인은 서로 다른 사람이 맡음
 - 계정 ID·자원 ID·ARN·IP는 `docs/records/` 밖에 적지 않음
 
@@ -15,12 +15,12 @@
 
 | 룰셋 | 대상 | 내용 | 우회 |
 | --- | --- | --- | --- |
-| dev 리뷰 | dev | PR 필수, 승인 1명, 새 커밋 시 승인 무효화, code owner 리뷰, 대화 해결, merge commit만, 필수 검사 `repo-rule-keeper`, 강제 push·삭제 금지 | `master` 팀(PR 머지 때만) |
-| main 리뷰 | main | 위와 같음, 필수 검사 `repo-rule-keeper (main)` | `master` 팀(PR 머지 때만) |
+| dev 리뷰 | dev | PR 필수, 승인 1명, 새 커밋 시 승인 무효화, code owner 리뷰, 대화 해결, merge commit만, 필수 검사 `repo-rule-keeper`, 강제 push·삭제 금지 | 없음 |
+| main 리뷰 | main | 위와 같음. 단, code owner 리뷰는 요구하지 않음. 필수 검사 `repo-rule-keeper (main)` | 없음 |
 | dev plan 게이트 | dev | 필수 검사 `Apply Ready`(출처 GitHub Actions), strict(최신 브랜치 요구) 켬, code owner 리뷰 필수(승인 수 0, code owner만), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
-| main plan 게이트 | main | 필수 검사 `Apply Ready`, strict 끔(apply 직전 재plan·게이트가 대신함), code owner 리뷰 필수(승인 수 0, code owner만), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
+| main plan 게이트 | main | 필수 검사 `Apply Ready`, strict 끔(apply 직전 재plan·게이트가 대신함), code owner 리뷰는 요구하지 않음(장애 hotfix를 봇이 승인할 수 있게 함, engineering-playbook 결정 0036), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
 
-- 동작: 팀원은 승인 1명 + `Apply Ready` 통과가 필요함. `master`는 승인 없이 머지할 수 있으나 `Apply Ready`는 반드시 통과해야 함. CI 장애로 `Apply Ready`가 돌지 못하면 누구도 머지할 수 없음
+- 동작: `master`를 포함한 모든 팀원은 승인 1명 + `Apply Ready` 통과가 필요함. CI 장애로 `Apply Ready`가 돌지 못하면 누구도 머지할 수 없음
 
 - `Apply Ready`는 `ci.yml`의 `apply-ready` 잡. `pull_request`(base dev·main)에서만 실행되고, sensitive·gitleaks·fmt·validate·tflint·python-tests·plan이 모두 성공해야 통과함. plan 잡의 안전 게이트가 보호 자원(RDS, S3, CloudFront) 삭제·교체를 막음. `terraform apply`는 실행하지 않으며 apply는 관리자가 따로 실행함
 - `ci.yml`에서 `Apply Ready`를 조건부로 건너뛰게 바꾸지 않음(건너뛴 필수 검사는 통과로 처리됨)
@@ -29,9 +29,8 @@
   1. plan 게이트 룰셋 우회 주체 없음
   2. `Apply Ready` 미통과 PR은 `master`도 머지 불가
   3. strict는 dev에만 걸려 있음
-- 게이트 변경 운영 규칙(2026-11-29 범위 확대): `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있음. Terraform 코드(`data "external"`은 plan 때 임의 프로그램을 실행할 수 있고 같은 잡에서 게이트 스크립트를 덮어쓸 수 있음), `scripts/` 새 파일(모듈 이름 가로채기), `tests/`·`pyproject.toml`·`pytest.ini`·`.gitleaks.toml`·`.tflint.hcl`·lock 파일 변경으로도 `Apply Ready`를 무력화할 수 있음. 따라서 code owner 범위는 문서를 뺀 모든 파일임. CODEOWNERS는 `*`가 현 기수 엔지니어 팀(26&27기 `2nd-infra`, 27&28기 `3rd-engineer`, 28&29기 `4th-engineer`), `/docs/`·`*.md`는 code owner 없음, `/.github/`는 md 포함 다시 보호함. plan 게이트 룰셋의 code owner 리뷰 필수로 GitHub가 강제하므로 인프라 코드·설정 PR은 `master`도 엔지니어 팀 다른 구성원의 승인이 필요함. 작성자 본인 승인은 인정되지 않음. `master` 우회는 문서만 바꾼 PR에서만 실질적으로 쓰임. 일반 팀원은 승인 1명 + `Apply Ready`로 변동 없음. 머지 뒤 감사 로그를 확인해도 됨
+- 게이트 변경 운영 규칙(2026-11-29 범위 확대): `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있음. Terraform 코드(`data "external"`은 plan 때 임의 프로그램을 실행할 수 있고 같은 잡에서 게이트 스크립트를 덮어쓸 수 있음), `scripts/` 새 파일(모듈 이름 가로채기), `tests/`·`pyproject.toml`·`pytest.ini`·`.gitleaks.toml`·`.tflint.hcl`·lock 파일 변경으로도 `Apply Ready`를 무력화할 수 있음. 따라서 code owner 범위는 문서를 뺀 모든 파일임. CODEOWNERS는 `*`가 현 기수 엔지니어 팀(26&27기 `2nd-infra`, 27&28기 `3rd-engineer`, 28&29기 `4th-engineer`), `/docs/`·`*.md`는 code owner 없음, `/.github/`는 md 포함 다시 보호함. `dev` 룰셋의 code owner 리뷰 필수로 GitHub가 강제하므로 `dev` 대상 인프라 코드·설정 PR은 `master`도 엔지니어 팀 다른 구성원의 승인이 필요함. 작성자 본인 승인은 인정되지 않음. 머지 뒤 감사 로그를 확인해도 됨
 - 기수 이관 필수 절차: CODEOWNERS의 엔지니어 팀 이름 전체를 새 기수 엔지니어 팀으로 바꿈(26&27기 `2nd-infra` → 27&28기 `3rd-engineer` → 28&29기 `4th-engineer` → 이후 번호 1씩 증가). `.github/CODEOWNERS`를 고치는 PR로 하며, 새 팀에 이 저장소 쓰기 권한을 먼저 줌(engineering-playbook `org/handover.md` "부여와 회수 절차" 5-1)
-- 우회 머지 규칙: `master`가 승인 없이 머지하면 PR에 `우회 사유:` 댓글을 남기고 영업일 2일 안에 사후 리뷰를 받음
 - 비상 절차: 서비스운영팀장 부재 시 다른 Owner는 리뷰 룰셋만 잠시 고칠 수 있고 plan 게이트 룰셋은 고치지 않음
 - 후속 과제(시즌 뒤)
   - `plan_gate.py`가 잡지 못하는 in-place 위험(IAM 권한 확대, 보안 그룹 개방 등)의 보안 스캔·규칙 추가
@@ -52,7 +51,7 @@
 
 ## 3. 동결 기간 인프라 hotfix (A)
 
-- 동결 기간: season-up 둘째 주부터 season-down 후 3일까지(이번 시즌은 `envs/prod` apply 금지가 2026-11-30부터이고 시즌 동결이 2026-12-07부터이므로 가장 이른 2026-11-30을 시작일로 봄. 근거: `docs/records/decisions.md` "2026-12 시즌 apply 금지 유예", `docs/wbs/01-schedule.md` 12월 시즌 일정. 시즌 동결 2026-12-07은 같은 문서와 `docs/records/2026-12-season-readiness.md`). `envs/prod` 일반 apply·import·설정 변경 금지
+- 동결 기간: 정의와 기간은 engineering-playbook `products/infra.md` "동결"을 따름. 동결은 운영진의 서류 평가가 끝날 때까지 이어지고, 실제 착수일은 `docs/records/decisions.md`에 적음(28기는 2026-12-29부터). 시작일은 시즌 이슈를 따름(이번 시즌은 `envs/prod` apply 금지가 2026-11-30부터이고 시즌 동결이 2026-12-07부터이므로 가장 이른 2026-11-30을 시작일로 봄. 근거: `docs/records/decisions.md` "2026-12 시즌 apply 금지 유예", `docs/wbs/01-schedule.md` 12월 시즌 일정. 시즌 동결 2026-12-07은 같은 문서와 `docs/records/2026-12-season-readiness.md`). `envs/prod` 일반 apply·import·설정 변경 금지
 - 동결 중 허용: 장애 복구, season-up/down 런북, 코드·PR 준비
 - 대상: 심각도 높음, 지원·접수 기능 중단, 또는 모집 기간에 지원서 제출·임시저장을 눈에 띄게 느리게 만드는 성능 저하(제출이 완료되더라도 포함. 해당 여부는 PM이 판단하고, 응답 시간 수치 기준은 응답 시간 경보(#131)를 만든 뒤 시즌 뒤에 정함). 불명확하면 한 단계 높게 봄
 - 승인: PM 1명 + apply 권한자 1명(실행자와 다른 사람). 콘솔 선조치는 PM에게 알린 뒤 진행하고 승인은 사후 기록함. 미충족이면 동결 해제 뒤로 미루고 PR만 준비함
@@ -117,18 +116,35 @@
 
 ## 7. RDS 여유 메모리 경보 대응
 
-- 경보: `boaz-prod-db-Low-FreeableMemory`, FreeableMemory 평균 80MB 미만 300초 3회 연속(`envs/prod/obs.tf`). 임계값과 시즌 DB 용량 결정은 `docs/records/decisions.md` "RDS 여유 메모리 경보 임계값 차이", "2026-12 시즌 DB 용량" 행
+- 경보: `boaz-prod-db-Low-FreeableMemory`, FreeableMemory 평균 60MiB 미만 300초 3회 연속, 지표 누락도 위반으로 봄(`treat_missing_data = "breaching"`, `envs/prod/obs.tf`). 임계값과 DB 용량 결정은 `docs/records/decisions.md` "2026-12 RDS 여유 메모리 재발 대응" 행
+- 적용 전후 구분: 위 설정은 2026-12-29 이후 apply부터 운영에 반영됨. 그 전이거나 반영 여부가 불확실하면 콘솔(읽기 전용)에서 경보의 임계값과 누락 처리를 먼저 확인함. 아직 이전 설정(80MiB, 누락은 위반으로 보지 않음)이면 아래 표의 60MiB를 80MiB로 읽고, 경보가 누락을 잡지 못하므로 누락 행은 데이터 포인트를 직접 조회해 적용함
 - 경보가 울리면 engineering-playbook `process/incident.md`를 따름. 경보만 울리고 서비스 영향이 없어도 심각도 낮음이며 주관 이슈를 만듦
 - 확인 지표(CloudWatch 읽기 전용, 5분 주기): FreeableMemory Average(경보 판정 기준)·Minimum, SwapUsage Maximum, DatabaseConnections Maximum, CPUCreditBalance Minimum, CPUUtilization Maximum. 앱 서버 대수(시즌에는 2대)와 ALB 5xx·응답 시간도 함께 봄
 - 판단과 조치
 
 | 상황 | 조치 |
 | --- | --- |
-| 1시간 안에 OK로 돌아오고 서비스 영향 없음 | 먼저 OK 전환 시각 앞뒤 FreeableMemory 데이터 포인트가 실제로 수집됐는지 확인함(경보가 지표 누락을 정상으로 보므로(`treat_missing_data = "notBreaching"`) 지표가 끊겨도 OK로 바뀜). 수집됐고 경보 판정에 쓰는 5분 Average가 80MB 이상으로 회복했으면 관찰하고 주관 이슈에 시각과 같은 구간의 Minimum(최저값)을 기록 |
-| OK로 바뀌었지만 그 시각 앞뒤 FreeableMemory 데이터 포인트가 없음 | 회복으로 보지 않음. 감시가 끊긴 것으로 보고 RDS 인스턴스 상태와 다른 RDS 지표(DatabaseConnections 등)의 수집 여부를 확인하고, 주관 이슈에 누락 구간을 적고 PM에 알림 |
-| OK로 바뀐 뒤 5분 Average가 다시 80MB 미만으로 내려감(3회 연속 평가 중 한 지점만 80MB 이상이어도 OK가 될 수 있음) | 회복으로 보지 않음. 첫 ALARM 시각부터 이어진 것으로 보고 아래 "ALARM이 1시간 넘게 이어지거나 첫 ALARM 뒤 24시간 안에 다시 울림" 행을 따름. 주관 이슈에 OK 전환·재하락 시각을 기록 |
+| 1시간 안에 OK로 돌아오고 서비스 영향 없음 | 먼저 OK 전환 시각 앞뒤 FreeableMemory 데이터 포인트가 실제로 수집됐는지 확인함(평가 구간에 실제 표본이 충분하면 CloudWatch는 누락 처리 설정을 쓰지 않으므로, OK만으로 수집이 이어졌다고 볼 수 없음). 수집됐고 경보 판정에 쓰는 5분 Average가 60MiB 이상으로 회복했으면 관찰하고 주관 이슈에 시각과 같은 구간의 Minimum(최저값)을 기록 |
+| 경보 상태와 관계없이 평가 구간에 FreeableMemory 데이터 포인트가 빠져 있음 | 수집된 표본 중 60MiB 미만 값이 있으면 메모리 부족 가능성을 유지하고 아래 행(지속·재발·서비스 영향)도 함께 적용함. 60MiB 미만 값이 없더라도(정상 표본과 누락이 섞여 있어도) 누락 구간의 메모리 상태는 알 수 없는 것으로 보고(메모리 부족이 아니라고 단정하지 않음) RDS 인스턴스 상태와 다른 RDS 지표(DatabaseConnections 등)의 수집 여부를 확인하고, 주관 이슈에 누락 구간을 적고 PM에 알림 |
+| OK로 바뀐 뒤 5분 Average가 다시 60MiB 미만으로 내려감(3회 연속 평가 중 한 지점만 60MiB 이상이어도 OK가 될 수 있음) | 회복으로 보지 않음. 첫 ALARM 시각부터 이어진 것으로 보고 아래 "ALARM이 1시간 넘게 이어지거나 첫 ALARM 뒤 24시간 안에 다시 울림" 행을 따름. 주관 이슈에 OK 전환·재하락 시각을 기록 |
 | ALARM이 1시간 넘게 이어지거나 첫 ALARM 뒤 24시간 안에 다시 울림(자정을 넘겨도 같은 기준) | 연결 수·스왑 추이를 확인하고 PM에 알림. 클래스 변경을 검토함. 동결 기간이면 3절 대상(심각도 높음, 지원·접수 기능 중단, 모집 기간에 지원서 제출·임시저장을 느리게 만드는 성능 저하. 불명확하면 한 단계 높게 봄)일 때만 3절 예외 승인을 따르고, 대상이 아니면(서비스 영향 없는 경보는 심각도 낮음) 동결 해제 뒤로 미루고 PR만 준비함 |
 | DB 연결 실패, 응답 오류·지연, DB 재시작 등 서비스 영향 | 심각도를 다시 판정함. 3절 대상(심각도 높음, 지원·접수 기능 중단, 모집 기간에 지원서 제출·임시저장을 느리게 만드는 성능 저하. 불명확하면 한 단계 높게 봄)이면 3절 대상으로 처리하고, 그 밖이면 위 행처럼 동결 해제 뒤로 미루고 PR만 준비함 |
 
 - 하지 않는 일: 경보 임계값을 콘솔에서 바꾸지 않음(`obs.tf` 수정 PR). 시즌 중 연결 풀 설정 변경은 backend `main` 배포가 필요하므로 "시즌 중 backend `main` 머지 제한" 결정을 따름
 - 조사 기록: 읽기 전용 조사는 주관 이슈 댓글에 조회 범위·통계·단위와 "변경 없음"을 적음(engineering-playbook `process/dev-cycle.md`)
+
+## 8. 동결 해제 뒤 첫 apply (매 시즌)
+
+모집 시즌마다 동결 기간에는 PR을 머지만 하고 apply하지 않음(3절 "동결 중 허용: 코드·PR 준비"). 그래서 동결이 풀린 뒤 첫 apply에는 여러 PR의 변경이 한꺼번에 나옴. 이 절은 그 apply를 시즌마다 같은 방법으로 하기 위한 절차임
+
+| 순서 | 할 일 | 통과 기준 |
+|---|---|---|
+| 1 | 목록 만들기: 마지막 운영 apply 커밋(apply 기록의 SHA) 뒤에 `dev`로 머지된 PR을 모음(`git log --first-parent <마지막 apply 커밋>..origin/dev -- envs/prod modules`). PR마다 본문의 "영향 리소스"와 plan 결과에서 자원과 변경 종류(import·생성·수정)를 옮김 | 이번 시즌 준비 기록(`docs/records/<연-월>-season-readiness.md`) "동결 해제 뒤 첫 apply" 표에 PR별 자원·변경 종류가 있음 |
+| 2 | 로컬 plan을 표와 한 줄씩 대조함. import 그룹 항목은 OPS-02 기준("apply 전인 그룹의 승인된 항목만 있음")과 `import-procedure.md`를 따름 | 교체·삭제 0. 표에 없는 생성·수정 0. 있으면 멈추고 원인을 확인함. 표에 더하려면 그 변경을 낸 PR 번호와 함께 기록을 먼저 고침 |
+| 3 | apply 전 알림: 새 경보가 있으면 지표가 쌓이기 전에 한 번 울렸다 복구될 수 있음을 팀에 알림 | 팀 메신저에 알림이 나감 |
+| 4 | apply(저장 plan 적용, 1·2절 규칙 그대로). `apply-group.sh`가 새로 만든 저장 plan의 요약을 표와 다시 대조한 뒤에 `yes`를 입력함(2번 plan 뒤 AWS 상태가 바뀌었을 수 있음). 요약은 주소 50개를 넘으면 나머지를 생략하므로, 생략 표시가 있으면 저장 plan 전체(`terraform show`)를 대조함. apply 뒤 재plan | `yes` 전 대조에서 표 밖 변경 0. 재plan "No changes" |
+| 5 | 수신 시험: 새로 만들거나 바꾼 경보가 Discord로 들어오고 복구 표시가 나오는지 확인함. 서울 경보와 us-east-1 경보(CloudFront·WAF)를 각각 1개 이상 확인함. 점검 Lambda가 있으면 점검 대상마다 정상 결과 로그를 따로 확인함(예: 홈페이지 점검은 `target: "www"`인 로그의 `healthy: true`. 해당 로그가 없으면 실패로 봄) | 결과가 준비 기록 표와 관련 이슈에 있음 |
+
+- 1번 표는 시즌마다 새로 만들고, 그 시즌 기록에만 둠. 이 절에는 PR 번호를 적지 않음
+- 동결 중 콘솔로 선조치한 변경(3절)은 사후 PR로 이미 코드에 들어왔어야 함. 표를 만들 때 사후 PR이 빠진 콘솔 변경이 있는지 함께 확인함
+

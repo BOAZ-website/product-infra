@@ -38,7 +38,7 @@ BOAZ 공식 홈페이지(`www.bigdataboaz.com`)와 API 서버의 운영 AWS 인�
 - **Infra_Parameter**: `/boaz/infra/*` 아래의 인프라 식별자 파라미터. 리소스 attribute에서 값을 파생해 Terraform이 관리한다.
 - **Secret_Parameter**: `DB_*`, `JWT_SECRET`, OAuth 클라이언트, `SWAGGER_*` 등 앱 시크릿 SSM 파라미터. 값은 Terraform이 읽거나 변경하지 않는다.
 - **Infrastructure_CI**: Infra_Repository의 PR 검사·plan·`Apply Ready`, 승인 apply, drift 감지를 수행하는 GitHub Actions 파이프라인. 승인 apply(STA-11)와 drift workflow(STA-12)는 구현 전이라 `scripts/apply-group.sh`와 당번의 수동 점검이 대신한다.
-- **Plan_Gate**: `terraform show -json` 결과를 읽어 보호 자원 삭제·교체(G1), 시크릿 노출(G2), 과도한 보안 그룹 규칙(G3), 보호 자원 밖 삭제·교체(G4)를 차단하는 `scripts/plan_gate.py`.
+- **Plan_Gate**: `terraform show -json` 결과를 읽어 보호 자원 삭제·교체(G1), 시크릿 노출(G2), 과도한 보안 그룹 규칙(G3), 보호 자원 밖 삭제·교체(G4), 미확정 CloudFront 원본(G5)을 차단하는 `scripts/plan_gate.py`.
 - **Group_Values**: 자원 ID·계정 ID 등 코드에 쓰지 않는 그룹별 값을 담은 SSM String 파라미터 하나(JSON). plan 때 `envs/prod/locals.tf`의 data source가 읽는다.
 - **Frozen_Group**: 시즌 전환이 Terraform 밖에서 바꾸는 자원을 가져 동결 종료 전에는 apply하지 않는 그룹(compute·database·cdn).
 - **Import_Log**: 단계별 import 대상, 조사 근거, plan 결과, 잔여 diff, 관리 제외 사유를 기록하는 문서.
@@ -224,7 +224,7 @@ BOAZ 공식 홈페이지(`www.bigdataboaz.com`)와 API 서버의 운영 AWS 인�
 7. **[Event-driven]** WHEN 점검 시점이 되면(주 1회 월요일, 시즌 시작 전·종료 후 각 1회), THE Infrastructure_CI SHALL 마지막으로 apply한 커밋 기준으로 `terraform plan -refresh-only -detailed-exitcode`를 실행하고 변경이 있거나 plan이 실패하면 담당자에게 알림과 증적을 남긴다. 별도 workflow(STA-12) 구현 전에는 당번이 같은 기준으로 수동 점검한다(`docs/guides/operations.md` 4절).
 8. **[Ubiquitous]** THE Terraform_Configuration SHALL plan에 사용되는 민감 변수에 `sensitive = true`를 지정하고 민감 출력값을 생성하지 않는다.
 9. **[Ubiquitous]** THE Infrastructure_CI SHALL 공개 저장소의 로그·코멘트·artifact에 plan 원문과 plan JSON을 출력·업로드하지 않고 action별 개수와 자원 주소만 쓴다(결정 "PR plan 결과 공개 범위"). 계정 ID·자원 ID 등 공개 금지 식별자 검사(`scripts/check-sensitive.sh`)와 댓글 마스킹(`redact()`)은 같은 기준을 유지한다.
-10. **[Unwanted-event]** IF plan 결과에 보호 자원 삭제·교체(G1), Secret_Parameter 실제 값 노출(G2), 과도한 보안 그룹 규칙(G3), 보호 자원 밖 삭제·교체(G4), 필수 검사 실패가 있으면, THEN THE Infrastructure_CI SHALL apply를 실행하지 않고 차단 사유와 자원 주소를 요약으로 알린다.
+10. **[Unwanted-event]** IF plan 결과에 보호 자원 삭제·교체(G1), Secret_Parameter 실제 값 노출(G2), 과도한 보안 그룹 규칙(G3), 보호 자원 밖 삭제·교체(G4), 미확정 CloudFront 원본(G5), 필수 검사 실패가 있으면, THEN THE Infrastructure_CI SHALL apply를 실행하지 않고 차단 사유와 자원 주소를 요약으로 알린다.
 11. **[Unwanted-event]** IF Frozen_Group(compute·database·cdn)을 동결 종료 전에 apply하려 하면, THEN THE Import_Procedure SHALL `scripts/apply-group.sh`로 중단하고 동결 종료 뒤 명시적 허용(`ALLOW_FROZEN_GROUP=1`)으로만 실행한다(결정 "Phase 2 2차 apply 마감").
 12. **[Unwanted-event]** IF OIDC provider·apply 롤 또는 Environment 승인 규칙이 사전 조사·결정으로 확정되지 않으면, THEN THE Infrastructure_CI SHALL 승인 apply workflow를 활성화하지 않고 미확정 항목을 결정 필요 문서에 남긴다.
 
