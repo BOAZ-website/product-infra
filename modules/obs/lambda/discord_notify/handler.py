@@ -48,7 +48,8 @@ RECOVERED_TITLE = "🟢 복구"
 # 참고는 🔵. ⚪는 "데이터 부족"과 겹쳐 쓰지 않음
 SEVERITY_ICONS = {"장애": "🔴", "확인 필요": "🟡", "참고": "🔵"}
 # 끝에 괄호 형식 "(사용자 영향…, 심각도 …)"이 있는 줄만 인정함. 우연히 같은 접두어로 시작하는 콘솔 경보를 오인하지 않게 함
-SEVERITY_LINE = re.compile(r"(장애|확인 필요|참고) · (([^(]+).*\(.*\))")
+# 형식은 tests/static/test_alarm_descriptions.py의 FIRST_LINE과 같음
+SEVERITY_LINE = re.compile(r"(장애|확인 필요|참고) · (([^(]+) \((?:사용자 영향 있음|사용자 영향 없음|영향 확인 필요), 심각도 (?:높음|중간|낮음)\))")
 # 장애 경보가 울렸을 때만 메시지 끝에 붙임(복구·참고·확인 필요에는 붙이지 않음)
 RESPONDER_NOTE = "대응하는 사람은 이 메시지에 ✅ 반응을 남깁니다"
 STATE_NAMES = {"ALARM": "경보", "OK": "정상", "INSUFFICIENT_DATA": "데이터 부족"}
@@ -188,9 +189,9 @@ def _kst(value) -> str:
     return moment.astimezone(KST).strftime("%Y-%m-%d %H:%M KST")
 
 
-def _truncate(text: str) -> str:
-    if len(text) > DISCORD_CONTENT_LIMIT:
-        return text[: DISCORD_CONTENT_LIMIT - 3] + "..."
+def _truncate(text: str, limit: int = DISCORD_CONTENT_LIMIT) -> str:
+    if len(text) > limit:
+        return text[: limit - 3] + "..."
     return text
 
 
@@ -253,7 +254,9 @@ def _format_alarm(alarm: dict) -> str:
         url = f"https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#alarmsV2:alarm/{name}"
         lines += ["", f"[경보 보기]({url})"]
     if severity and state == "ALARM" and level == "장애":
-        lines += ["", RESPONDER_NOTE]
+        # 본문이 길어 잘려도 대응 안내는 남도록 자리를 먼저 뺌
+        note = f"\n\n{RESPONDER_NOTE}"
+        return _truncate("\n".join(lines), DISCORD_CONTENT_LIMIT - len(note)) + note
     return "\n".join(lines)
 
 

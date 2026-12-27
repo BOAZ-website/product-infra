@@ -70,5 +70,5 @@ def test_first_line_format(alarm):
 def test_description_length_and_guide(alarm):
     lines = DESCRIPTIONS[alarm]
     assert len("\n".join(lines)) <= MAX_LENGTH
-    assert len(lines) >= 2, "먼저 볼 것이 없음"
+    assert len([line for line in lines if line.strip()]) >= 2, "먼저 볼 것이 없음"
     assert not re.search(r"OBS-\d|#\d", "\n".join(lines)), "내부 표기는 HCL 주석으로 옮김"

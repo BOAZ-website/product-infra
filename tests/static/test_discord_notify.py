@@ -164,6 +164,20 @@ def test_responder_note_only_for_alarm_of_incident():
         assert RESPONDER_NOTE not in _format(**overrides), overrides
 
 
+@pytest.mark.parametrize("tail", ["(메모)", "(영향 확인 필요)", "(메모, 심각도 낮음)", "(영향 확인 필요, 심각도 모름)"])
+def test_other_parentheses_are_not_severity_line(tail):
+    # 접두어와 괄호가 우연히 같은 콘솔 경보는 영문 이름을 제목에 씀
+    text = _format(AlarmDescription=f"참고 · 콘솔에서 만든 경보 {tail}")
+    assert text.splitlines()[0] == "### 🔴 경보 · EC2-A-CPU 과부하"
+
+
+def test_responder_note_survives_truncation():
+    # 마크다운 이스케이프로 본문이 2000자를 넘어도 대응 안내는 남음
+    text = _format(AlarmDescription=WWW_DOWN + "\n" + "*" * 950)
+    assert len(text) == handler.DISCORD_CONTENT_LIMIT
+    assert text.endswith(f"...\n\n{RESPONDER_NOTE}")
+
+
 def test_responder_note_follows_link_without_region():
     # 리전이 없어 링크가 없어도 끝줄이 붙음
     text = _format(AlarmDescription=WWW_DOWN, AlarmArn="", Region="")
