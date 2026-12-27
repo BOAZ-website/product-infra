@@ -111,6 +111,7 @@
 | AWS CLI | v2 | `aws login`을 쓰므로 2.32 이상 |
 | tflint | `v0.64.0`(최소 0.64.0) | ci.yml, `.tflint.hcl` |
 | Python | 3.12 | ci.yml Python Tests |
+| Node.js | 24 | `tests/static/test_www_spa_rewrite.py`가 CloudFront Function 코드를 `node`로 실행함. CI는 러너에 설치된 Node를 씀 |
 
 - 클론 후 1회: `git config core.hooksPath .githooks`
   - `pre-commit`: 민감 정보 검사(`scripts/check-sensitive.sh`)
@@ -810,6 +811,8 @@ unset TF_DATA_DIR
 tflint --init --config "$PWD/.tflint.hcl" && tflint --recursive --config "$PWD/.tflint.hcl"
 
 # Python 테스트. 가상 환경은 저장소 밖에 둠(.venv/는 gitignore 대상이 아님)
+# CloudFront Function 시험이 node를 실행함. 없으면 https://nodejs.org 에서 24 버전을 먼저 설치함
+node --version
 python3.12 -m venv ~/.venvs/boaz-infra
 ~/.venvs/boaz-infra/bin/pip install --require-hashes --no-deps -r tests/requirements.txt
 HYPOTHESIS_PROFILE=ci ~/.venvs/boaz-infra/bin/python -m pytest
