@@ -246,6 +246,22 @@ mock_provider "aws" {
     target = module.cdn.aws_route53_record.distribution
   }
 
+  # database: 이름 기반 import라 그룹 값 키 없음
+  # 인스턴스의 kms_key_id가 ARN 형식을 검사하므로 가짜 ARN을 줌(계정 ID 자리는 aws)
+  override_data {
+    target = module.database.data.aws_kms_alias.rds
+    values = { target_key_arn = "arn:aws:kms:ap-northeast-2:aws:key/fake-rds-key" }
+  }
+  override_resource {
+    target = module.database.aws_db_subnet_group.main
+  }
+  override_resource {
+    target = module.database.aws_db_parameter_group.main
+  }
+  override_resource {
+    target = module.database.aws_db_instance.main
+  }
+
   # params: 경로 조회 결과를 관리 대상 12개(모두 String)로 대체함. 이름 목록은 envs/prod/params.tf와 같게 유지
   override_data {
     target = module.params.data.aws_ssm_parameters_by_path.infra
