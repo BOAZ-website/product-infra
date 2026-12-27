@@ -448,3 +448,94 @@ def test_alarm_with_unexpected_field_types_falls_back_to_plain_message(overrides
     sns = event["Records"][0]["Sns"]
     text = handler.format_message(sns)
     assert text.startswith("**ALARM**\n")
+
+
+# --- 비용 알림(Budgets·Cost Anomaly Detection) ---
+
+ACCOUNT_ID = "1" * 12  # 가짜 값(12자리 숫자를 소스에 적지 않음)
+
+
+def _budget_sns(kind="ACTUAL", threshold="> 80.00%", drop=None):
+    lines = [
+        "AWS Budget Notification December 25, 2026",
+        f"AWS Account {ACCOUNT_ID}",
+        "Dear AWS Customer,",
+        f"You requested that we alert you when the {kind} costs associated with your boaz_monthly budget are greater than $64.00.",
+        "Budget Name: boaz_monthly",
+        "Budget Type: Cost",
+        "Budgeted Amount: $80.00",
+        f"Alert Type: {kind}",
+        f"Alert Threshold: {threshold}",
+        f"{kind} Amount: $65.10",
+    ]
+    text = "\n".join(line for line in lines if not (drop and line.startswith(drop)))
+    return {"Subject": "AWS Budgets: boaz_monthly has exceeded your alert threshold", "Message": text}
+
+
+def _anomaly_sns(**overrides):
+    obj = {
+        "accountId": ACCOUNT_ID,
+        "anomalyId": "anomaly-test-1",
+        "anomalyStartDate": "2026-12-24T00:00:00Z",
+        "monitorName": "boaz-services",
+        "impact": {"maxImpact": 51.2, "totalImpact": 1234.5, "totalImpactPercentage": 333.67},
+        "rootCauses": [
+            {"linkedAccount": ACCOUNT_ID, "region": "ap-northeast-2", "service": "Amazon EC2", "usageType": "BoxUsage"},
+            {"linkedAccount": ACCOUNT_ID, "region": "us-east-1", "service": "Amazon S3"},
+            {"linkedAccount": ACCOUNT_ID, "service": "AWS Lambda"},
+            {"linkedAccount": ACCOUNT_ID, "region": "ap-northeast-2", "service": "Amazon RDS"},
+        ],
+        "anomalyDetailsLink": "https://console.aws.amazon.com/cost-management/home#/anomaly-detection/monitors/m/anomalies/a",
+    }
+    obj.update(overrides)
+    return {"Subject": "AWS Cost Anomaly Detection Alert", "Message": json.dumps(obj)}
+
+
+def test_budget_actual_is_formatted():
+    text = handler.format_message(_budget_sns())
+    assert text.splitlines() == [
+        "### 🔵 참고 · 비용 예산(boaz\\_monthly)",
+        "- 알림 종류: 실제 비용",
+        "- 기준: > 80.00%",
+        "- 예산 금액: $80.00",
+        "- 실제 금액: $65.10",
+    ]
+    assert ACCOUNT_ID not in text
+
+
+def test_budget_forecasted_is_formatted():
+    text = handler.format_message(_budget_sns("FORECASTED", "> 100.00%"))
+    assert "- 알림 종류: 예측 비용" in text and "- 예측 금액: $65.10" in text
+
+
+@pytest.mark.parametrize("drop", ["Budget Name", "Alert Type", "ACTUAL Amount"])
+def test_budget_missing_field_falls_back_to_plain_message(drop):
+    text = handler.format_message(_budget_sns(drop=drop))
+    assert text.startswith("**AWS Budgets: boaz\\_monthly has exceeded")
+
+
+def test_anomaly_is_formatted_without_account_id():
+    text = handler.format_message(_anomaly_sns())
+    lines = text.splitlines()
+    assert lines[0] == "### 🔵 참고 · 비용 이상(boaz-services)"
+    assert "- 영향 금액: $1,234.50 (+333.7%)" in lines
+    assert "- 원인: Amazon EC2 · 서울" in lines
+    assert "- 원인: Amazon S3 · 버지니아 북부(us-east-1)" in lines
+    assert "- 원인: AWS Lambda" in lines
+    assert "- 원인 외 1건" in lines and "Amazon RDS" not in text
+    assert "- 시작일: 2026-12-24" in lines
+    assert lines[-1].startswith("[이상 비용 보기](https://console.aws.amazon.com/cost-management/")
+    assert ACCOUNT_ID not in text
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"impact": {}}, {"impact": "x"}, {"monitorName": None}, {"anomalyId": 1}, {"impact": {"totalImpact": "abc"}}, {"rootCauses": [1]},
+     # 유한하지 않은 수치·불리언·범위를 넘는 정수는 $nan·$inf로 쓰거나 전송을 멈추지 않고 원문으로 대체함
+     {"impact": {"totalImpact": float("nan")}}, {"impact": {"totalImpact": "Infinity"}}, {"impact": {"totalImpact": True}},
+     {"impact": {"totalImpact": 10**309}}, {"impact": {"totalImpact": 1.0, "totalImpactPercentage": float("inf")}},
+     {"impact": {"totalImpact": 1.0, "totalImpactPercentage": False}}, {"impact": {"totalImpact": 1.0, "totalImpactPercentage": 10**309}}],
+)
+def test_anomaly_missing_or_bad_field_falls_back_to_plain_message(overrides):
+    text = handler.format_message(_anomaly_sns(**overrides))
+    assert text.startswith("**AWS Cost Anomaly Detection Alert**\n")

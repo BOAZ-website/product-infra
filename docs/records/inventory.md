@@ -130,9 +130,9 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 | RDS instance | `boaz-prod-db` | MySQL 8.4.11, db.t3.micro, AZ 2a, Multi-AZ false, 비공개, deletion_protection true, available | managed |
 | 스토리지 | - | gp3 20GB, iops 3000, throughput 125, max_allocated_storage 100, 암호화 true, KMS `arn:aws:kms:ap-northeast-2:156312218841:key/0274f4c7-b58a-4721-b0b0-6571745a562c` | managed |
 | 백업·유지보수 | - | backup retention 7일, backup window `19:00-19:30`, maintenance window `thu:20:00-thu:20:30`, copy_tags_to_snapshot true, auto minor upgrade true | managed |
-| 기타 | - | CloudWatch log export `error`, CA `rds-ca-rsa2048-g1` | managed |
+| 기타 | - | CloudWatch log export `error`, `slowquery`(2026-12-27 재조사), CA `rds-ca-rsa2048-g1`, 태그 `app = boaz-api`·`Environment = prod` | managed |
 | DB Subnet Group | `boaz-prod-rds-subnet-group` | VPC `...3cf40`, private subnet 2c/2a | managed |
-| DB Parameter Group | `boaz-prod-mysql84` | RDS 연결 | managed |
+| DB Parameter Group | `boaz-prod-mysql84` | RDS 연결. family `mysql8.4`. 기본값과 다른 값(2026-12-27 재조사): `time_zone = Asia/Seoul`(pending-reboot), `slow_query_log = 1`·`long_query_time = 1`·`log_output = FILE`(immediate) | managed |
 | Option Group | `default:mysql-8-4` | AWS 기본 | data_source |
 | RDS SG | `sg-031dfbcef8f27664b` | (보안그룹 참조) | managed |
 
