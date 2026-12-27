@@ -23,7 +23,7 @@ variable "security_group_id" {
 }
 
 variable "subnet_group" {
-  description = "DB 서브넷 그룹의 이름과 설명. 둘 다 바꾸면 교체가 일어나므로 실제 값과 같게 넘김"
+  description = "DB 서브넷 그룹의 이름과 설명. 이름을 바꾸면 교체가 일어나므로 실제 값과 같게 넘김. 설명 변경은 교체 없이 반영됨"
   type = object({
     name        = string
     description = string

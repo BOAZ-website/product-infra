@@ -37,6 +37,8 @@ resource "aws_db_parameter_group" "main" {
 # - password 인자는 쓰지 않음. 비밀번호는 Terraform이 관리하지 않음(RDB-01-02)
 # - apply_immediately는 적지 않음(기본값 false). 인스턴스 설정 변경은 다음 유지보수 창에 적용됨
 #   시즌 전환(Multi-AZ)을 Terraform으로 옮길 때 즉시 적용 여부를 정함(SEA-02)
+# - IAM 데이터베이스 인증은 켜지 않음(Trivy AWS-0176 예외): 현행 값이 꺼짐이고, 켜는 것은 import 범위 밖의 설정 변경임
+#trivy:ignore:AWS-0176
 resource "aws_db_instance" "main" {
   identifier     = var.instance.identifier
   engine         = var.instance.engine
@@ -74,6 +76,7 @@ resource "aws_db_instance" "main" {
 
   lifecycle {
     prevent_destroy = true
-    ignore_changes  = [password, engine_version]
+    # 메이저 업그레이드 때는 engine_version을 이 목록에서 빼고 진행함(목록에 있으면 plan에 나오지 않음)
+    ignore_changes = [password, engine_version]
   }
 }
