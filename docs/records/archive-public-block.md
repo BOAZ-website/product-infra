@@ -29,7 +29,7 @@
 | 단계 | 작업 | 담당 이슈 | 시작 조건 | 확인 방법 |
 |---|---|---|---|---|
 | 1 | 정적 파일 전용 CloudFront 배포(`static.bigdataboaz.com`, OAC) 생성 | #245 | cdn 동결 종료, cdn import(#60·#61·#62) apply 완료와 "No changes" 확인. 그 뒤에 #245 PR을 머지함(비고 1) | apply 종료 코드 0, 배포 상태 Deployed |
-| 1-1 | 새 배포 ID를 storage 그룹 값(SSM 파라미터)에 아카이브 전용 키로 추가 | #246 | 1단계 완료 | storage plan이 "No changes"(기존 코드가 새 키를 쓰지 않으므로 바뀌는 것이 없어야 함) |
+| 1-1 | 새 배포 ID를 storage 그룹 값(SSM 파라미터)에 아카이브 전용 키로 추가 | #246 | 1단계 완료 | `terraform -chdir=envs/prod plan -target=module.storage`가 "No changes"(기존 코드가 새 키를 쓰지 않으므로 바뀌는 것이 없어야 함) |
 | 2 | `boaz-archiving` 정책에 CloudFront 읽기 추가(공개 읽기는 그대로 둠) | #246 | 1-1단계 완료(그 전에는 #246 PR을 머지하지 않음) | 정책 JSON에 `Statement1`(공개)이 그대로 남고 CloudFront 문이 추가됨. plan은 정책 update 1건, 교체·삭제 0 |
 | 3 | 새 주소로 샘플 이미지 조회 | (확인만) | 2단계 apply 완료 | 새 주소 샘플 여러 건이 HTTP 200 |
 | 4 | 백엔드가 새 주소를 쓰도록 배포 | backend#308 | 3단계 확인 | 응답의 이미지 주소가 새 주소로 나옴 |
@@ -48,7 +48,7 @@
    - `frontend_distribution_ids`에 넣지 않고 아카이브 전용 키를 따로 둠(예: `archive_distribution_id`, 이름은 #246에서 확정)
    - 기존 키에 더하면 validation이 www·admin만 허용해, 파라미터와 코드 중 한쪽만 바뀐 동안 plan이 실패함. 전용 키는 코드보다 파라미터를 먼저 갱신해도 됨
    - 파라미터는 관리자가 갱신함(`import-procedure.md` 1-1절)
-   - #246 PR에서 `modules/storage/variables.tf`의 `group_vars` 타입에 키 추가, `policies.tf`의 archiving 정책에 CloudFront 문 추가, `import-procedure.md` 1-1절 그룹별 키 표에 키 추가
+   - #246 PR에서 `modules/storage/variables.tf`의 `group_vars` 타입에 키 추가, `policies.tf`의 archiving 정책에 CloudFront 문 추가, `import-procedure.md` 1-1절 그룹별 키 표와 `envs/prod/tests/season.tftest.hcl`의 storage 가짜 값에 키 추가
 3. 6단계 확인
    - apply 전 plan에서 `Principal:*` 문이 사라지고 CloudFront 문만 남는지 확인함
    - plan은 정책·버킷 PAB update만이고 교체·삭제 0
