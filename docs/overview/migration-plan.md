@@ -41,7 +41,7 @@
 - frontend·admin: S3 + CloudFront, 각 CloudFront(api 포함)에 WAF 연결
 - 직접 접근 제한: ALB 보안 그룹은 TCP 80을 CloudFront 관리형 prefix list(`com.amazonaws.global.cloudfront.origin-facing`)에서만 허용. EC2 보안 그룹은 TCP 8080을 ALB 보안 그룹과 CloudFront prefix list에서만 허용. prefix list는 모든 CloudFront 배포를 포함하므로 BOAZ 배포에서 온 요청만 받도록 하는 오리진 보호는 별도 보완 항목(관리자 CloudFront 보안 설정)에서 다룸
 - EC2-A에는 Elastic IP가 연결되어 있음
-- 현재 IaC 없음. 시즌 전환은 `backend/infra/scripts/`의 셸·파이썬 스크립트로 수행
+- 현재 IaC 없음. 시즌 전환은 셸·파이썬 스크립트로 수행(2026-12 backend `infra/scripts/`에서 `scripts/season/`으로 이관, Terraform 전환 뒤에는 백업용)
 - 자원별 실제 식별자는 `docs/records/inventory.md`(조사 기록)에만 적음. 다른 문서에는 역할명(EC2-A, api CloudFront 등)으로 씀
 
 ---

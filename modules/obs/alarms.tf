@@ -173,7 +173,7 @@ resource "aws_cloudwatch_metric_alarm" "cloudfront_api_502_504" {
   depends_on = [aws_cloudfront_monitoring_subscription.api]
 }
 
-# WAF 요청 수 제한 규칙(IP당 5분 200건) 차단: 5분 10건 이상(PR #119 리뷰). 정상 사용자가 막혔는지는 WAF 샘플 요청·로그로 확인함
+# WAF 요청 수 제한 규칙(IP당 5분 750건, docs/records/decisions.md "api WAF 요청 수 제한 상향") 차단: 5분 10건 이상(PR #119 리뷰). 웹 ACL은 Terraform 밖 자원이라 한도를 바꾸면 이 주석과 설명도 함께 고침. 정상 사용자가 막혔는지는 WAF 샘플 요청·로그로 확인함
 # - 1건 기준이면 접수 기간에 봇 차단만으로 경보·복구가 반복될 수 있음
 # - 정상 사용자 차단(2026-06-28 사례)은 같은 IP의 요청이 여러 건 함께 막히므로 10건 기준으로도 잡힘
 resource "aws_cloudwatch_metric_alarm" "waf_api_rate_limit" {
@@ -181,9 +181,9 @@ resource "aws_cloudwatch_metric_alarm" "waf_api_rate_limit" {
 
   alarm_name = "${var.name_prefix}-waf-api-rate-limit-blocked"
   alarm_description = join("\n", [
-    "api WAF 요청 수 제한 규칙(RateLimitPerIP, IP당 5분 200건)이 5분 동안 10건 이상 막음 (OBS-01-09)",
+    "api WAF 요청 수 제한 규칙(RateLimitPerIP, IP당 5분 750건)이 5분 동안 10건 이상 막음 (OBS-01-09)",
     "WAF 콘솔 → api 웹 ACL → 샘플 요청에서 막힌 IP·경로 확인",
-    "관리자·평가 화면 경로이고 운영진 IP로 보이면 정상 사용자 차단(2026-06-28 사례). 프론트엔드 재조회 여부와 기준 상향 검토",
+    "관리자·평가 화면 경로이고 운영진 IP로 보이면 정상 사용자 차단(2026-06-28 사례, 2026-12-21 서류 평가 중 운영진 1명의 CORS 사전 확인 요청 OPTIONS 차단). 프론트엔드 재조회 여부와 기준 상향 검토",
     "취약점 탐색·봇 요청이면 조치 없음",
   ])
   namespace           = "AWS/WAFV2"

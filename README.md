@@ -36,7 +36,7 @@ product-infra/
 
 ## 사전 준비
 
-- Terraform (CI 기준 버전: `1.15.8`, 최소 1.11)
+- Terraform (CI 기준 버전: `1.15.8`, 최소 1.15.0: `aws login` 자격 증명으로 S3 backend를 쓰는 버전)
 - TFLint `0.64.0` 이상 (설정: `.tflint.hcl`, 처음 한 번 `tflint --init`)
 - provider를 바꾸면 잠금 파일을 여러 플랫폼용으로 다시 만듦: `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=darwin_amd64` (envs/prod, bootstrap 각각)
 - AWS CLI + 자격증명 프로파일 (조사/실행용, 예: `tf`)
@@ -92,11 +92,11 @@ BOAZ 공통 규약을 따릅니다.
 ### 브랜치
 
 - `dev` → `main` 모델. 기능 PR의 base는 `dev`입니다.
-- base가 `main`이면 워크플로우가 경고 코멘트를 남깁니다. (`hotfix/*`, `release/*`, `dev` → `main`은 예외)
+- `main` 대상 PR은 `dev` → `main` 릴리스와 `hotfix/*`만 허용합니다. 그 밖의 PR은 필수 검사 `repo-rule-keeper`가 실패해 머지할 수 없습니다.
 
 ### 머지·리뷰
 - `dev`는 브랜치 보호가 걸려 있습니다. 관리자를 포함해 모든 변경(문서 포함)은 직접 push가 아니라 **PR로만** 머지하고, 필수 검사 `Apply Ready`가 통과해야 머지됩니다. 강제 push·브랜치 삭제는 별도 설정으로 막혀 있습니다.
-- 리뷰 룰셋은 `master` 팀만 PR 머지 때 우회할 수 있고, plan 게이트 룰셋(`Apply Ready`)은 `master`·조직 Owner를 포함해 우회 주체가 없습니다. 문서(`/docs/`, `*.md`)를 뺀 모든 파일(Terraform 코드, `scripts/`, 테스트·검사 설정, lock 파일 등)과 `/.github/`를 바꾸는 PR은 plan 게이트 룰셋의 code owner 리뷰 필수에 따라 현 기수 엔지니어 팀 구성원의 승인 없이는 `master`도 머지할 수 없습니다(작성자 본인 승인은 인정되지 않음). 급한 복구는 콘솔·런북으로 먼저 처리하고 사후 PR을 올립니다. 기한과 CI 장애 때의 예외는 [docs/guides/operations.md](docs/guides/operations.md) 2절을 따릅니다. 운영 절차(hotfix, 동결 기간, drift 점검, state 잠금·복구)는 [docs/guides/operations.md](docs/guides/operations.md)를 따릅니다.
+- 리뷰 룰셋과 plan 게이트 룰셋(`Apply Ready`) 모두 `master`·조직 Owner를 포함해 우회 주체가 없습니다. 문서(`/docs/`, `*.md`)를 뺀 모든 파일(Terraform 코드, `scripts/`, 테스트·검사 설정, lock 파일 등)과 `/.github/`를 바꾸는 `dev` 대상 PR은 code owner 리뷰 필수에 따라 현 기수 엔지니어 팀 구성원의 승인 없이는 `master`도 머지할 수 없습니다(작성자 본인 승인은 인정되지 않음). 급한 복구는 콘솔·런북으로 먼저 처리하고 사후 PR을 올립니다. 기한과 CI 장애 때의 예외는 [docs/guides/operations.md](docs/guides/operations.md) 2절을 따릅니다. 운영 절차(hotfix, 동결 기간, drift 점검, state 잠금·복구)는 [docs/guides/operations.md](docs/guides/operations.md)를 따릅니다.
 - 룰셋이 승인 1명을 요구합니다. import·보호 자원 변경 PR은 리뷰를 받은 뒤 머지합니다.
 - `apply`는 관리자(Admin 그룹)만 실행합니다. 읽기 전용 팀원은 재조사·plan·PR까지 하고, 머지·apply는 관리자에게 요청합니다.
 
@@ -140,3 +140,9 @@ BOAZ 공통 규약을 따릅니다.
 
 - 커밋 메시지·주석·문서·PR 설명은 **한국어**
 - 식별자·리소스 이름·타입은 **영어**
+
+## 라이선스
+
+Copyright 2026 BOAZ contributors
+
+이 저장소의 코드는 [Apache-2.0](./LICENSE)으로 배포합니다. BOAZ 이름과 로고는 이 라이선스에 포함되지 않습니다.
