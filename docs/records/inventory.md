@@ -130,9 +130,9 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 | RDS instance | `boaz-prod-db` | MySQL 8.4.11, db.t3.micro, AZ 2a, Multi-AZ false, 비공개, deletion_protection true, available | managed |
 | 스토리지 | - | gp3 20GB, iops 3000, throughput 125, max_allocated_storage 100, 암호화 true, KMS `arn:aws:kms:ap-northeast-2:156312218841:key/0274f4c7-b58a-4721-b0b0-6571745a562c` | managed |
 | 백업·유지보수 | - | backup retention 7일, backup window `19:00-19:30`, maintenance window `thu:20:00-thu:20:30`, copy_tags_to_snapshot true, auto minor upgrade true | managed |
-| 기타 | - | CloudWatch log export `error`, CA `rds-ca-rsa2048-g1` | managed |
+| 기타 | - | CloudWatch log export `error`, `slowquery`(2026-12-27 재조사), CA `rds-ca-rsa2048-g1`, 태그 `app = boaz-api`·`Environment = prod` | managed |
 | DB Subnet Group | `boaz-prod-rds-subnet-group` | VPC `...3cf40`, private subnet 2c/2a | managed |
-| DB Parameter Group | `boaz-prod-mysql84` | RDS 연결 | managed |
+| DB Parameter Group | `boaz-prod-mysql84` | RDS 연결. family `mysql8.4`. 기본값과 다른 값(2026-12-27 재조사): `time_zone = Asia/Seoul`(pending-reboot), `slow_query_log = 1`·`long_query_time = 1`·`log_output = FILE`(immediate) | managed |
 | Option Group | `default:mysql-8-4` | AWS 기본 | data_source |
 | RDS SG | `sg-031dfbcef8f27664b` | (보안그룹 참조) | managed |
 
@@ -164,7 +164,7 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 | CloudFront api | `E2SER81QYNPRO9` | alias `api.bigdataboaz.com`, origin 1개 → EC2-A DNS:8080, http-only, viewer redirect-to-https, cache policy CachingDisabled `4135ea2d-6df8-44a3-9df3-4b5a84be39ad`, origin request policy AllViewerAndCloudFrontHeaders-2022-06 `33f36d7e-f396-46d9-90e0-52428a34d9dc`, response headers policy SecurityHeadersPolicy `67f7725c-6f97-4210-82d7-5512b31e9d03`, custom error 6개(403/404/500/502/503/504, 응답 페이지 없이 오류 캐싱 설정만) | managed |
 | CloudFront www | `EAK2LBIAYWPBV` | alias `www.bigdataboaz.com`, origin → `boaz-prod-frontend` S3, OAC `E1FNQ7TE1SQXLA`, default root `index.html`, cache policy CachingOptimized `658327ea-f89d-4fab-a63d-7e88639e58f6`, custom error 없음, SPA 라우팅은 viewer-request 함수 `boaz-prod-www-spa-rewrite` | managed |
 | CloudFront admin | `E2GM63NBDWPND0` | alias `admin.bigdataboaz.com`, origin → `boaz-prod-frontend-admin` S3, OAC `E12ZM8KVUOM9GD`, default root `index.html`, cache policy CachingOptimized, response headers policy SecurityHeadersPolicy, custom error 403/404 → 200 `/index.html` | managed |
-| CloudFront Function | `boaz-prod-www-spa-rewrite` | 런타임 `cloudfront-js-2.0`, www 배포 기본 동작에 연결. 2026-12-22 기준 임시 로그(#191)가 남아 있음(DEVELOPMENT·LIVE 코드 같음) | managed |
+| CloudFront Function | `boaz-prod-www-spa-rewrite` | 런타임 `cloudfront-js-2.0`, www 배포 기본 동작에 연결. 점 있는 경로의 uri·User-Agent 로그(#191)를 정식 설정으로 유지함(로그 그룹 `/aws/cloudfront/function/boaz-prod-www-spa-rewrite`, us-east-1, 보관 7일). 2026-12-25 기준 DEVELOPMENT·LIVE 코드가 같고, 가용성 점검 요청 제외는 아직 운영에 반영하지 않음 | managed |
 | WAF WebACL (api) | `CreatedByCloudFront-930c5257` (`f0d71842-100a-4ab8-83cf-9f2dfce907b9`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
 | WAF WebACL (www) | `CreatedByCloudFront-5c92f680` (`9cd516fe-bcbd-4aae-ba62-b72814b0d3bc`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
 | WAF WebACL (admin) | `CreatedByCloudFront-7ae4f702` (`d6dbf300-fce0-4da7-b428-10e20148cd41`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
