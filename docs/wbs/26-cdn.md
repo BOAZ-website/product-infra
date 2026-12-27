@@ -47,12 +47,12 @@
 | --- | --- | --- |
 | CDN-02-01 | CloudFront 3개·Route53 레코드·us-east-1 인증서를 조사로 확정한 값으로 import. PR 하나로 진행하고 compute 그룹 apply 뒤에 apply합니다 | `terraform state list`에 전부 존재 |
 | CDN-02-02 | 각 배포에 기존 WAF WebACL을 `web_acl_id`로 참조(WebACL 자체는 import하지 않습니다) | plan에 WAF 연결 해제 없음 |
-| CDN-02-03 | 각 배포의 캐시 정책을 그대로 유지. www는 2026-12-07에 403/404 → `/index.html` 오류 응답 대체를 지웠으므로 오류 응답 없이 import하고, SPA 경로는 기본 동작에 연결한 CloudFront Function `boaz-prod-www-spa-rewrite`로 처리합니다(decisions.md "시즌 중 홈페이지 CDN 오류 응답 대체 제거(#160)"). admin은 조사 당시 오류 응답 설정이 없었으나, 2026-11-29까지 콘솔로 SPA 오류 응답(403·404 → `/index.html`, 응답 코드 200, CDN-03-03)과 보안 헤더 정책(CDN-03-02)을 적용합니다. import 직전 실제 설정을 다시 조회해 그 값 그대로 import합니다("시즌 전 콘솔 변경") | plan에 캐시 정책·오류 응답 변경 없음 |
+| CDN-02-03 | 각 배포의 캐시 정책을 그대로 유지. www는 2026-12-07에 403/404 → `/index.html` 오류 응답 대체를 지웠으므로 오류 응답 없이 import하고, SPA 경로는 기본 동작에 연결한 CloudFront Function `boaz-prod-www-spa-rewrite`로 처리합니다(decisions.md "시즌 중 홈페이지 CDN 오류 응답 대체 제거(#160)"). admin은 조사 당시 오류 응답 설정이 없었으나, 2026-11-27에 콘솔로 SPA 오류 응답(403·404 → `/index.html`, 응답 코드 200, CDN-03-03)과 보안 헤더 정책(CDN-03-02)을 적용했습니다. import 직전 실제 설정을 다시 조회해 그 값 그대로 import합니다("시즌 전 콘솔 변경") | plan에 캐시 정책·오류 응답 변경 없음 |
 | CDN-02-04 | 레거시 OAI 4개와 대응 자원 없는 인증서 검증 CNAME의 처리 방침 기록(이번엔 관리 제외) | decisions.md에 방침·사유 존재 |
 
 ## CDN-03 관리자 CloudFront 보안·SPA 설정
 
-**목적:** 12월 관리자 페이지 오픈에 필요한 CloudFront 쪽 보안·라우팅 설정을 코드로 추가합니다. CDN-02 1단계(admin 배포 포함) plan "No changes" 확인 직후 별도 PR로 진행합니다. 원래는 2026-11-23까지 apply할 계획이었으나, 2026-11-24 PO 결정으로 CDN import·apply를 시즌 뒤로 옮기고 CDN-03-02·03은 2026-11-29까지 콘솔로 먼저 적용합니다(decisions.md "RDB·CDN import 시즌 뒤 연기"). #13 R5·R9·R10.
+**목적:** 12월 관리자 페이지 오픈에 필요한 CloudFront 쪽 보안·라우팅 설정을 코드로 추가합니다. CDN-02 1단계(admin 배포 포함) plan "No changes" 확인 직후 별도 PR로 진행합니다. 원래는 2026-11-23까지 apply할 계획이었으나, 2026-11-24 PO 결정으로 CDN import·apply를 시즌 뒤로 옮기고 CDN-03-02·03은 2026-11-27에 콘솔로 먼저 적용했습니다(decisions.md "RDB·CDN import 시즌 뒤 연기"). #13 R5·R9·R10.
 
 | 규모 | 선행 | 차단 결정 | Phase | tasks.md | GitHub 이슈 |
 | --- | --- | --- | --- | --- | --- |
@@ -64,7 +64,7 @@
 | CDN-03-02 | 관리자 CloudFront에 관리형 보안 헤더 정책 연결 | 배포 설정 조회 결과에 정책 연결 |
 | CDN-03-03 | 관리자 CloudFront에 SPA 오류 응답 추가: 403·404 → `/index.html`, 응답 코드 200. apply 전에 기존 정적 HTML 관리자 페이지 동작 영향 확인 | 없는 경로 요청 시 200과 index.html 응답, 기존 페이지 정상 |
 | CDN-03-04 | 인프라 보안 보완 항목(오리진 보호, 클라이언트 IP 전달, origin 구간 설정) 반영. 세부 내용은 팀 비공개 문서 참조. api 배포 대상 항목은 CDN-02 2단계(CMP-02 이후) 뒤에 진행합니다 | 시즌 뒤(원본 보안 별도 티켓): 비공개 문서의 확인 항목 중 관리자 배포 대상 항목 전부 통과. CDN-02 2단계 뒤: api 배포 대상 항목 전부 통과 |
-| CDN-03-05 | cdn 그룹은 시즌 전에 apply하지 않습니다(2026-11-24 PO 결정, decisions.md "RDB·CDN import 시즌 뒤 연기". `scripts/apply-group.sh`가 cdn 실행을 막습니다). CDN-03-02·03은 2026-11-29까지 콘솔로 적용하고, 서류평가 화면 수동 배포(2026-11-27) 뒤 관리자 페이지 접속·로그인·평가 화면 새로고침을 확인합니다. 코드 반영과 apply는 동결 종료 뒤 | 콘솔 변경 전후 값과 확인 결과를 2026-11-29까지 decisions.md에 기록 |
+| CDN-03-05 | cdn 그룹은 시즌 전에 apply하지 않았습니다(2026-11-24 PO 결정, decisions.md "RDB·CDN import 시즌 뒤 연기". `scripts/apply-group.sh`가 cdn 실행을 막습니다). CDN-03-02·03은 2026-11-27에 콘솔로 적용했고, 서류평가 화면 수동 배포(2026-11-27) 뒤 관리자 페이지 접속·로그인·평가 화면 새로고침을 확인했습니다. 코드 반영과 apply는 동결 종료 뒤 | 콘솔 변경 전후 값과 확인 결과를 2026-11-29까지 decisions.md에 기록 |
 
 ---
 
@@ -72,10 +72,10 @@
 
 - (이전 계획) CDN-03은 12월 관리자 페이지 오픈 전, 시즌 동결 시작 전에 apply까지 끝내기로 했습니다. 2026-10-02부터 선행을 STO-01 → CDN-01 → CDN-02 1단계 → CDN-03으로 바꿔 CMP-01·CMP-02를 기다리지 않습니다. 이전 apply 마감은 2026-11-23(`docs/wbs/01-schedule.md` "동결 전 묶음")이었습니다. 현재: 2026-11-24 PO 결정으로 CDN-01~03 모두 시즌 뒤로 옮겼습니다(decisions.md "RDB·CDN import 시즌 뒤 연기").
 - CDN-02 2단계(api)는 CMP-02 이후라 동결 후 묶음(동결 종료 뒤 착수, 2026-12-29부터)으로 옮겼습니다. CDN-03-04 중 api 배포 대상 항목도 함께 옮겼습니다.
-- CDN-03이 2026-11-23까지 apply되지 못하면 CDN-03-02·03을 콘솔로 먼저 적용하고 동결 종료 후 코드에 반영합니다(2026-11-18 확정, decisions.md "CDN-03 지연 시 대응").
-- 시즌 전 콘솔 변경(2026-11-24 PO 결정, decisions.md "RDB·CDN import 시즌 뒤 연기"): CDN import를 시즌 뒤로 미뤄 아래 설정은 콘솔로 먼저 바꾸고 당일 decisions.md에 기록합니다. 시즌 뒤 import 때 이 값으로 코드를 맞춰 plan "No changes"를 확인합니다.
-  - 관리자 CloudFront 보안 헤더 정책 연결(CDN-03-02): 2026-11-29까지
-  - 관리자 CloudFront SPA 오류 응답 403·404 → `/index.html`, 응답 코드 200(CDN-03-03): 2026-11-29까지
+- CDN-03이 2026-11-23까지 apply되지 못하면 CDN-03-02·03을 콘솔로 먼저 적용하고 동결 종료 후 코드에 반영하기로 했습니다(2026-11-18 확정, decisions.md "CDN-03 지연 시 대응").
+- 시즌 전 콘솔 변경(2026-11-24 PO 결정, decisions.md "RDB·CDN import 시즌 뒤 연기"): CDN import를 시즌 뒤로 미뤄 아래 설정은 콘솔로 먼저 바꾸고 decisions.md에 기록했습니다. 시즌 뒤 import 때 이 값으로 코드를 맞춰 plan "No changes"를 확인합니다.
+  - 관리자 CloudFront 보안 헤더 정책 연결(CDN-03-02): 2026-11-27
+  - 관리자 CloudFront SPA 오류 응답 403·404 → `/index.html`, 응답 코드 200(CDN-03-03): 2026-11-27
   - api CloudFront 원본 요청 정책 `Managed-AllViewer` → `Managed-AllViewerAndCloudFrontHeaders-2022-06`: 2026-11-25(decisions.md "api 클라이언트 IP 헤더 전달(시즌 전)")
   - season-up·season-down이 바꾸는 api 원본(도메인·포트)은 이 목록에 넣지 않습니다. api import는 season-down 뒤 비시즌 값으로 합니다.
   - api CloudFront 추가 지표는 콘솔로 켜지 않고 obs 그룹의 `aws_cloudfront_monitoring_subscription`으로 켭니다(`docs/wbs/20-obs.md` OBS-01-09). cdn 코드에는 선언하지 않습니다.

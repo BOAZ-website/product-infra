@@ -33,6 +33,6 @@
 - `guides/`·`records/`는 저장소가 원본입니다. 노션에는 링크로 둡니다.
 - `.kiro/specs/product-infra-migration/`(requirements·design·tasks)은 초기 설계 참고용입니다. 명세서의 P1~P10 검증 속성 정의가 `design.md`에 있습니다. 내용이 WBS와 다르면 WBS를 따릅니다.
 - 공인 IP·시크릿·키는 어떤 문서에도 적지 않습니다. 계정 ID·자원 ID는 `records/`에만 적고, 다른 문서에는 역할명으로 씁니다. 전체 규칙은 저장소 README의 "보안 정보 공개 금지"와 `AGENTS.md`에 있습니다. `scripts/check-sensitive.sh`가 CI·커밋 전 훅에서 자동 검사합니다.
-- 문체는 engineering-playbook `conventions/doc-style.md`를 따릅니다. 인칭 표현(우리 등)은 쓰지 않습니다.
+- 문체는 engineering-playbook `conventions/doc-style.md`를 따릅니다. `overview/`·`wbs/`·`guides/`와 `records/`의 조사·작업 기록은 `~합니다`, `records/decisions.md`의 새 기록은 `~한다`로 씁니다. 인칭 표현(우리 등)은 쓰지 않습니다.
 - 추정값은 `[추정]`, 확인되지 않은 사실은 `[확인 필요]`로 표기합니다. 일정이 정해지지 않은 기한은 티켓·Phase 기준(예: "STO-01 전", "Phase 2 2차 중")으로 적고, 일정 확정 후 날짜로 바꿉니다.
 

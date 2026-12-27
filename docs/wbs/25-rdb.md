@@ -32,7 +32,7 @@
 | RDB-01-03 | 암호화 여부·암호화 키를 실제 값과 같게 맞춥니다(다르면 교체가 일어납니다). 키 ARN은 코드에 적지 않고 data source 참조나 SSM 그룹 값(`local.group_vars.database.<키>`, import-procedure.md 1-1절)으로 받습니다 | plan에 교체(replace) 없음 |
 | RDB-01-04 | import 전 수동 스냅샷 생성 | `aws rds describe-db-snapshots`에 import 시점 스냅샷 존재 |
 | RDB-01-05 | Multi-AZ는 `season_capacity` 변수와 연결하되 이번 import에서는 현재 값(꺼짐) 그대로 | plan에 Multi-AZ 변경 없음 |
-| RDB-01-06 | CloudWatch Logs 로그 내보내기 목록(`enabled_cloudwatch_logs_exports`)을 import 직전의 실제 값과 같게 적습니다. 현재 값은 `error`이고, 느린 쿼리 로그를 켠 뒤(2026-11-27 예정) 예상 값은 `error`, `slowquery`입니다. import 직전에 `aws rds describe-db-instances`로 실제 설정을 확인합니다. 켜기 전이거나 켜기에 실패한 상태라면 실제 값이 예상 값과 다를 수 있습니다. 목록이 실제 값과 다르면 import 뒤 첫 apply에서 내보내기가 바뀝니다(빠지면 꺼집니다). 로그를 받는 로그 그룹은 obs 그룹에서 관리하며(`docs/wbs/20-obs.md` OBS-01-07) database 코드에는 넣지 않습니다 | import 뒤 plan에 로그 내보내기와 파라미터 그룹 변경 없음 |
+| RDB-01-06 | CloudWatch Logs 로그 내보내기 목록(`enabled_cloudwatch_logs_exports`)을 import 직전의 실제 값과 같게 적습니다. 2026-11-25에 느린 쿼리 로그를 켜서 값이 `error`에서 `error`, `slowquery`로 바뀌었습니다. import 직전에 `aws rds describe-db-instances`로 실제 설정을 확인합니다. 목록이 실제 값과 다르면 import 뒤 첫 apply에서 내보내기가 바뀝니다(빠지면 꺼집니다). 로그를 받는 로그 그룹은 obs 그룹에서 관리하며(`docs/wbs/20-obs.md` OBS-01-07) database 코드에는 넣지 않습니다 | import 뒤 plan에 로그 내보내기와 파라미터 그룹 변경 없음 |
 
 ---
 
@@ -41,11 +41,11 @@
 - import 시점: RDB-01 import·apply는 season-down(2026-12-20 서류 모집 마감(23:59) 직후(12-21 00:00 이후)) 뒤에 합니다(2026-11-24 PO 결정, decisions.md "RDB·CDN import 시즌 뒤 연기"). 코드와 PR은 미리 준비할 수 있습니다. season-up이 Terraform 밖에서 Multi-AZ를 켜므로, 시즌 중 import하면 plan에 Multi-AZ를 끄는 변경이 나옵니다.
 - 암호화 키: AWS 관리형 기본 RDS 키(`alias/aws/rds`)로 확인(2026-10-02 조사). 고객 생성 키 아님 → Terraform 키 관리 불필요, `storage_encrypted = true`와 현행 키로 맞춰 교체를 방지합니다.
 - 파라미터 그룹 `boaz-prod-mysql84`: 기본값과 다른 값은 4개로 확인(2026-12-27 재조사). `time_zone = Asia/Seoul`(pending-reboot)과 느린 쿼리 로그 3개 `slow_query_log = 1`, `long_query_time = 1`, `log_output = FILE`(immediate). 엔진 MySQL 8.4.11
-- 느린 쿼리 로그: import 연기 중이라 콘솔로 켜고 당일 decisions.md에 기록합니다. season-up(2026-11-27) 전에 끝내지 못하면 내보내기는 시즌 뒤로 미룹니다.
-  - 켜기 전 조건: 느린 쿼리 로그 그룹이 OBS apply로 만들어져 있습니다(OBS-01-07). 로그 그룹이 없으면 내보내기를 켜지 않습니다. RDB 담당 승인 조건은 2026-11-25 PO 동의로 빼고, RDB 작업 때 RDB 담당에게 알리며 decisions.md에 기록합니다.
-  - 파라미터 그룹 `boaz-prod-mysql84`에 `slow_query_log = 1`, `long_query_time = 1`, `log_output = FILE`을 넣습니다. 세 값 모두 재부팅 없이 반영됩니다. 다만 `long_query_time`은 세션 단위 값이라 이미 열려 있는 DB 연결에는 새 기준이 적용되지 않습니다. season-up이 EC2 두 대에 앱을 다시 배포해 연결을 새로 만들므로 season-up 전에 켭니다.
-  - 로그 내보내기에 `slowquery`를 추가합니다. 인스턴스가 수정 중 상태가 되므로 사용 가능 상태로 돌아온 것을 확인한 뒤 season-up을 시작합니다.
-  - 시험 쿼리(예: `SELECT SLEEP(2)`)로 느린 쿼리 로그 그룹에 기록이 남는지와 기록 내용을 확인합니다.
+- 느린 쿼리 로그: import를 연기해 2026-11-25에 콘솔로 켜고 decisions.md에 기록했습니다. season-up(2026-11-27) 전에 끝내지 못하면 내보내기는 시즌 뒤로 미루기로 했습니다.
+  - 켜기 전 조건: 느린 쿼리 로그 그룹이 OBS apply로 만들어져 있어야 합니다(OBS-01-07). 로그 그룹이 없으면 내보내기를 켜지 않습니다. RDB 담당 승인 조건은 2026-11-25 PO 동의로 뺐고, RDB 작업 때 RDB 담당에게 알리며 decisions.md에 기록합니다.
+  - 파라미터 그룹 `boaz-prod-mysql84`에 `slow_query_log = 1`, `long_query_time = 1`, `log_output = FILE`을 넣었습니다. 세 값 모두 재부팅 없이 반영됩니다. 다만 `long_query_time`은 세션 단위 값이라 이미 열려 있는 DB 연결에는 새 기준이 적용되지 않습니다. season-up이 EC2 두 대에 앱을 다시 배포해 연결을 새로 만들므로 season-up 전에 켰습니다.
+  - 로그 내보내기에 `slowquery`를 추가했습니다. 인스턴스가 수정 중 상태가 되므로 사용 가능 상태로 돌아온 것을 확인한 뒤 season-up을 시작하기로 했습니다.
+  - 시험 쿼리(예: `SELECT SLEEP(2)`)로 느린 쿼리 로그 그룹에 기록이 남는지와 기록 내용을 확인했습니다.
   - 결과: 2026-11-25 켜고 시험 쿼리 기록 확인(decisions.md "RDS 느린 쿼리 로그 켜기(시즌 전)")
   - 느린 쿼리 로그의 SQL에는 실제 값이 남아 지원자 개인정보가 들어갈 수 있습니다. 열람은 관리자만 합니다(읽기 전용 그룹은 `DenyDataPlaneReads`로 로그 조회가 막혀 있습니다).
   - RDB import 때 위 세 파라미터도 코드에 적어야 plan에 변경이 없습니다(RDB-01-06).
