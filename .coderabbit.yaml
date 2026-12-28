@@ -89,6 +89,9 @@ knowledge_base:
         applyTo: "**/*.md"
       - files: "BOAZ-website/engineering-playbook:products/infra.md"
         applyTo: "**"
+      # 경보별 기본 심각도와 대응 절차의 기준. 문서가 길어 경보 코드와 운영 절차서에만 적용함
+      - files: "BOAZ-website/engineering-playbook:process/incident.md"
+        applyTo: "modules/obs/**,envs/prod/obs.tf,tests/static/test_alarm_descriptions.py,tests/static/test_discord_notify.py,docs/guides/operations.md,docs/guides/season-runbook.md"
   web_search:
     enabled: true              # Terraform/AWS provider 최신 문서·CVE 등 웹 검색 활용
   learnings:
