@@ -181,6 +181,15 @@ def test_sta08_compute_and_deploy_wire_outputs_without_hardcoding():
     assert "module.storage.bundle_bucket_name" in deploy
 
 
+def test_sta08_obs_ec2_names_references_compute_output():
+    """obs의 ec2_names 인자가 compute output을 참조한다(STA-08-02). 주석에 있는 참조는 세지 않음."""
+    obs = _extract_module_blocks()["obs"]
+    assert re.search(r"^\s*ec2_names\s*=\s*module\.compute\.ec2_names\s*$", obs, re.MULTILINE)
+    # output이 EC2 자원을 참조하면 obs만 apply할 때 compute 자원이 plan에 들어와 apply-group.sh가 멈춤
+    outputs = (ROOT / "modules" / "compute" / "outputs.tf").read_text(encoding="utf-8")
+    assert "value       = { for k, v in var.instances : k => v.name }" in outputs
+
+
 def test_sta08_no_legacy_register_ssm_script_referenced_in_code():
     """구 register-ssm-params.sh를 Terraform 코드나 실행 스크립트에서 참조하지 않는다(IAM-03-04)."""
     for folder in ("bootstrap", "envs", "modules", "scripts"):
@@ -261,7 +270,7 @@ def test_sta08_hardcode_scan_detects_injected_literal(tmp_path, literal):
 
 
 @pytest.mark.xfail(
-    reason="IAM-03 P7: database 모듈 호출(RDB-01)과 params 값 연결이 아직 없음. 연결 PR에서 xfail을 지움",
+    reason="IAM-03 P7: params 값 연결이 아직 없음(database 모듈 호출은 있고 apply와 확인은 #312). 연결 PR에서 xfail을 지움",
 )
 def test_P7_ssm_param_values_come_from_managed_resource_attributes():
     """Feature: product-infra-migration, Property 7: SSM 파라미터 값은 관리 자원 속성에서 가져온다(IAM-03-03).

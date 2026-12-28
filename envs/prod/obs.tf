@@ -139,7 +139,8 @@ module "obs" {
   alert_topic_name = local.obs_alert_topic_name
 
   # 경보 대상 이름. EC2는 compute output 참조
-  # RDS 식별자는 database 모듈 호출이 아직 없어 local로 둠. RDB-01 import 뒤 module.database.db_instance_identifier 참조로 바꿈(STA-08 후속)
+  # RDS 식별자는 local로 둠. database apply 전에 module.database를 참조하면 obs plan(-target=module.obs)에 database 자원이 함께 들어옴
+  # database apply 뒤 #312에서 module.database.db_instance_identifier 참조로 바꿈
   ec2_names              = module.compute.ec2_names
   db_instance_identifier = local.obs_db_instance_identifier
 

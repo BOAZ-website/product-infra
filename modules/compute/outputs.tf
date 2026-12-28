@@ -13,9 +13,10 @@ output "ec2_b_id" {
   value       = aws_instance.this["ec2_b"].id
 }
 
+# 자원 속성이 아니라 입력 값에서 만듦. 자원을 참조하면 obs plan(-target=module.obs)에 EC2가 함께 들어와 apply-group.sh가 멈춤
 output "ec2_names" {
   description = "EC2 Name 태그 값. 역할 키(ec2_a, ec2_b) → 이름(obs 경보 대상 조회용)"
-  value       = { for k, i in aws_instance.this : k => i.tags["Name"] }
+  value       = { for k, v in var.instances : k => v.name }
 }
 
 # EIP에서 나온 퍼블릭 DNS라 공인 IP가 들어 있음. PR CI plan 코멘트가 공개되므로 sensitive로 둠
