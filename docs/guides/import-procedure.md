@@ -627,6 +627,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
   5. 같은 plan 파일로 apply
   6. 같은 커밋에서 다시 plan해 "No changes" 확인
   7. apply 결과 요약을 그룹 이슈와 apply한 PR에 코멘트로 남김
+  8. 이어서 apply할 그룹이 없으면 `LAST_APPLIED_SHA`를 갱신함(`docs/guides/operations.md` 4절 "기준 커밋 갱신")
   - 3~7단계는 반드시 `scripts/apply-group.sh <그룹> <이슈 번호>`로 실행함(부록 A-1). `terraform apply`를 직접 실행하지 않음. 직접 실행하면 로컬 게이트·다른 그룹 자원 검사·No changes 확인·이슈 기록을 건너뛸 수 있기 때문임
 - 머지 뒤 `dev`에서 apply하는 이유: 브랜치에서 apply하고 나중에 머지하면, 그 사이 다른 그룹의 plan에 이 그룹 자원이 코드에 없어 삭제로 나옴
 - 로컬 게이트가 필수인 이유: PR CI의 게이트는 관리자가 실제로 apply하는 plan 파일을 검사하지 않음

@@ -176,10 +176,13 @@ def drift_status(plan: dict) -> str:
     """종료 코드 2인 refresh-only plan이 자원 차이인지 output 차이뿐인지 판정한다.
 
     코드에 있는 root output이 state에 없으면 자원이 같아도 종료 코드 2가 나온다.
-    output 변경이 확인되고 resource_drift가 비었을 때만 "output-only"이고, 나머지는 모두 "drift"로 본다.
+    output이 새로 추가되기만 했고 검증 조건 실패가 없을 때만 "output-only"이고, 나머지는 모두 "drift"로 본다.
+    data source의 변화(관리 밖 SSM 파라미터 추가 등)는 resource_drift에 없고 output update나 조건 실패로만 나온다.
     """
-    result = summarize(plan, key="resource_drift")
-    return "output-only" if not result["counts"] and result["output_changes"] else "drift"
+    outputs = [oc.get("actions") for oc in plan.get("output_changes", {}).values() if oc.get("actions") != ["no-op"]]
+    only_added = bool(outputs) and all(actions == ["create"] for actions in outputs)
+    failed = any(check.get("status") in ("fail", "error") for check in plan.get("checks", []))
+    return "output-only" if only_added and not failed and not plan.get("resource_drift") else "drift"
 
 
 def main(argv: list[str]) -> int:

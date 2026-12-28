@@ -177,7 +177,7 @@ def test_drift_mode_summarizes_resource_drift_not_resource_changes(tmp_path):
 
 
 def test_drift_status_ignores_output_only_difference():
-    """output만 다르면 drift가 아니고, 자원 차이가 있거나 이유를 모르면 drift로 본다."""
+    """새 output만 추가되면 drift가 아니고, 그 밖의 차이나 조건 실패는 모두 drift로 본다."""
     drift_status = plan_summary.drift_status
     drift = [{"address": "a.b", "change": {"actions": ["update"]}}]
     added = {"new": {"actions": ["create"]}}
@@ -186,4 +186,8 @@ def test_drift_status_ignores_output_only_difference():
     assert drift_status({"resource_drift": drift, "output_changes": added}) == "drift"
     assert drift_status({"resource_drift": drift}) == "drift"
     assert drift_status({"output_changes": same}) == "drift"
+    assert drift_status({"output_changes": {**added, "old": {"actions": ["update"]}}}) == "drift"
+    assert drift_status({"output_changes": {"old": {"actions": ["delete"]}}}) == "drift"
+    assert drift_status({"output_changes": added, "checks": [{"status": "fail"}]}) == "drift"
+    assert drift_status({"output_changes": added, "checks": [{"status": "pass"}]}) == "output-only"
     assert drift_status({}) == "drift"

@@ -3,7 +3,7 @@ name: Terraform Drift Check
 # 운영 drift 감지 CI (STA-12, docs/wbs/11-sta.md, docs/guides/operations.md 4절).
 # - 주기: 주 1회(월요일 09:00 KST = 00:00 UTC) + 시즌 시작 전·종료 후 수동 실행(workflow_dispatch)
 # - 기준 커밋: 마지막 운영 apply 커밋(입력 apply_ref > 저장소 변수 vars.LAST_APPLIED_SHA). 둘 다 없거나 dev 이력 밖이면 실패
-# - 판정: terraform plan -refresh-only -detailed-exitcode (0=변경 없음, 2=차이 있음, 1=점검 실패). 2여도 output만 다르면 drift로 보지 않음
+# - 판정: terraform plan -refresh-only -detailed-exitcode (0=변경 없음, 2=차이 있음, 1=점검 실패). 2여도 state에 없던 output만 추가되면 drift로 보지 않음
 # - 공개 저장소 규칙: plan 원문·JSON은 출력·업로드하지 않고 scripts/plan_summary.py 마스킹 요약만 이슈에 기록함
 # - plan 잡과 같은 읽기 전용 OIDC 역할을 쓰고, concurrency 그룹은 따로 둠(terraform-drift-envs-prod)
 
@@ -77,8 +77,9 @@ jobs:
             echo "::error::기준 커밋은 40자리 SHA여야 함(${source})."
             exit 1
           fi
-          if ! git merge-base --is-ancestor "${target}" origin/dev; then
-            echo "::error::기준 커밋이 dev 이력에 없음(${source}). 머지되지 않은 코드는 점검에 쓰지 않음."
+          # PR 중간 커밋은 검토 없이 되돌려졌을 수 있으므로 dev에 직접 놓인 커밋(first-parent)만 허용함
+          if [ "$(git rev-list --first-parent origin/dev | grep -cxF "${target}")" != "1" ]; then
+            echo "::error::기준 커밋이 dev의 머지 커밋이 아님(${source}). 머지되지 않은 코드와 PR 중간 커밋은 점검에 쓰지 않음."
             exit 1
           fi
           # 요약·마스킹 도구는 dev 최신 버전을 보존해 씀. 기준 커밋이 오래되면 그 커밋의 plan_summary.py에 drift 명령이 없을 수 있음.
@@ -139,7 +140,7 @@ jobs:
               echo "${stage}"
               echo
               echo '```text'
-              grep -E 'Error|error' "${log_file}" | head -n 20 | python3 "${RUNNER_TEMP}/reporter/plan_summary.py" redact
+              { grep -E 'Error|error' "${log_file}" || true; } | head -n 20 | python3 "${RUNNER_TEMP}/reporter/plan_summary.py" redact
               echo '```'
             } > "${summary}"
             echo "status=error" >> "$GITHUB_OUTPUT"
@@ -166,7 +167,7 @@ jobs:
             result="$(python3 "${RUNNER_TEMP}/reporter/plan_summary.py" drift-status "${work}/plan.json" 2> "${work}/status.log")" \
               || record_failure "drift 판정 실패" "${work}/status.log"
             if [ "${result}" = "output-only" ]; then
-              echo "::notice::자원 drift 없음(종료 코드 2, output만 다름)"
+              echo "::notice::자원 drift 없음(종료 코드 2, 새 output만 추가됨)"
               echo "status=clean" >> "$GITHUB_OUTPUT"
               echo "exit_code=2" >> "$GITHUB_OUTPUT"
               exit 0
@@ -206,7 +207,7 @@ jobs:
             const { owner, repo } = context.repo;
 
             const statusText = status === 'clean'
-              ? `재점검 결과 drift 없음 (종료 코드 ${process.env.DRIFT_EXIT_CODE}${process.env.DRIFT_EXIT_CODE === '2' ? ', output만 다름' : ''})`
+              ? `재점검 결과 drift 없음 (종료 코드 ${process.env.DRIFT_EXIT_CODE}${process.env.DRIFT_EXIT_CODE === '2' ? ', 새 output만 추가됨' : ''})`
               : status === 'drift'
               ? '원격 자원과 state 차이(drift) 감지 (종료 코드 2)'
               : status === 'error'
