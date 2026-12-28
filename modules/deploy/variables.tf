@@ -18,3 +18,8 @@ variable "service_role_arn" {
   description = "배포 그룹 서비스 롤 ARN(module.iam.codedeploy_service_role_arn)"
   type        = string
 }
+
+variable "bundle_bucket_name" {
+  description = "배포 번들 S3 버킷 이름(module.storage.bundle_bucket_name, DEP-02-03)"
+  type        = string
+}

@@ -20,4 +20,5 @@ module "deploy" {
   application_name      = local.deploy_names.application
   deployment_group_name = local.deploy_names.deployment_group
   service_role_arn      = module.iam.codedeploy_service_role_arn
+  bundle_bucket_name    = module.storage.bundle_bucket_name
 }
