@@ -187,7 +187,7 @@ product-infra/
 - variable·output: 모두 `type`과 `description`을 적음(tflint 검사). 쓰지 않는 variable은 선언하지 않음
 - 입력 이름: 시즌은 `season`(compute·database·cdn), 그룹 값은 `group_vars`(자기 그룹 부분만), 다른 그룹 값은 상대 모듈 output
 - output 이름: 각 이슈 "착수 전 확인 사항"의 제안을 따름. 바꿀 때는 사용하는 그룹 담당과 합의함
-- 태그: 지금은 넣지 않음. `default_tags`는 STA-09 뒤 태그 전용 PR로 적용함(decisions.md "default_tags 적용 시점")
+- 태그: 지금은 넣지 않음. `default_tags`는 STA-09 뒤 태그 전용 PR로 적용함(기준은 2-1절, 시점은 decisions.md "default_tags 적용 시점")
 - 보호: 명세서가 정한 보호 대상 자원에 `prevent_destroy`를 둠. `prevent_destroy`는 변수로 바꿀 수 없음. dev 환경 재사용 방식은 "dev 환경 신설" 결정 때 다시 정함
 - 새 provider(예: obs의 `archive`): 실제로 쓰는 PR에서 모듈 `versions.tf`에 추가함. root 잠금 파일 갱신은 STA 담당에게 요청함
 
@@ -654,6 +654,26 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
   4. `terraform -chdir=envs/prod force-unlock <Lock ID>`
   5. 바로 `terraform -chdir=envs/prod plan -input=false`로 state 확인. plan에 이상이 있으면 state를 되돌리지 않고 `operations.md` 6절(state 복구) 절차를 따름
 
+### 2-1. 최종 일치 확인과 `default_tags` 적용(STA-09)
+
+최종 일치 확인은 모든 그룹이 `완료`가 된 뒤 `envs/prod` 전체 plan으로 함. 통과하면 Phase 2 import를 마친 것으로 봄.
+
+- 부록 A-1처럼 저장소 밖에 만든 plan JSON으로 `python3 scripts/check_import_convergence.py <plan.json> --require-all-groups --post-apply`를 실행함
+- 생성·수정·삭제·교체나 apply하지 않은 import가 하나라도 있거나, 9개 그룹 중 빠진 그룹이 있으면 실패함. 오류가 났거나 `-target`으로 일부만 만든 plan도 실패함
+- 통과는 Terraform이 관리하는 자원에 변경이 없다는 뜻임. 콘솔에서 추가한 보안 그룹 규칙·IAM 정책 연결, WAF 규칙, `ignore_changes` 속성, `bootstrap`은 이 확인에 들어가지 않음
+- PR CI plan에는 obs Lambda 2개의 `environment` 변경이 항상 나오므로, 판정은 관리자의 로컬 plan으로 함
+
+`default_tags`는 최종 일치 확인을 통과한 뒤 태그 전용 PR로 적용함.
+
+- PR 범위: `envs/prod/providers.tf`의 두 provider에 `Project=boaz`, `Environment=prod`, `ManagedBy=terraform`, `Repository=BOAZ-website/product-infra`만 추가함. 다른 변경은 섞지 않음
+- 허용하는 plan: 모든 변경이 `update`이고, 바뀌는 속성이 `tags`·`tags_all`뿐임(블록 안의 `tags_all` 포함)
+- 멈추는 경우: 생성·삭제·교체나 다른 속성 변경이 나온 경우, 기존 태그의 값이 바뀌거나 빠지는 경우. 특히 `app=boaz-api`는 CodeDeploy 배포 대상을 정하는 태그이므로 그대로여야 함
+- apply: `scripts/apply-group.sh`로 그룹을 하나씩 진행함. 모두 끝나면 최종 일치 확인을 다시 실행함
+- 순서: network → iam → storage → database → compute → deploy → cdn → obs → params. 뒤 그룹이 앞 그룹의 output을 참조하므로, 순서가 바뀌면 앞 그룹의 변경이 plan에 섞여 스크립트가 멈춤. 다른 그룹의 변경이 보이면 그 그룹부터 적용함
+- 태그를 붙일 수 없는 자원은 종류와 사유를 `docs/records/import-log.md`에 적음
+
+안전 게이트 G4는 최종 일치 확인 뒤에도 그대로 둠. 태그 적용은 수정만 하므로 예외가 필요하지 않음. 시즌 ALB 삭제 예외는 SEA-03, 그 밖의 예외와 해제는 STA-11에서 정함(decisions.md "Phase 2 게이트 범위").
+
 ## 3. 작업 순서
 
 | 단계 | 할 일 | 완료 확인 방법 |
@@ -673,7 +693,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
   - CDN-02: import 11건과 변경(update) 2건만 있고 생성·교체·삭제 0건. 변경은 www 함수(#191 로그에서 가용성 점검 요청 제외, 주석·설명 문구 변경. apply하면 운영에 게시됨)와 api 배포(설정값은 같고 sensitive 표시만 추가). plan 요약에서 api 배포 옆에 속성 이름이 나오면 실제 값이 바뀌거나 미정인 것이므로 멈춤. 요약은 www 함수의 바뀐 내용을 보여 주지 않으므로, apply 직전에 `aws cloudfront get-function --name <함수 이름> --stage LIVE <저장소 밖 파일 경로>`로 받은 운영 코드를 `modules/cdn/functions/www-spa-rewrite.js`와 `diff`해 차이가 가용성 점검 요청 제외 조건과 주석뿐인지 확인함. 받은 파일은 되돌리기용으로 보관함
   - RDB-01: import 3건과 인스턴스 변경(update) 1건만 있고 생성·교체·삭제 0건. update는 AWS에 저장되지 않는 Terraform 전용 속성 3개(`skip_final_snapshot`, `final_snapshot_identifier`, `apply_immediately`)만 허용함. plan 요약에서 인스턴스 옆에 다른 속성 이름이 나오면 실제 DB 설정이 바뀌는 것이므로 멈춤
   - CDN-03: import된 CloudFront의 설정 변경. plan에 명세서가 정한 설정 변경(update)만 있고 교체·삭제 0건. PR 본문에 변경 항목을 적고 리뷰를 받은 뒤 머지함
-  - CDN-03-01(WAF 규칙)은 코드가 아니라 콘솔로 적용하고 decisions.md에 기록함(WebACL은 참조만 하는 결정). 이 항목은 plan에 나오지 않음
+  - CDN-03-01(WAF 규칙)은 추가하지 않기로 결정함(decisions.md "관리자 로그인 API용 WAF 규칙(CDN-03-01)"). WebACL은 참조만 하므로 plan에 나오지 않음
   - 모든 경우에 apply 뒤 8단계 "No changes."는 같게 적용함
 - 로컬 plan과 PR CI plan의 차이
   - PR CI는 PR 브랜치를 그 시점 `dev`에 합친 결과(`refs/pull/<번호>/merge`)로 plan함. 코멘트의 "커밋 xxx"는 브랜치 최신 커밋이지만 plan 대상은 합친 결과임

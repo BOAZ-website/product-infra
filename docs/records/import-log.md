@@ -56,6 +56,8 @@ secret 값·RDS password·복호화된 SSM 값은 어떤 필드에도 기록하�
 | 7 | cdn | CloudFront api·www·admin(`web_acl_id`·OAC·오류 응답 포함), OAC 2개, www 함수, Route53 zone·record, ACM(us-east-1)(import 11건, #61. apply는 #62). 2026-12-28 apply(#62, `dev` f97aca7): import 11, update 2(www 함수 code·comment·publish, api 배포는 sensitive 표시만), create·replace·delete·forget 0, 전체 plan No changes. 직후 www 함수 LIVE 코드 일치, `www-postcheck.sh` 통과, 관리자 로그인 정상 | CDN 담당 | 2026-12-23 | 완료 |
 | 8 | deploy | CodeDeploy app, deployment group(`ec2_tag_set` `app=boaz-api`, 자동 롤백)(import 2건, #63, #64, #81, #82. 2026-10-23 apply, 다시 plan No changes) | 인프라 담당 | 2026-10-20 | 완료 |
 
+평시 모델 실측 검증 완료(OPS-02-02, 2026-12-28): 9개 그룹을 모두 apply한 뒤 `envs/prod` 전체 plan(`-target` 없음)이 No changes임을 확인함. `scripts/check_import_convergence.py --require-all-groups --post-apply` 통과(#210)
+
 ## 관리 제외 / 미확정 (조사 기준)
 
 | 대상 | 분류 | 사유 |
@@ -74,7 +76,6 @@ secret 값·RDS password·복호화된 SSM 값은 어떤 필드에도 기록하�
 | S3 `boaz-dev-frontend` | excluded | 서비스 중인 배포가 없는 dev 프론트 버킷이라 관리 제외, 삭제된 배포를 참조하는 정책은 현행 유지 (decisions "관리 제외 버킷별 사유"·"dev 프론트 버킷 정책 처리 방침" 참조) |
 | WAF WebACL 3개 | unconfirmed | 관리 방식 미결정 (decisions 참조) |
 | 레거시 OAI 4개, ACM 검증 CNAME `back`/`cdn`/`server` | unconfirmed | 미사용·고아 추정, 정리 여부 미결정 |
-| default Network ACL | unconfirmed | 관리 여부 미결정 |
 | 고객 관리형 정책 `boaz-ec2-s3-policy` | excluded | 어디에도 연결되지 않음(연결 수 0). iam 그룹 import 대상 아님 |
 | `rds-monitoring-role` | excluded | RDS enhanced monitoring용. database 그룹에서 RDS가 참조만 함, iam 그룹 import 대상 아님 |
 | 서비스 연결 역할(`AWSServiceRoleFor*`) 12개 | excluded | AWS가 자동 생성·관리(SSM·RDS·ELB·SSO·Organizations 등). import·관리 대상 아님 |
