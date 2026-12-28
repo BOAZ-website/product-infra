@@ -8,7 +8,7 @@
   python3 scripts/plan_summary.py summary plan.json   # 마크다운 요약(값 없음, 주소·action·update 속성 이름만)
   python3 scripts/plan_summary.py redact < plan.log   # 오류 로그에서 계정 ID·자원 ID·IP 마스킹
   python3 scripts/plan_summary.py drift plan.json     # refresh-only plan의 resource_drift 요약(값 없음)
-  python3 scripts/plan_summary.py drift-status plan.json  # 종료 코드 2인 refresh-only plan 판정(drift 또는 output-only)
+  python3 scripts/plan_summary.py drift-status plan.json  # 종료 코드 2인 refresh-only plan 판정(drift 또는 clean)
 
 외부 패키지 없이 표준 라이브러리만 사용한다.
 """
@@ -172,17 +172,35 @@ def render(result: dict) -> str:
     return "\n".join(lines)
 
 
-def drift_status(plan: dict) -> str:
-    """종료 코드 2인 refresh-only plan이 자원 차이인지 output 차이뿐인지 판정한다.
+# CI plan 역할은 kms:Decrypt가 거부돼 이 Lambda의 환경 변수를 빈 값으로 읽는다(docs/guides/import-procedure.md 문제 해결 표)
+_UNREADABLE_ENV = frozenset(
+    f"module.obs.aws_lambda_function.{name}" for name in ("discord_notify", "health_check")
+)
 
-    코드에 있는 root output이 state에 없으면 자원이 같아도 종료 코드 2가 나온다.
-    output이 새로 추가되기만 했고 검증 조건 실패가 없을 때만 "output-only"이고, 나머지는 모두 "drift"로 본다.
+
+def _is_unreadable_env(rc: dict) -> bool:
+    """권한 때문에 environment만 빈 값으로 읽힌 알려진 차이인지. 값이 읽혔거나 다른 속성도 바뀌면 False."""
+    change = rc.get("change", {})
+    if rc.get("address") not in _UNREADABLE_ENV or classify(change.get("actions", [])) != "update":
+        return False
+    after = (change.get("after") or {}).get("environment") or []
+    return changed_attributes(change) == ["environment"] and not any((e or {}).get("variables") for e in after)
+
+
+def real_drift(plan: dict) -> list[dict]:
+    """resource_drift에서 알려진 권한 차이를 뺀 목록."""
+    return [rc for rc in plan.get("resource_drift", []) if not _is_unreadable_env(rc)]
+
+
+def drift_status(plan: dict) -> str:
+    """종료 코드 2인 refresh-only plan이 실제 drift인지("drift") 아닌지("clean") 판정한다.
+
+    data source가 있거나 코드의 root output이 state에 없으면 자원이 같아도 종료 코드 2가 나온다.
     data source의 변화(관리 밖 SSM 파라미터 추가 등)는 resource_drift에 없고 output update나 조건 실패로만 나온다.
     """
-    outputs = [oc.get("actions") for oc in plan.get("output_changes", {}).values() if oc.get("actions") != ["no-op"]]
-    only_added = bool(outputs) and all(actions == ["create"] for actions in outputs)
+    outputs_same = all(oc.get("actions") in (["no-op"], ["create"]) for oc in plan.get("output_changes", {}).values())
     failed = any(check.get("status") in ("fail", "error") for check in plan.get("checks", []))
-    return "output-only" if only_added and not failed and not plan.get("resource_drift") else "drift"
+    return "clean" if outputs_same and not failed and not real_drift(plan) else "drift"
 
 
 def main(argv: list[str]) -> int:
@@ -194,7 +212,7 @@ def main(argv: list[str]) -> int:
     if len(argv) == 3 and argv[1] == "drift":
         with open(argv[2], encoding="utf-8") as f:
             plan = json.load(f)
-        print(render(summarize(plan, key="resource_drift")))
+        print(render(summarize({**plan, "resource_drift": real_drift(plan)}, key="resource_drift")))
         return 0
     if len(argv) == 3 and argv[1] == "drift-status":
         with open(argv[2], encoding="utf-8") as f:

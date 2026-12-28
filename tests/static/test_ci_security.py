@@ -170,7 +170,7 @@ def test_P9_drift_workflow_meets_sta12_and_operations_contract():
         "-lockfile=readonly",
         'reporter/plan_summary.py" drift-status "',
         'reporter/plan_summary.py" drift "',
-        '"${result}" = "output-only"',
+        '"${result}" = "clean"',
         "git rev-list --first-parent origin/dev",
         "failure()",
         'reporter/plan_summary.py" redact',

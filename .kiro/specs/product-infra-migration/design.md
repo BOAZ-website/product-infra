@@ -834,7 +834,7 @@ GitHub Environment 수동 승인과 OIDC apply 역할을 쓰는 apply workflow(S
 
 ### Drift
 
-주 1회(월요일)와 시즌 시작 전·종료 후 각 1회, 마지막으로 apply한 커밋 기준으로 `terraform plan -refresh-only -detailed-exitcode`를 실행한다(종료 코드 2 = drift, 새 output만 추가된 경우는 제외). 설계 초안의 "24시간 이내"는 4인 팀 규모에 맞춰 완화했다(`docs/guides/operations.md` 4절). 별도 workflow(STA-12)는 구현 전이라 당번이 같은 기준으로 수동 점검한다. drift plan은 자동 apply하지 않는다.
+주 1회(월요일)와 시즌 시작 전·종료 후 각 1회, 마지막으로 apply한 커밋 기준으로 `terraform plan -refresh-only -detailed-exitcode`를 실행한다(종료 코드 2 = drift, 자원 변화가 없거나 알려진 차이만 있는 경우는 제외). 설계 초안의 "24시간 이내"는 4인 팀 규모에 맞춰 완화했다(`docs/guides/operations.md` 4절). 별도 workflow(STA-12)는 구현 전이라 당번이 같은 기준으로 수동 점검한다. drift plan은 자동 apply하지 않는다.
 
 ## 한국어 문서·런북·폐기 계획
 

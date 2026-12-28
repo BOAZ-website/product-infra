@@ -45,7 +45,7 @@ jobs:
     steps:
       # 기준 커밋은 dev에 머지된 커밋만 허용함. 미머지 브랜치 코드가 운영 state 읽기 권한으로 실행되지 않게 함
       - name: Checkout (dev 이력)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: dev
           fetch-depth: 0
@@ -102,13 +102,13 @@ jobs:
           fi
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
       - name: AWS 자격 증명(OIDC)
-        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ env.PLAN_ROLE_ARN }}
           role-session-name: product-infra-drift-${{ github.run_id }}
@@ -163,11 +163,11 @@ jobs:
           elif [ "${plan_rc}" -eq 2 ]; then
             terraform -chdir="${TF_DIR}" show -json "${work}/plan.bin" > "${work}/plan.json" 2> "${work}/show.log" \
               || record_failure "terraform show 실패" "${work}/show.log"
-            # 코드의 root output이 state에 없으면 자원이 같아도 종료 코드 2가 나옴. 이 경우는 drift로 세지 않음
+            # data source, 새 output, 권한 때문에 못 읽는 값이 있으면 자원이 같아도 종료 코드 2가 나옴. 이 경우는 drift로 세지 않음
             result="$(python3 "${RUNNER_TEMP}/reporter/plan_summary.py" drift-status "${work}/plan.json" 2> "${work}/status.log")" \
               || record_failure "drift 판정 실패" "${work}/status.log"
-            if [ "${result}" = "output-only" ]; then
-              echo "::notice::자원 drift 없음(종료 코드 2, 새 output만 추가됨)"
+            if [ "${result}" = "clean" ]; then
+              echo "::notice::자원 drift 없음(종료 코드 2, 알려진 차이만 있음)"
               echo "status=clean" >> "$GITHUB_OUTPUT"
               echo "exit_code=2" >> "$GITHUB_OUTPUT"
               exit 0
@@ -184,7 +184,7 @@ jobs:
         # 인증·설정 등 앞 단계 실패도 추적 이슈로 남김(failure())
         # 정상(clean) 결과는 열린 추적 이슈가 있을 때만 그 이슈에 복구 결과로 남김(operations.md 4절 재점검 기록)
         if: always() && (failure() || steps.drift.outputs.status != '')
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           DRIFT_STATUS: ${{ steps.drift.outputs.status }}
           DRIFT_EXIT_CODE: ${{ steps.drift.outputs.exit_code }}
@@ -207,7 +207,7 @@ jobs:
             const { owner, repo } = context.repo;
 
             const statusText = status === 'clean'
-              ? `재점검 결과 drift 없음 (종료 코드 ${process.env.DRIFT_EXIT_CODE}${process.env.DRIFT_EXIT_CODE === '2' ? ', 새 output만 추가됨' : ''})`
+              ? `재점검 결과 drift 없음 (종료 코드 ${process.env.DRIFT_EXIT_CODE}${process.env.DRIFT_EXIT_CODE === '2' ? ', 알려진 차이만 있음' : ''})`
               : status === 'drift'
               ? '원격 자원과 state 차이(drift) 감지 (종료 코드 2)'
               : status === 'error'

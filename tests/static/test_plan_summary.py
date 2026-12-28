@@ -176,18 +176,35 @@ def test_drift_mode_summarizes_resource_drift_not_resource_changes(tmp_path):
     assert "running" not in out
 
 
-def test_drift_status_ignores_output_only_difference():
-    """새 output만 추가되면 drift가 아니고, 그 밖의 차이나 조건 실패는 모두 drift로 본다."""
+def test_drift_status_ignores_differences_without_drift():
+    """output이 그대로이거나 추가만 되면 정상이고, 그 밖의 차이나 조건 실패는 모두 drift로 본다."""
     drift_status = plan_summary.drift_status
     drift = [{"address": "a.b", "change": {"actions": ["update"]}}]
     added = {"new": {"actions": ["create"]}}
     same = {"old": {"actions": ["no-op"]}}
-    assert drift_status({"output_changes": added}) == "output-only"
+    assert drift_status({}) == "clean"
+    assert drift_status({"output_changes": same}) == "clean"
+    assert drift_status({"output_changes": {**added, **same}, "checks": [{"status": "pass"}]}) == "clean"
     assert drift_status({"resource_drift": drift, "output_changes": added}) == "drift"
     assert drift_status({"resource_drift": drift}) == "drift"
-    assert drift_status({"output_changes": same}) == "drift"
     assert drift_status({"output_changes": {**added, "old": {"actions": ["update"]}}}) == "drift"
     assert drift_status({"output_changes": {"old": {"actions": ["delete"]}}}) == "drift"
-    assert drift_status({"output_changes": added, "checks": [{"status": "fail"}]}) == "drift"
-    assert drift_status({"output_changes": added, "checks": [{"status": "pass"}]}) == "output-only"
-    assert drift_status({}) == "drift"
+    assert drift_status({"output_changes": same, "checks": [{"status": "fail"}]}) == "drift"
+
+
+def test_drift_ignores_only_unreadable_lambda_environment():
+    """권한 때문에 빈 값으로 읽힌 Lambda 2개의 environment만 빼고, 다른 차이는 drift로 남긴다."""
+    old = {"environment": [{"variables": {"K": VAL}}], "timeout": 10}
+
+    def status(after, name="discord_notify", actions=("update",)):
+        change = {"actions": list(actions), "before": old, "after": after}
+        rc = {"address": f"module.obs.aws_lambda_function.{name}", "change": change}
+        return plan_summary.drift_status({"resource_drift": [rc]})
+
+    for empty in ([], None, [{"variables": {}}], [{"variables": None}]):
+        assert status({**old, "environment": empty}) == "clean"
+    assert status({**old, "environment": []}, name="health_check") == "clean"
+    assert status({**old, "environment": []}, name="other") == "drift"
+    assert status({**old, "environment": [{"variables": {"K": "changed"}}]}) == "drift"
+    assert status({"environment": [], "timeout": 20}) == "drift"
+    assert status(None, actions=("delete",)) == "drift"
