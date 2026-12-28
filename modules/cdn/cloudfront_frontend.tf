@@ -29,6 +29,19 @@ resource "aws_cloudfront_function" "www_spa_rewrite" {
   }
 }
 
+# admin SPA 경로 처리(#160). 정액 요금제 배포는 함수를 다른 배포와 같이 쓸 수 없어 www와 따로 둠
+resource "aws_cloudfront_function" "admin_spa_rewrite" {
+  name    = var.admin_spa_rewrite_function.name
+  comment = var.admin_spa_rewrite_function.comment
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code    = file("${path.module}/functions/admin-spa-rewrite.js")
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 resource "aws_cloudfront_distribution" "www" {
   aliases             = ["www.${var.domain_name}"]
   default_root_object = "index.html"
@@ -100,17 +113,11 @@ resource "aws_cloudfront_distribution" "admin" {
     compress                   = true
     cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
     response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security_headers.id # CDN-03-02
-  }
 
-  # SPA 오류 응답(CDN-03-03). 정적 파일 경로를 빼는 변경은 #160에서 함
-  dynamic "custom_error_response" {
-    for_each = toset([403, 404])
-
-    content {
-      error_code            = custom_error_response.value
-      response_code         = 200
-      response_page_path    = "/index.html"
-      error_caching_min_ttl = 0
+    # SPA 경로 처리(CDN-03-03). 오류 응답 대체는 없는 정적 파일에도 200 HTML을 주므로 쓰지 않음(#160)
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.admin_spa_rewrite.arn
     }
   }
 

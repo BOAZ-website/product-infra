@@ -240,6 +240,12 @@ mock_provider "aws" {
     values = { arn = "arn:aws:cloudfront::aws:function/fake-function" }
   }
   override_resource {
+    # 새로 만드는 함수라 plan 때 ARN이 없음. 가짜 배포가 미정 값을 받지 못하므로 plan부터 값을 줌
+    target          = module.cdn.aws_cloudfront_function.admin_spa_rewrite
+    override_during = plan
+    values          = { arn = "arn:aws:cloudfront::aws:function/fake-admin-function" }
+  }
+  override_resource {
     target = module.cdn.aws_route53_zone.main
   }
   override_resource {
