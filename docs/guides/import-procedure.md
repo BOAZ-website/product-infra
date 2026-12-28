@@ -692,7 +692,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
   - CDN-02: import 11건과 변경(update) 2건만 있고 생성·교체·삭제 0건. 변경은 www 함수(#191 로그에서 가용성 점검 요청 제외, 주석·설명 문구 변경. apply하면 운영에 게시됨)와 api 배포(설정값은 같고 sensitive 표시만 추가). plan 요약에서 api 배포 옆에 속성 이름이 나오면 실제 값이 바뀌거나 미정인 것이므로 멈춤. 요약은 www 함수의 바뀐 내용을 보여 주지 않으므로, apply 직전에 `aws cloudfront get-function --name <함수 이름> --stage LIVE <저장소 밖 파일 경로>`로 받은 운영 코드를 `modules/cdn/functions/www-spa-rewrite.js`와 `diff`해 차이가 가용성 점검 요청 제외 조건과 주석뿐인지 확인함. 받은 파일은 되돌리기용으로 보관함
   - RDB-01: import 3건과 인스턴스 변경(update) 1건만 있고 생성·교체·삭제 0건. update는 AWS에 저장되지 않는 Terraform 전용 속성 3개(`skip_final_snapshot`, `final_snapshot_identifier`, `apply_immediately`)만 허용함. plan 요약에서 인스턴스 옆에 다른 속성 이름이 나오면 실제 DB 설정이 바뀌는 것이므로 멈춤
   - CDN-03: import된 CloudFront의 설정 변경. plan에 명세서가 정한 설정 변경(update)만 있고 교체·삭제 0건. PR 본문에 변경 항목을 적고 리뷰를 받은 뒤 머지함
-  - CDN-03-01(WAF 규칙)은 코드가 아니라 콘솔로 적용하고 decisions.md에 기록함(WebACL은 참조만 하는 결정). 이 항목은 plan에 나오지 않음
+  - CDN-03-01(WAF 규칙)은 추가하지 않기로 결정함(decisions.md "관리자 로그인 API용 WAF 규칙(CDN-03-01)"). WebACL은 참조만 하므로 plan에 나오지 않음
   - 모든 경우에 apply 뒤 8단계 "No changes."는 같게 적용함
 - 로컬 plan과 PR CI plan의 차이
   - PR CI는 PR 브랜치를 그 시점 `dev`에 합친 결과(`refs/pull/<번호>/merge`)로 plan함. 코멘트의 "커밋 xxx"는 브랜치 최신 커밋이지만 plan 대상은 합친 결과임
