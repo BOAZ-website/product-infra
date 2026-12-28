@@ -19,25 +19,21 @@ data "aws_ssm_parameters_by_path" "infra" {
   with_decryption = false
 }
 
+# 값은 다른 그룹 output으로 받음(IAM-03-03). 시즌 전환 스크립트(scripts/season/)가 이 값을 읽으므로 형식을 바꾸지 않음
 resource "aws_ssm_parameter" "infra" {
   for_each = var.names
 
-  name = "${local.path}/${each.key}"
-  type = "String"
-  # 자리값임. 값은 Terraform이 바꾸지 않음(import한 실제 값 유지, ignore_changes)
-  # - value는 필수 인자라 고정 문자열을 둠. sensitive 속성이라 plan 출력에 나오지 않음(insecure_value 쓰지 않음)
-  # - STA-08(P7) 전에는 ignore_changes를 지우지 않음. 지우고 apply하면 자리값이 들어가 backend 시즌 전환 스크립트가 고장남
-  # - STA-08에서 value를 관리 자원 속성으로 바꾸고 ignore_changes를 지움
-  value = "managed-outside-terraform"
+  name  = "${local.path}/${each.key}"
+  type  = "String"
+  value = var.values[each.key]
 
   lifecycle {
     prevent_destroy = true
-    ignore_changes  = [value]
 
-    # import 뒤 AWS에서 파라미터가 지워졌을 때 자리값으로 새로 만드는 plan을 막음(prevent_destroy는 생성을 막지 않음)
+    # AWS에서 파라미터가 지워졌을 때 원인을 모른 채 새로 만드는 plan을 막음(prevent_destroy는 생성을 막지 않음)
     precondition {
       condition     = contains(data.aws_ssm_parameters_by_path.infra.names, "${local.path}/${each.key}")
-      error_message = "파라미터가 AWS에 없습니다. 자리값으로 새로 만들지 않도록 plan을 중단합니다."
+      error_message = "파라미터가 AWS에 없습니다. 지워진 원인을 확인하도록 plan을 중단합니다."
     }
   }
 }

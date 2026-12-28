@@ -1,15 +1,14 @@
 """그룹 간 모듈 연결 및 순환 참조 점검 테스트 (STA-08, DEP-02-03).
 
 - envs/prod/*.tf의 module 호출 그래프에 순환이 없는지 확인(STA-08-01)
-- 계층 방향(network -> iam·storage -> compute·database -> cdn·deploy -> obs) 준수 확인
-  - params는 현재 iam·storage와 같은 계층. IAM-03 P7 이후 값 출처가 compute·database·cdn·deploy가 되면 obs와 같은 최상위로 올림
+- 계층 방향(network -> iam·storage -> compute·database -> cdn·deploy -> obs·params) 준수 확인
   - 이슈 #209 문구("network -> iam·params·storage·compute·database -> cdn·deploy")와 다른 점
     1) compute는 iam output(instance profile)을 참조하므로 iam보다 위 계층임
-    2) obs는 compute·database·cdn output을 참조할 예정이라 cdn·deploy보다 위 계층임
+    2) obs는 compute·database output을, params는 compute·database·cdn·deploy output을 참조해 cdn·deploy보다 위 계층임
 - compute·deploy가 다른 그룹 output으로만 참조하는지 확인(STA-08-02, DEP-02-03)
 - modules/·envs/prod/*.tf에 자원 ID·계정 ID·ELB·CloudFront 도메인·리터럴 DNS가 없는지 확인(STA-08-02)
   - imports_*.tf는 import 절차상 id 조립이 허용되어 제외함(docs/guides/import-procedure.md 1-1절: 자원 ID는 그룹 값 또는 data source로 받음)
-- IAM-03 P7(SSM 파라미터 값을 관리 자원 속성에서 가져옴) 검사. 2차 그룹 import 뒤에 통과(xfail)
+- IAM-03 P7(SSM 파라미터 값을 관리 자원 속성에서 가져옴) 검사
 - 구 register-ssm-params.sh를 참조하지 않는지 확인(IAM-03-04)
 """
 
@@ -27,13 +26,13 @@ PROD_DIR = ROOT / "envs" / "prod"
 MODULE_LAYERS: dict[str, int] = {
     "network": 0,
     "iam": 1,
-    "params": 1,
     "storage": 1,
     "compute": 2,
     "database": 2,
     "cdn": 3,
     "deploy": 3,
     "obs": 4,
+    "params": 4,
 }
 
 
@@ -190,6 +189,14 @@ def test_sta08_obs_ec2_names_references_compute_output():
     assert "value       = { for k, v in var.instances : k => v.name }" in outputs
 
 
+def test_sta08_obs_db_identifier_references_database_output():
+    """obs의 RDS 식별자가 database output을 참조하고, 그 output은 자원 대신 입력값을 쓴다(#312). 이유는 위 테스트와 같음."""
+    obs = _extract_module_blocks()["obs"]
+    assert re.search(r"^\s*db_instance_identifier\s*=\s*module\.database\.db_instance_identifier\s*$", obs, re.MULTILINE)
+    outputs = (ROOT / "modules" / "database" / "outputs.tf").read_text(encoding="utf-8")
+    assert re.search(r"^\s*value\s*=\s*var\.instance\.identifier\s*$", outputs, re.MULTILINE)
+
+
 def test_sta08_no_legacy_register_ssm_script_referenced_in_code():
     """구 register-ssm-params.sh를 Terraform 코드나 실행 스크립트에서 참조하지 않는다(IAM-03-04)."""
     for folder in ("bootstrap", "envs", "modules", "scripts"):
@@ -269,9 +276,6 @@ def test_sta08_hardcode_scan_detects_injected_literal(tmp_path, literal):
     assert _find_hardcoded([tmp_path / "x.tf"], tmp_path) == []
 
 
-@pytest.mark.xfail(
-    reason="IAM-03 P7: params 값 연결이 아직 없음(database 모듈 호출은 있고 apply와 확인은 #312). 연결 PR에서 xfail을 지움",
-)
 def test_P7_ssm_param_values_come_from_managed_resource_attributes():
     """Feature: product-infra-migration, Property 7: SSM 파라미터 값은 관리 자원 속성에서 가져온다(IAM-03-03).
 

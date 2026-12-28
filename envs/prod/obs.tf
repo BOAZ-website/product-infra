@@ -12,9 +12,6 @@ locals {
   # 기존 SNS 주제 이름(import id 조립에도 씀)
   obs_alert_topic_name = "boaz-alerts"
 
-  # RDS 인스턴스 식별자. 경보 대상 조회와 RDS 로그 그룹 이름(import id 포함)에 같이 씀
-  obs_db_instance_identifier = "boaz-prod-db"
-
   # 경보 설명 21개 중 기존 경보 12개분(형식 검사는 tests/static/test_alarm_descriptions.py)
   # - 첫 줄: <구분> · <신호> (<사용자 영향>, 심각도 <높음|중간|낮음>). 심각도는 engineering-playbook process/incident.md "경보별 기본 심각도" 표 그대로
   # - 둘째 줄부터 "먼저 볼 것": 누구나 할 확인을 앞에, 인프라 담당 확인을 뒤에
@@ -138,11 +135,9 @@ module "obs" {
   name_prefix      = "boaz-prod"
   alert_topic_name = local.obs_alert_topic_name
 
-  # 경보 대상 이름. EC2는 compute output 참조
-  # RDS 식별자는 local로 둠. database apply 전에 module.database를 참조하면 obs plan(-target=module.obs)에 database 자원이 함께 들어옴
-  # database apply 뒤 #312에서 module.database.db_instance_identifier 참조로 바꿈
+  # 경보 대상 이름. compute·database output 참조
   ec2_names              = module.compute.ec2_names
-  db_instance_identifier = local.obs_db_instance_identifier
+  db_instance_identifier = module.database.db_instance_identifier
 
   # CloudWatch Agent가 쓰는 기존 로그 그룹(2026-05-16 생성). 2026-11-24 30일에서 90일로 변경(OBS-01-03, 사후 원인 조사용)
   app_log_group_name = "/boaz/api/application"
