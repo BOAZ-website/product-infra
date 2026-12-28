@@ -15,27 +15,96 @@ locals {
   # RDS 인스턴스 식별자. 경보 대상 조회와 RDS 로그 그룹 이름(import id 포함)에 같이 씀
   obs_db_instance_identifier = "boaz-prod-db"
 
-  # 기존 경보 12개. 이름·설명·조건은 현행 값 그대로(describe-alarms, 2026-11-15)
+  # 경보 설명 21개 중 기존 경보 12개분(형식 검사는 tests/static/test_alarm_descriptions.py)
+  # - 첫 줄: <구분> · <신호> (<사용자 영향>, 심각도 <높음|중간|낮음>). 심각도는 engineering-playbook process/incident.md "경보별 기본 심각도" 표 그대로
+  # - 둘째 줄부터 "먼저 볼 것": 누구나 할 확인을 앞에, 인프라 담당 확인을 뒤에
+  # - EC2-B 경보도 표대로(상태 검사 높음, 자원 낮음). 평시 정지 상태라 울려도 무시하고, 예비 서버 투입 중이면 장애로 취급
+  # - 표에 없는 신호(서버 메모리·디스크 등)는 "서버 자원" 행, DB 연결 수는 "DB CPU·연결 수" 행을 씀
+  obs_alarm_descriptions = {
+    ec2_a_status = join("\n", [
+      "장애 · API 서버 A 상태 검사 실패 (영향 확인 필요, 심각도 높음)",
+      "홈페이지 첫 화면과 /apply를 열어 보고, API 헬스체크 경보나 앱 5xx 경보가 함께 울렸는지 확인. 함께 울렸으면 사용자 영향이 있으므로 바로 인프라 담당에게 공유",
+      "인프라 담당: EC2 콘솔에서 API 서버 A의 시스템·인스턴스 상태 검사 결과를 확인. 계속 실패하면 재부팅 여부를 판단",
+    ])
+    ec2_b_status = join("\n", [
+      "장애 · 예비 서버 B 상태 검사 실패 (영향 확인 필요, 심각도 높음)",
+      "예비 서버 B는 평시 정지 상태라 울려도 무시. 예비 서버를 투입 중이면 장애로 취급(운영 문서 docs/guides/operations.md 9절)",
+      "투입 중이면 홈페이지 첫 화면과 /apply를 열어 보고 인프라 담당에게 공유",
+      "인프라 담당: EC2 콘솔에서 예비 서버 B의 시스템·인스턴스 상태 검사 결과를 확인",
+    ])
+    ec2_a_cpu = join("\n", [
+      "참고 · API 서버 A CPU 사용률 높음 (영향 확인 필요, 심각도 낮음)",
+      "API 응답 지연 경보나 헬스체크 경보가 함께 울렸는지 확인. 함께 울렸으면 사용자 영향이 있을 수 있으므로 인프라 담당에게 공유",
+      "인프라 담당: 대시보드 boaz-prod-ops의 EC2 구역에서 CPU 추이와 CPU 크레딧 잔량 확인",
+    ])
+    ec2_b_cpu = join("\n", [
+      "참고 · 예비 서버 B CPU 사용률 높음 (영향 확인 필요, 심각도 낮음)",
+      "예비 서버 B는 평시 정지 상태라 울려도 무시. 예비 서버를 투입 중이면 장애로 취급(운영 문서 docs/guides/operations.md 9절)",
+      "인프라 담당: 대시보드 boaz-prod-ops의 EC2 구역에서 예비 서버 B CPU 추이 확인",
+    ])
+    ec2_a_memory = join("\n", [
+      "참고 · API 서버 A 메모리 사용률 높음 (영향 확인 필요, 심각도 낮음)",
+      "API 응답 지연 경보나 앱 5xx 경보가 함께 울렸는지 확인. 함께 울렸으면 인프라 담당에게 공유",
+      "인프라 담당: 대시보드 boaz-prod-ops의 EC2 구역에서 메모리 추이 확인. 계속 오르면 앱 재시작이나 서버 증설을 검토",
+    ])
+    ec2_b_memory = join("\n", [
+      "참고 · 예비 서버 B 메모리 사용률 높음 (영향 확인 필요, 심각도 낮음)",
+      "예비 서버 B는 평시 정지 상태라 울려도 무시. 예비 서버를 투입 중이면 장애로 취급(운영 문서 docs/guides/operations.md 9절)",
+      "인프라 담당: 대시보드 boaz-prod-ops의 EC2 구역에서 예비 서버 B 메모리 추이 확인",
+    ])
+    ec2_a_disk = join("\n", [
+      "참고 · API 서버 A 디스크 사용률 높음 (영향 확인 필요, 심각도 낮음)",
+      "API 헬스체크 경보나 앱 5xx 경보가 함께 울렸는지 확인. 함께 울렸으면 인프라 담당에게 공유",
+      "인프라 담당: 대시보드 boaz-prod-ops의 EC2 구역에서 디스크 추이 확인. 로그나 배포 파일이 쌓였는지 확인하고 정리",
+    ])
+    ec2_b_disk = join("\n", [
+      "참고 · 예비 서버 B 디스크 사용률 높음 (영향 확인 필요, 심각도 낮음)",
+      "예비 서버 B는 평시 정지 상태라 울려도 무시. 예비 서버를 투입 중이면 장애로 취급(운영 문서 docs/guides/operations.md 9절)",
+      "인프라 담당: 대시보드 boaz-prod-ops의 EC2 구역에서 예비 서버 B 디스크 추이 확인",
+    ])
+    rds_cpu = join("\n", [
+      "참고 · DB CPU 사용률 높음 (영향 확인 필요, 심각도 낮음)",
+      "앱 5xx 경보나 API 응답 지연 경보가 함께 울렸는지 확인. 함께 울렸으면 중간 이상으로 보고 인프라 담당에게 공유",
+      "인프라 담당: 대시보드 boaz-prod-ops에서 DB CPU·연결 수와 느린 쿼리 로그 확인",
+    ])
+    rds_connections = join("\n", [
+      "참고 · DB 연결 수 많음 (영향 확인 필요, 심각도 낮음)",
+      "앱 5xx 경보나 API 응답 지연 경보가 함께 울렸는지 확인. 함께 울렸으면 중간 이상으로 보고 인프라 담당에게 공유",
+      "인프라 담당: 대시보드 boaz-prod-ops에서 DB 연결 수 추이와 느린 쿼리 로그 확인. 앱 서버 대수(시즌에는 2대)도 함께 봄",
+    ])
+    rds_free_storage = join("\n", [
+      "확인 필요 · DB 남은 저장 공간 부족 (영향 확인 필요, 심각도 중간)",
+      "지원서 제출·임시저장이 실패하는지 확인. 쓰기 실패가 나오면 장애로 올리고 인프라 담당에게 바로 공유",
+      "인프라 담당: DB 남은 저장 공간(할당 20GB의 20% 미만)과 로그·테이블 증가 추이 확인. 저장 공간 증설을 검토",
+    ])
+    rds_freeable_memory = join("\n", [
+      "참고 · DB 여유 메모리 부족 (영향 확인 필요, 심각도 낮음)",
+      "앱 5xx 경보나 헬스체크 경보가 함께 울렸는지 확인. 함께 울렸으면 장애로 올리고 인프라 담당에게 공유",
+      "인프라 담당: 운영 문서(docs/guides/operations.md) 7절의 판단표를 따름(연결 수·스왑 추이 확인, 지속되면 DB 클래스 변경 검토)",
+    ])
+  }
+
+  # 기존 경보 12개. 이름·조건은 현행 값 그대로(describe-alarms, 2026-11-15). 설명만 위 형식으로 다시 씀(#206)
   # - 이름은 import id라 바꾸면 교체가 됨. 공백·한글도 현행 그대로 둠
   # - target: 지표 차원 대상. ec2_a·ec2_b는 InstanceId(Name 태그로 조회), rds는 DBInstanceIdentifier
-  # - 생략한 값: datapoints_to_alarm·description null, treat_missing_data "missing"
+  # - 생략한 값: datapoints_to_alarm null, treat_missing_data "missing"
   # - 정상 복구 알림(ok_actions)은 모든 경보에 켬(2026-11-25, #115). 콘솔 현행은 RDS 경보 2개만 켜져 있었음
   #   모듈 기본값은 false라 경보마다 직접 적음. 나중에 import하는 경보는 현행 값대로 따로 정함
   obs_existing_alarms = {
-    ec2_a_status    = { name = "EC2-A-StatusCheckFailed", description = "EC2-A-StatusCheckFailed 발생", target = "ec2_a", namespace = "AWS/EC2", metric = "StatusCheckFailed", statistic = "Average", period = 300, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanOrEqualToThreshold", threshold = 1, ok_actions = true }
-    ec2_b_status    = { name = "EC2 - B -  StatusCheckFailed", description = "EC2 - B - StatusCheckFailed 1 이상 ", target = "ec2_b", namespace = "AWS/EC2", metric = "StatusCheckFailed", statistic = "Average", period = 300, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanOrEqualToThreshold", threshold = 1, ok_actions = true }
-    ec2_a_cpu       = { name = "EC2-A-CPU 과부하", description = "EC2 - A - CPU 과부하 ( 80% 초과 )", target = "ec2_a", namespace = "AWS/EC2", metric = "CPUUtilization", statistic = "Average", period = 300, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanOrEqualToThreshold", threshold = 80, ok_actions = true }
-    ec2_b_cpu       = { name = "EC2 - B - CPU 과부하", description = "EC2 - B - CPU 과부하 ( 80% 초과 )", target = "ec2_b", namespace = "AWS/EC2", metric = "CPUUtilization", statistic = "Average", period = 600, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanOrEqualToThreshold", threshold = 80, ok_actions = true }
-    ec2_a_memory    = { name = "EC2-A-Memory-80 초과", description = "EC2-A-Memory-80 초과", target = "ec2_a", namespace = "BOAZ/Backend", metric = "mem_used_percent", statistic = "Average", period = 600, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanOrEqualToThreshold", threshold = 80, ok_actions = true }
-    ec2_b_memory    = { name = "EC2-B-메모리 과부하", description = "EC2 - B - 메모리 과부하 ( 80% 초과 )", target = "ec2_b", namespace = "BOAZ/Backend", metric = "mem_used_percent", statistic = "Average", period = 600, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanThreshold", threshold = 80, ok_actions = true }
-    ec2_a_disk      = { name = "EC2-A-디스크 과부하", description = "EC2 디스크 과부하 ( 80% 초과 )", target = "ec2_a", namespace = "BOAZ/Backend", metric = "disk_used_percent", statistic = "Average", period = 600, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanThreshold", threshold = 80, extra_dimensions = { path = "/", device = "nvme0n1p1", fstype = "ext4" }, ok_actions = true }
-    ec2_b_disk      = { name = "EC2-B-디스크 과부하", description = "EC2 -B - 디스크 과부하 ( 80% 초과 )", target = "ec2_b", namespace = "BOAZ/Backend", metric = "disk_used_percent", statistic = "Average", period = 600, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanThreshold", threshold = 80, extra_dimensions = { path = "/", device = "nvme0n1p1", fstype = "ext4" }, ok_actions = true }
-    rds_cpu         = { name = "boaz-prod-db-High-CPUUtilization", target = "rds", namespace = "AWS/RDS", metric = "CPUUtilization", statistic = "Average", period = 300, evaluation_periods = 1, operator = "GreaterThanThreshold", threshold = 80, ok_actions = true }
-    rds_connections = { name = "boaz-prod-db-High-DatabaseConnections", target = "rds", namespace = "AWS/RDS", metric = "DatabaseConnections", statistic = "Average", period = 300, evaluation_periods = 1, operator = "GreaterThanThreshold", threshold = 50, ok_actions = true }
+    ec2_a_status    = { name = "EC2-A-StatusCheckFailed", description = local.obs_alarm_descriptions.ec2_a_status, target = "ec2_a", namespace = "AWS/EC2", metric = "StatusCheckFailed", statistic = "Average", period = 300, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanOrEqualToThreshold", threshold = 1, ok_actions = true }
+    ec2_b_status    = { name = "EC2 - B -  StatusCheckFailed", description = local.obs_alarm_descriptions.ec2_b_status, target = "ec2_b", namespace = "AWS/EC2", metric = "StatusCheckFailed", statistic = "Average", period = 300, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanOrEqualToThreshold", threshold = 1, ok_actions = true }
+    ec2_a_cpu       = { name = "EC2-A-CPU 과부하", description = local.obs_alarm_descriptions.ec2_a_cpu, target = "ec2_a", namespace = "AWS/EC2", metric = "CPUUtilization", statistic = "Average", period = 300, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanOrEqualToThreshold", threshold = 80, ok_actions = true }
+    ec2_b_cpu       = { name = "EC2 - B - CPU 과부하", description = local.obs_alarm_descriptions.ec2_b_cpu, target = "ec2_b", namespace = "AWS/EC2", metric = "CPUUtilization", statistic = "Average", period = 600, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanOrEqualToThreshold", threshold = 80, ok_actions = true }
+    ec2_a_memory    = { name = "EC2-A-Memory-80 초과", description = local.obs_alarm_descriptions.ec2_a_memory, target = "ec2_a", namespace = "BOAZ/Backend", metric = "mem_used_percent", statistic = "Average", period = 600, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanOrEqualToThreshold", threshold = 80, ok_actions = true }
+    ec2_b_memory    = { name = "EC2-B-메모리 과부하", description = local.obs_alarm_descriptions.ec2_b_memory, target = "ec2_b", namespace = "BOAZ/Backend", metric = "mem_used_percent", statistic = "Average", period = 600, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanThreshold", threshold = 80, ok_actions = true }
+    ec2_a_disk      = { name = "EC2-A-디스크 과부하", description = local.obs_alarm_descriptions.ec2_a_disk, target = "ec2_a", namespace = "BOAZ/Backend", metric = "disk_used_percent", statistic = "Average", period = 600, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanThreshold", threshold = 80, extra_dimensions = { path = "/", device = "nvme0n1p1", fstype = "ext4" }, ok_actions = true }
+    ec2_b_disk      = { name = "EC2-B-디스크 과부하", description = local.obs_alarm_descriptions.ec2_b_disk, target = "ec2_b", namespace = "BOAZ/Backend", metric = "disk_used_percent", statistic = "Average", period = 600, evaluation_periods = 1, datapoints_to_alarm = 1, operator = "GreaterThanThreshold", threshold = 80, extra_dimensions = { path = "/", device = "nvme0n1p1", fstype = "ext4" }, ok_actions = true }
+    rds_cpu         = { name = "boaz-prod-db-High-CPUUtilization", description = local.obs_alarm_descriptions.rds_cpu, target = "rds", namespace = "AWS/RDS", metric = "CPUUtilization", statistic = "Average", period = 300, evaluation_periods = 1, operator = "GreaterThanThreshold", threshold = 80, ok_actions = true }
+    rds_connections = { name = "boaz-prod-db-High-DatabaseConnections", description = local.obs_alarm_descriptions.rds_connections, target = "rds", namespace = "AWS/RDS", metric = "DatabaseConnections", statistic = "Average", period = 300, evaluation_periods = 1, operator = "GreaterThanThreshold", threshold = 50, ok_actions = true }
     # 할당 20GB의 20%(4GiB)
-    rds_free_storage = { name = "boaz-prod-db-Low-FreeStorageSpace", description = "RDS 남은 스토리지 4GB 미만 (할당 20GB의 20%)", target = "rds", namespace = "AWS/RDS", metric = "FreeStorageSpace", statistic = "Minimum", period = 300, evaluation_periods = 1, operator = "LessThanThreshold", threshold = 4 * 1024 * 1024 * 1024, treat_missing_data = "notBreaching", ok_actions = true }
+    rds_free_storage = { name = "boaz-prod-db-Low-FreeStorageSpace", description = local.obs_alarm_descriptions.rds_free_storage, target = "rds", namespace = "AWS/RDS", metric = "FreeStorageSpace", statistic = "Minimum", period = 300, evaluation_periods = 1, operator = "LessThanThreshold", threshold = 4 * 1024 * 1024 * 1024, treat_missing_data = "notBreaching", ok_actions = true }
     # 60MiB, 지표 누락은 위반으로 봄(breaching). 근거: decisions.md "2026-12 RDS 여유 메모리 재발 대응" 행(#230)
-    rds_freeable_memory = { name = "boaz-prod-db-Low-FreeableMemory", description = "RDS 가용 메모리 60MiB 미만 지속 또는 지표 누락 (db.t3.micro 메모리 압박)", target = "rds", namespace = "AWS/RDS", metric = "FreeableMemory", statistic = "Average", period = 300, evaluation_periods = 3, datapoints_to_alarm = 3, operator = "LessThanThreshold", threshold = 60 * 1024 * 1024, treat_missing_data = "breaching", ok_actions = true }
+    rds_freeable_memory = { name = "boaz-prod-db-Low-FreeableMemory", description = local.obs_alarm_descriptions.rds_freeable_memory, target = "rds", namespace = "AWS/RDS", metric = "FreeableMemory", statistic = "Average", period = 300, evaluation_periods = 3, datapoints_to_alarm = 3, operator = "LessThanThreshold", threshold = 60 * 1024 * 1024, treat_missing_data = "breaching", ok_actions = true }
   }
 }
 
