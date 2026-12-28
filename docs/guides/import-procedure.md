@@ -662,12 +662,15 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 - 생성·수정·삭제·교체나 apply하지 않은 import가 하나라도 있거나, 9개 그룹 중 빠진 그룹이 있으면 실패함. 오류가 났거나 `-target`으로 일부만 만든 plan도 실패함
 - 통과는 Terraform이 관리하는 자원에 변경이 없다는 뜻임. 콘솔에서 추가한 보안 그룹 규칙·IAM 정책 연결, WAF 규칙, `ignore_changes` 속성, `bootstrap`은 이 확인에 들어가지 않음
 - PR CI plan에는 obs Lambda 2개의 `environment` 변경이 항상 나오므로, 판정은 관리자의 로컬 plan으로 함
+- plan에 `-refresh=false`를 쓰지 않음. 실제 자원을 조회하지 않아도 검사를 통과하고, plan JSON으로는 이 옵션을 썼는지 구분할 수 없음
 
 `default_tags`는 최종 일치 확인을 통과한 뒤 태그 전용 PR로 적용함.
 
 - PR 범위: `envs/prod/providers.tf`의 두 provider에 `Project=boaz`, `Environment=prod`, `ManagedBy=terraform`, `Repository=BOAZ-website/product-infra`만 추가함. 다른 변경은 섞지 않음
 - 허용하는 plan: 모든 변경이 `update`이고, 바뀌는 속성이 `tags`·`tags_all`뿐임(블록 안의 `tags_all` 포함)
 - 멈추는 경우: 생성·삭제·교체나 다른 속성 변경이 나온 경우, 기존 태그의 값이 바뀌거나 빠지는 경우. 특히 `app=boaz-api`는 CodeDeploy 배포 대상을 정하는 태그이므로 그대로여야 함
+- 값 확인: apply 전에 관리자의 로컬 `terraform plan` 본문에서 바뀌는 태그 값을 확인함. `plan_gate.py`는 `app` 태그가 빠지는 `update`도 통과시킴. 요약에는 속성 이름만 나와, 볼륨 크기 변경과 볼륨 태그 추가가 똑같이 `root_block_device`로 보임. `scripts/apply-group.sh`도 plan 본문을 보여 주지 않음
+- 판정 기준: CI plan에는 Lambda `environment` 차이가 항상 나오므로, 태그만 바뀌는지도 로컬 plan으로 판정함
 - apply: `scripts/apply-group.sh`로 그룹을 하나씩 진행함. 모두 끝나면 최종 일치 확인을 다시 실행함
 - 순서: network → iam → storage → database → compute → deploy → cdn → obs → params. 뒤 그룹이 앞 그룹의 output을 참조하므로, 순서가 바뀌면 앞 그룹의 변경이 plan에 섞여 스크립트가 멈춤. 다른 그룹의 변경이 보이면 그 그룹부터 적용함
 - 태그를 붙일 수 없는 자원은 종류와 사유를 `docs/records/import-log.md`에 적음
