@@ -134,8 +134,12 @@ A13 항목
 | #206(PR #280) | 경보 20개: `existing` 12개 전체, `cloudfront_5xx["api"]`, `cloudfront_api_502_504`, `waf_api_rate_limit`, `api_health`, `api_5xx_count`, `ec2_a_agent_data_missing`, `api_latency_p95_high`, `www_4xx` | 수정(설명. 위 행의 경보와 겹침). `www_health` 설명은 #272 생성에 포함됨 |
 | #206(PR #280) | Lambda `discord_notify`(알림 제목 형식) | 수정(코드) |
 
-- Lambda 2개의 `environment` 차이는 CI plan에만 나오고 로컬 plan에는 없을 수 있음(#207 본문)
-- 수신 시험 결과는 #271과 이 표 아래에 적음
+- Lambda `discord_notify`의 `environment` 차이는 CI plan에만 나오고 로컬 plan에는 없음(#207 본문). `health_check`는 #272에서 환경 변수를 더해 로컬 plan에도 나옴
+- apply 결과(2026-12-28): 위 표와 일치함. import 18, 생성 8, 수정 23, 교체·삭제 0, 다시 plan No changes
+- 수신 시험 결과(2026-12-28, `set-alarm-state`): 모두 통과. 비용 알림의 Discord 수신은 시험하지 않음
+  - 서울 `boaz-prod-www-health-check-failed`: 14:06 KST 경보, 14:07 복구 수신. 새 제목 형식과 ✅ 안내 확인
+  - us-east-1 `boaz-prod-cloudfront-api-502-504-count`: 14:07 KST 경보와 이후 복구 수신. 수식 경보라 현재 값·사유 줄이 생략됨(#206 미확인 항목)
+  - 점검 Lambda 로그: `target: "www"`의 `healthy: true` 확인
 
 ## 이번 검토에서 확인하지 못한 것
 
