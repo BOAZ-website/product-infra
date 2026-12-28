@@ -26,8 +26,18 @@ resource "aws_sns_topic_policy" "cost_alerts" {
         Sid       = "AccountOwnerFullAccess"
         Effect    = "Allow"
         Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root" }
-        Action    = "SNS:*"
-        Resource  = aws_sns_topic.cost_alerts.arn
+        # SNS 주제 정책은 와일드카드 action을 받지 않음(apply에서 실패). 아래는 AWS가 주제를 만들 때 붙이는 기본 정책과 같은 action임(#325)
+        Action = [
+          "SNS:AddPermission",
+          "SNS:DeleteTopic",
+          "SNS:GetTopicAttributes",
+          "SNS:ListSubscriptionsByTopic",
+          "SNS:Publish",
+          "SNS:RemovePermission",
+          "SNS:SetTopicAttributes",
+          "SNS:Subscribe",
+        ]
+        Resource = aws_sns_topic.cost_alerts.arn
       },
       {
         Sid       = "AllowBudgetsAndCostAnomalyPublish"
