@@ -34,7 +34,10 @@ def _plan_with_groups(groups: tuple[str, ...], changes: list[dict]) -> dict:
         "complete": True,
         "planned_values": {
             "root_module": {
-                "child_modules": [{"address": f"module.{g}", "resources": []} for g in groups]
+                "child_modules": [
+                    {"address": f"module.{g}", "resources": [{"address": f"module.{g}.x.y", "mode": "managed"}]}
+                    for g in groups
+                ]
             }
         },
         "resource_changes": changes,
@@ -150,3 +153,18 @@ def test_P2_cli_exit_codes(tmp_path: Path, capsys):
     )
     assert conv.main([str(bad_path), "--require-all-groups", "--post-apply"]) == 1
     assert "실패" in capsys.readouterr().out
+
+
+def test_P2_group_with_only_data_sources_is_not_imported():
+    """Property 2: data source만 있는 모듈은 편입된 그룹으로 보지 않고, 하위 모듈의 관리 자원은 인정한다."""
+    plan = _plan_with_groups(conv.PHASE2_MANAGED_GROUPS, [])
+    database = next(m for m in plan["planned_values"]["root_module"]["child_modules"] if m["address"] == "module.database")
+
+    def codes() -> list[tuple[str, str]]:
+        found = conv.evaluate_plan_convergence(plan, required_groups=conv.PHASE2_MANAGED_GROUPS, require_complete=True)
+        return [(v.code, v.address) for v in found]
+
+    database["resources"] = [{"address": "module.database.data.x.y", "mode": "data"}]
+    assert codes() == [("C5", "module.database")]
+    database["child_modules"] = [{"address": "module.database.module.a", "resources": [{"mode": "managed"}]}]
+    assert codes() == []

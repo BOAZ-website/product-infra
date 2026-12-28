@@ -47,12 +47,18 @@ class ConvergenceViolation:
 
 
 def _managed_module_names(plan: dict) -> set[str]:
-    """planned_values.root_module.child_modules에서 관리 중인 최상위 모듈 이름을 추출한다."""
+    """관리 자원(mode: managed)이 하나라도 있는 최상위 모듈 이름을 추출한다. data source만 있는 모듈은 세지 않는다."""
+
+    def has_managed(mod: dict) -> bool:
+        return any(r.get("mode") == "managed" for r in mod.get("resources", [])) or any(
+            has_managed(child) for child in mod.get("child_modules", [])
+        )
+
     root = plan.get("planned_values", {}).get("root_module", {})
     names: set[str] = set()
     for mod in root.get("child_modules", []):
         addr = mod.get("address", "")
-        if addr.startswith("module."):
+        if addr.startswith("module.") and has_managed(mod):
             names.add(addr.removeprefix("module.").split(".")[0].split("[")[0])
     return names
 

@@ -668,6 +668,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 - 허용하는 plan: 모든 변경이 `update`이고, 바뀌는 속성이 `tags`·`tags_all`뿐임(블록 안의 `tags_all` 포함)
 - 멈추는 경우: 생성·삭제·교체나 다른 속성 변경이 나온 경우, 기존 태그의 값이 바뀌거나 빠지는 경우. 특히 `app=boaz-api`는 CodeDeploy 배포 대상을 정하는 태그이므로 그대로여야 함
 - apply: `scripts/apply-group.sh`로 그룹을 하나씩 진행함. 모두 끝나면 최종 일치 확인을 다시 실행함
+- 순서: network → iam → storage → database → compute → deploy → cdn → obs → params. 뒤 그룹이 앞 그룹의 output을 참조하므로, 순서가 바뀌면 앞 그룹의 변경이 plan에 섞여 스크립트가 멈춤. 다른 그룹의 변경이 보이면 그 그룹부터 적용함
 - 태그를 붙일 수 없는 자원은 종류와 사유를 `docs/records/import-log.md`에 적음
 
 안전 게이트 G4는 최종 일치 확인 뒤에도 그대로 둠. 태그 적용은 수정만 하므로 예외가 필요하지 않음. 시즌 ALB 삭제 예외는 SEA-03, 그 밖의 예외와 해제는 STA-11에서 정함(decisions.md "Phase 2 게이트 범위").
