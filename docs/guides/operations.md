@@ -30,7 +30,7 @@
   1. plan 게이트 룰셋 우회 주체 없음
   2. `Apply Ready` 미통과 PR은 `master`도 머지 불가
   3. strict는 dev에만 걸려 있음
-- 게이트 변경 운영 규칙(2026-11-29 범위 확대): `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있음. Terraform 코드(`data "external"`은 plan 때 임의 프로그램을 실행할 수 있고 같은 잡에서 게이트 스크립트를 덮어쓸 수 있음), `scripts/` 새 파일(모듈 이름 가로채기), `tests/`·`pyproject.toml`·`pytest.ini`·`.gitleaks.toml`·`.tflint.hcl`·lock 파일 변경으로도 `Apply Ready`를 무력화할 수 있음. 따라서 code owner 범위는 문서를 뺀 모든 파일임. CODEOWNERS는 `*`가 현 기수 엔지니어 팀(26&27기 `2nd-infra`, 27&28기 `3rd-engineer`, 28&29기 `4th-engineer`), `/docs/`·`*.md`는 code owner 없음, `/.github/`는 md 포함 다시 보호함. `dev` 룰셋의 code owner 리뷰 필수로 GitHub가 강제하므로 `dev` 대상 인프라 코드·설정 PR은 `master`도 엔지니어 팀 다른 구성원의 승인이 필요함. 작성자 본인 승인은 인정되지 않음. 머지 뒤 감사 로그를 확인해도 됨
+- 게이트 변경 운영 규칙(2026-11-29 범위 확대): `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있음. Terraform 코드(`data "external"`은 plan 때 임의 프로그램을 실행할 수 있고 같은 잡에서 게이트 스크립트를 덮어쓸 수 있음), `scripts/` 새 파일(모듈 이름 가로채기), `tests/`·`pyproject.toml`·`pytest.ini`·`.gitleaks.toml`·`.tflint.hcl`·lock 파일 변경으로도 `Apply Ready`를 무력화할 수 있음. 따라서 code owner 범위는 문서를 뺀 모든 파일임. CODEOWNERS는 `*`가 현 기수 엔지니어 팀(26&27기 `2nd-infra`, 27&28기 `3rd-engineer`, 28&29기 `4th-engineer`), `/docs/`·`*.md`는 code owner 없음, `/.github/`는 md 포함 다시 보호함. 예외로 `/.githooks/commit-msg`와 `/.github/PULL_REQUEST_TEMPLATE.md`는 게이트와 관계없는 하네스 파일이라 code owner 없음(engineering-playbook 결정 0048). `dev` 룰셋의 code owner 리뷰 필수로 GitHub가 강제하므로 `dev` 대상 인프라 코드·설정 PR은 `master`도 엔지니어 팀 다른 구성원의 승인이 필요함. 작성자 본인 승인은 인정되지 않음. 머지 뒤 감사 로그를 확인해도 됨
 - 기수 이관 필수 절차: CODEOWNERS의 엔지니어 팀 이름 전체를 새 기수 엔지니어 팀으로 바꿈(26&27기 `2nd-infra` → 27&28기 `3rd-engineer` → 28&29기 `4th-engineer` → 이후 번호 1씩 증가). `.github/CODEOWNERS`를 고치는 PR로 하며, 새 팀에 이 저장소 쓰기 권한을 먼저 줌(engineering-playbook `org/handover.md` "부여와 회수 절차" 5-1)
 - 비상 절차: 서비스운영팀장 부재 시 다른 Owner는 리뷰 룰셋만 잠시 고칠 수 있고 plan 게이트 룰셋은 고치지 않음
 - 후속 과제(시즌 뒤)
@@ -52,7 +52,7 @@
 
 ## 3. 동결 기간 인프라 hotfix (A)
 
-- 동결 기간: 정의와 기간은 engineering-playbook `products/infra.md` "동결"을 따름. 동결은 운영진의 서류 평가가 끝날 때까지 이어지고, 실제 착수일은 `docs/records/decisions.md`에 적음(28기는 2026-12-29부터). 시작일은 시즌 이슈를 따름(이번 시즌은 `envs/prod` apply 금지가 2026-11-30부터이고 시즌 동결이 2026-12-07부터이므로 가장 이른 2026-11-30을 시작일로 봄. 근거: `docs/records/decisions.md` "2026-12 시즌 apply 금지 유예", `docs/wbs/01-schedule.md` 12월 시즌 일정. 시즌 동결 2026-12-07은 같은 문서와 `docs/records/2026-12-season-readiness.md`). `envs/prod` 일반 apply·import·설정 변경 금지
+- 동결 기간: 정의와 기간은 engineering-playbook `products/infra.md` "동결"을 따름. 동결은 운영진의 서류 평가가 끝날 때까지 이어지고, 실제 착수일은 `docs/records/decisions.md`에 적음(28기는 2026-12-28부터). 시작일은 시즌 이슈를 따름(이번 시즌은 `envs/prod` apply 금지가 2026-11-30부터이고 시즌 동결이 2026-12-07부터이므로 가장 이른 2026-11-30을 시작일로 봄. 근거: `docs/records/decisions.md` "2026-12 시즌 apply 금지 유예", `docs/wbs/01-schedule.md` 12월 시즌 일정. 시즌 동결 2026-12-07은 같은 문서와 `docs/records/2026-12-season-readiness.md`). `envs/prod` 일반 apply·import·설정 변경 금지
 - 동결 중 허용: 장애 복구, season-up/down 런북, 코드·PR 준비
 - 대상: 심각도 높음, 지원·접수 기능 중단, 또는 모집 기간에 지원서 제출·임시저장을 눈에 띄게 느리게 만드는 성능 저하(제출이 완료되더라도 포함. 해당 여부는 PM이 판단하고, 응답 시간 수치 기준은 응답 시간 경보(#131)를 만든 뒤 시즌 뒤에 정함). 불명확하면 한 단계 높게 봄
 - 승인: PM 1명 + apply 권한자 1명(실행자와 다른 사람). 콘솔 선조치는 PM에게 알린 뒤 진행하고 승인은 사후 기록함. 미충족이면 동결 해제 뒤로 미루고 PR만 준비함

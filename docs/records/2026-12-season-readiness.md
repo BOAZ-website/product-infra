@@ -117,9 +117,9 @@ A13 항목
 | P9 | WAF 로깅 | 재검토 (현재 꺼져 있음) | 미정(제안: 인프라 작업 담당) | [기한 미정] | AWS 확인 |
 
 
-### 동결 해제 뒤 첫 apply (2026-12-29 이후, `operations.md` 8절)
+### 동결 해제 뒤 첫 apply (2026-12-28 이후, `operations.md` 8절)
 
-2026-12-24 기준 `dev`에 머지됐지만 apply하지 않은 obs 변경. import 그룹(compute·cdn 등)은 OPS-02 기준으로 따로 대조함. #174 import는 obs 그룹이므로 이 표에 포함함
+2026-12-28 기준 `dev`에 머지됐지만 apply하지 않은 obs 변경. import 그룹(compute·cdn 등)은 OPS-02 기준으로 따로 대조함. #174 import는 obs 그룹이므로 이 표에 포함함
 
 | PR | 자원 | 변경 |
 |---|---|---|
@@ -131,9 +131,15 @@ A13 항목
 | #272 | `aws_cloudwatch_metric_alarm.www_health` | 생성 1 |
 | #272 | Lambda `health_check`·`discord_notify`, 운영 대시보드 | 수정 |
 | #289(PR #290) | Lambda `discord_notify`(비용 알림 형식 추가) | 수정(코드) |
+| #206(PR #280) | 경보 20개: `existing` 12개 전체, `cloudfront_5xx["api"]`, `cloudfront_api_502_504`, `waf_api_rate_limit`, `api_health`, `api_5xx_count`, `ec2_a_agent_data_missing`, `api_latency_p95_high`, `www_4xx` | 수정(설명. 위 행의 경보와 겹침). `www_health` 설명은 #272 생성에 포함됨 |
+| #206(PR #280) | Lambda `discord_notify`(알림 제목 형식) | 수정(코드) |
 
-- Lambda 2개의 `environment` 차이는 CI plan에만 나오고 로컬 plan에는 없을 수 있음(#207 본문)
-- 수신 시험 결과는 #271과 이 표 아래에 적음
+- Lambda `discord_notify`의 `environment` 차이는 CI plan에만 나오고 로컬 plan에는 없음(#207 본문). `health_check`는 #272에서 환경 변수를 더해 로컬 plan에도 나옴
+- apply 결과(2026-12-28): 위 표와 일치함. import 18, 생성 8, 수정 23, 교체·삭제 0, 다시 plan No changes
+- 수신 시험 결과(2026-12-28, `set-alarm-state`): 모두 통과. 비용 알림의 Discord 수신은 시험하지 않음
+  - 서울 `boaz-prod-www-health-check-failed`: 14:06 KST 경보, 14:07 복구 수신. 새 제목 형식과 ✅ 안내 확인
+  - us-east-1 `boaz-prod-cloudfront-api-502-504-count`: 14:07 KST 경보와 이후 복구 수신. 수식 경보라 현재 값·사유 줄이 생략됨(#206 미확인 항목)
+  - 점검 Lambda 로그: `target: "www"`의 `healthy: true` 확인
 
 ## 이번 검토에서 확인하지 못한 것
 
