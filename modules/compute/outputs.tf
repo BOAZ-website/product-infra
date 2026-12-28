@@ -31,3 +31,8 @@ output "alb_dns_name" {
   description = "ALB DNS 이름(cdn api origin, 시즌 on). 시즌 off면 null"
   value       = one(aws_lb.api[*].dns_name)
 }
+
+output "target_group_arn" {
+  description = "api Target Group ARN(params의 TARGET_GROUP_ARN)"
+  value       = aws_lb_target_group.api.arn
+}

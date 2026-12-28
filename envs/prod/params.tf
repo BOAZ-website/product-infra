@@ -36,6 +36,23 @@ module "params" {
   source = "../../modules/params"
 
   names = local.params_infra_names
+
+  # 다른 그룹 output 참조(IAM-03 P7). 시즌 전환 스크립트(scripts/season/)가 읽으므로 형식을 바꾸지 않음
+  # 포트는 시즌 모델(locals.tf)의 api 원본 포트를 같이 씀. 평시에는 ALB가 없어 ALB 자원에서 가져올 수 없음
+  values = {
+    ALB_PORT           = tostring(local.api_origin_model.alb.port)
+    ALB_SG_ID          = module.network.security_group_ids["alb"]
+    ALB_SUBNETS        = join(",", [for az in ["a", "c"] : module.network.public_subnet_ids[az]])
+    CLOUDFRONT_DIST_ID = module.cdn.api_distribution_id
+    CODEDEPLOY_APP     = module.deploy.application_name
+    CODEDEPLOY_GROUP   = module.deploy.deployment_group_name
+    EC2_A_DOMAIN       = module.compute.ec2_a_public_dns
+    EC2_A_PORT         = tostring(local.api_origin_model.ec2.port)
+    EC2_B_ID           = module.compute.ec2_b_id
+    RDS_IDENTIFIER     = module.database.db_instance_identifier
+    S3_BUCKET          = module.deploy.bundle_bucket_name
+    TARGET_GROUP_ARN   = module.compute.target_group_arn
+  }
 }
 
 # IAM-03-01: `/boaz/infra` 아래는 관리 대상 12개와 정확히 같고 모두 String이어야 함. 다르면 plan 실패
