@@ -177,12 +177,12 @@ Phase별 일정(기간·담당·목표·완료 기준)과 Phase별 티켓 순서
 | STA-07 | 안전 게이트 + P1·P6 | STA | 2~3주 | STA-04, STA-06 | 없음 | Phase 2 준비 | 예 | 완료(#33, 2026-10-03 G4 추가, 2026-12-13 실제 CI plan에서 G3·G4 차단 확인 #195, G1·G2는 테스트로 확인) |
 | STA-08 | 그룹 간 연결 점검 | STA | 하루이틀 | CMP-03, RDB-01, CDN-03, DEP-02 | 없음 | Phase 2 마무리 | 예 | 완료(#209, SSM 값·RDS 식별자 연결은 #312) |
 | STA-09 | 최종 일치 확인 + P2 | STA | 한 주 | STA-08 | 없음 | Phase 2 마무리 | 예 | 완료(#210, 2026-12-28 전체 plan으로 9개 그룹 No changes 확인) |
-| STA-10 | 배포 workflow 계약 검사 + P8 | STA | 하루이틀 | STA-08, DEP-02 | 없음 | Phase 3 | 아니오 | 대기 |
+| STA-10 | 배포 workflow 계약 검사 + P8 | STA | 하루이틀 | STA-08, DEP-02 | 없음 | Phase 3 | 아니오 | 완료(#211) |
 | STA-11 | 승인 후 apply | STA | 한 주 | STA-10 | apply 승인자 | Phase 3 | 아니오 | 대기 |
 | STA-12 | drift 감지 CI + P9 | STA | 하루이틀 | STA-11 | 없음 | Phase 3 | 아니오 | 대기 |
-| STA-13 | 정적·통합 검증 구성 | STA | 한 주 | SEA-02, SEA-03, STA-12 | 없음 | Phase 4 | 아니오 | 일부 완료(fmt·validate·tflint) |
-| OBS-01 | 경보 자원 신규 생성 | OBS | 한 주 | STA-01 | 없음 | Phase 2 1차 | 예 | 진행 중(#95, 2026-11-15 apply. 기존 자원 import 16건·CloudFront 경보 등 생성 4건. 2026-11-15 RDS 여유 메모리 경보(OBS-01-02)·CloudFront 5xx 경보(OBS-01-04) 수신 확인. 남은 일: Discord 알림 Lambda(OBS-01-06), us-east-1 구독 2개 확인) |
-| OBS-02 | 접근 로그·대시보드 | OBS | 하루이틀 | OBS-01, CDN-02 | 없음 | Phase 3 | 아니오 | 대기 |
+| STA-13 | 정적·통합 검증 구성 | STA | 한 주 | SEA-02, SEA-03, STA-12 | 없음 | Phase 4 | 아니오 | 완료(#218) |
+| OBS-01 | 경보 자원 신규 생성 | OBS | 한 주 | STA-01 | 없음 | Phase 2 1차 | 예 | 완료(#48·#95·#112·#115·#118, 2026-12-28 apply까지 마침. 후속 조정은 #232·#233) |
+| OBS-02 | 접근 로그·대시보드 | OBS | 하루이틀 | OBS-01, CDN-02 | 없음 | Phase 3 | 아니오 | 종료(#217, 배포 3개가 Free 플랜이라 접근 로그 대상 없음. 대시보드는 obs 그룹에 반영) |
 | NET-01 | network 그룹 import | NET | 2~3주 | STA-07 | Network ACL 관리 방식 | Phase 2 1차 | 예 | 완료(#49·#88, 2026-10-27 apply. import 32건, 다시 plan No changes) |
 | IAM-01 | 관리자 콘솔 배포 Role 신설 + 재조사 | IAM | 한 주 | STA-07 | 없음 | Phase 2 1차 | 예 | 완료(#50, 2026-10-13 관리자 콘솔 배포 롤·정책 신설, IAM 재조사 반영) |
 | IAM-02 | IAM 롤·정책 그룹 import | IAM | 한 주 | IAM-01 | 없음 | Phase 2 1차 | 예 | 완료(#51·#69, 2026-10-19 apply. import 23건, 다시 plan No changes) |
@@ -190,21 +190,21 @@ Phase별 일정(기간·담당·목표·완료 기준)과 Phase별 티켓 순서
 | IAM-04 | 앱 시크릿 잔여 항목 결정·적용 | IAM | 하루이틀 | IAM-03 | 앱 시크릿 SecureString 범위 | Phase 2 1차 | 예 | 완료(#53, 2026-10-14 잔여 2개 현행 유지 확정, 후속 backend#219) |
 | STO-01 | storage 그룹 import | STO | 한 주 | STA-07 | 관리 대상 버킷·레코드 | Phase 2 1차 | 예 | 완료(#94, 2026-11-15 apply. import 19건, 다시 plan No changes) |
 | STO-02 | 관리 대상 외 버킷 확정 | STO | 하루이틀 | STO-01 | 관리 대상 버킷·레코드 | Phase 2 1차 | 예 | 완료(#55·#85, 2026-10-23 확정. 관리 제외 6개, decisions.md "관리 제외 버킷별 사유") |
-| CMP-01 | EC2·EIP 그룹 import | CMP | 2~3주 | SEA-01, IAM-02, NET-01 | EC2-A EIP 처리, EC2-B 제어 방식 | Phase 2 2차 | 예 | 대기 |
-| CMP-02 | Target Group·ALB 그룹 import | CMP | 한 주 | CMP-01 | 없음 | Phase 2 2차 | 예 | 대기 |
-| CMP-03 | EC2-B 재배포 순서 게이트 | CMP | 하루이틀 | CMP-02, DEP-02 | 없음 | Phase 2 2차 | 예 | 대기 |
-| RDB-01 | RDS 그룹 import | RDB | 2~3주 | SEA-01, NET-01 | 없음 | Phase 2 2차 | 예 | 대기 |
-| CDN-01 | cdn 모듈 작성 | CDN | 한 주 | STO-01 | 없음(admin 포함 여부 해소) | Phase 2 2차 | 예 | 대기 |
-| CDN-02 | CloudFront·Route53·ACM import | CDN | 2~3주 | CDN-01, STO-01(1단계), CMP-02(2단계) | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 대기 |
-| CDN-03 | 관리자 CloudFront 보안·SPA 설정 | CDN | 한 주 | CDN-02 1단계 | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 대기 |
+| CMP-01 | EC2·EIP 그룹 import | CMP | 2~3주 | SEA-01, IAM-02, NET-01 | EC2-A EIP 처리, EC2-B 제어 방식 | Phase 2 2차 | 예 | 완료(#56, 2026-12-28 apply) |
+| CMP-02 | Target Group·ALB 그룹 import | CMP | 한 주 | CMP-01 | 없음 | Phase 2 2차 | 예 | 완료(#57, 2026-12-28 apply. ALB는 시즌에만 생성) |
+| CMP-03 | EC2-B 재배포 순서 게이트 | CMP | 하루이틀 | CMP-02, DEP-02 | 없음 | Phase 2 2차 | 예 | 완료(#58) |
+| RDB-01 | RDS 그룹 import | RDB | 2~3주 | SEA-01, NET-01 | 없음 | Phase 2 2차 | 예 | 완료(#59·#312, 2026-12-28 apply) |
+| CDN-01 | cdn 모듈 작성 | CDN | 한 주 | STO-01 | 없음(admin 포함 여부 해소) | Phase 2 2차 | 예 | 완료(#60) |
+| CDN-02 | CloudFront·Route53·ACM import | CDN | 2~3주 | CDN-01, STO-01(1단계), CMP-02(2단계) | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 완료(#61, 2026-12-28 apply) |
+| CDN-03 | 관리자 CloudFront 보안·SPA 설정 | CDN | 한 주 | CDN-02 1단계 | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 진행 중(#62, 2026-12-28 apply. 남은 일: WAF 결정 기록. 원본 보안 보완은 #316) |
 | DEP-01 | deploy 모듈 작성 | DEP | 하루이틀 | IAM-02(번들 버킷 output만 STO-01) | CodeDeploy 태그 방식(거의 해소) | Phase 2 2차 | 예 | 완료(#63·#81, 모듈 작성) |
 | DEP-02 | CodeDeploy import | DEP | 한 주 | DEP-01 | CodeDeploy 태그 방식(거의 해소) | Phase 2 2차 | 예 | 완료(#64·#82, 2026-10-23 apply. import 2건, 다시 plan No changes) |
 | SEA-01 | 시즌 변수 모델 최소 구현 | SEA | 한 주 | STA-04 | 없음 | Phase 2 준비 | 예 | 완료(#34) |
 | SEA-02 | 시즌 시작(on) 순서 제어 + P4 | SEA | 한 주 | CMP-02, CDN-02, STA-09, STA-11 | 없음 | Phase 4 | 아니오 | 대기 |
 | SEA-03 | 시즌 종료(off) 2단계 apply + P5 | SEA | 한 주 | SEA-02 | 없음 | Phase 4 | 아니오 | 대기 |
-| SEA-04 | 시즌 상태 매핑 테스트 P3 | SEA | 하루이틀 | SEA-01 | 없음 | Phase 4 | 아니오 | 대기 |
+| SEA-04 | 시즌 상태 매핑 테스트 P3 | SEA | 하루이틀 | SEA-01 | 없음 | Phase 4 | 아니오 | 완료(#216) |
 | OPS-01 | 12월 시즌 동결 시행 | OPS | 하루이틀 | STA-09 | 없음 | 운영(12월 동결) | 아니오 | 대기 |
-| OPS-02 | 시즌 종료 후 plan 재확인 | OPS | 하루이틀 | OPS-01 | 없음 | 운영(시즌 직후 검증) | 아니오 | 대기 |
+| OPS-02 | 시즌 종료 후 plan 재확인 | OPS | 하루이틀 | OPS-01 | 없음 | 운영(시즌 직후 검증) | 아니오 | 완료(2026-12-28 전체 plan No changes, `docs/records/import-log.md`에 기록) |
 | OPS-03 | 2027-01 앱 릴리스 월 동결 절차 | OPS | 한 주 | OPS-02 | 없음 | 운영(2027-01) | 아니오 | 대기 |
 | OPS-04 | on 리허설 증적 | OPS | 한 주 | STA-13, SEA-02 | 없음 | Phase 5 | 아니오 | 대기 |
 | OPS-05 | off 2단계 리허설 증적 | OPS | 한 주 | OPS-04, SEA-03 | 없음 | Phase 5 | 아니오 | 대기 |

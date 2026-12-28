@@ -56,6 +56,8 @@ secret 값·RDS password·복호화된 SSM 값은 어떤 필드에도 기록하�
 | 7 | cdn | CloudFront api·www·admin(`web_acl_id`·OAC·오류 응답 포함), OAC 2개, www 함수, Route53 zone·record, ACM(us-east-1)(import 11건, #61. apply는 #62). 2026-12-28 apply(#62, `dev` f97aca7): import 11, update 2(www 함수 code·comment·publish, api 배포는 sensitive 표시만), create·replace·delete·forget 0, 전체 plan No changes. 직후 www 함수 LIVE 코드 일치, `www-postcheck.sh` 통과, 관리자 로그인 정상 | CDN 담당 | 2026-12-23 | 완료 |
 | 8 | deploy | CodeDeploy app, deployment group(`ec2_tag_set` `app=boaz-api`, 자동 롤백)(import 2건, #63, #64, #81, #82. 2026-10-23 apply, 다시 plan No changes) | 인프라 담당 | 2026-10-20 | 완료 |
 
+평시 모델 실측 검증 완료(OPS-02-02, 2026-12-28): 9개 그룹을 모두 apply한 뒤 `envs/prod` 전체 plan(`-target` 없음)이 No changes임을 확인함. `scripts/check_import_convergence.py --require-all-groups --post-apply` 통과(#210)
+
 ## 관리 제외 / 미확정 (조사 기준)
 
 | 대상 | 분류 | 사유 |
