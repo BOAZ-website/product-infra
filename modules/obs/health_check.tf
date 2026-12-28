@@ -133,12 +133,14 @@ resource "aws_lambda_permission" "health_check" {
 resource "aws_cloudwatch_metric_alarm" "api_health" {
   alarm_name = "${var.name_prefix}-api-health-check-failed"
   # 첫 줄은 Discord 메시지의 요약, 둘째 줄부터는 "먼저 볼 것"으로 표시됨(Discord Lambda handler.py)
+  # OBS-01-08. 조건: 1분 점검 3번 연속 실패 또는 점검 데이터 끊김
   alarm_description = join("\n", [
-    "api 헬스체크(/actuator/health)가 연속 실패했거나 점검 데이터가 끊김. 앱이 멈췄거나 CloudFront·WAF에서 막혔거나, 점검 자체가 멈춤 (OBS-01-08)",
-    "헬스체크 Lambda 로그(/aws/lambda/${local.health_check_function_name})에서 실패 사유(HTTP 코드, 연결 실패) 확인",
-    "502·504 경보가 함께 울렸으면 EC2-A 앱 상태(서비스·CodeDeploy 배포 중인지) 확인",
-    "WAF 차단 경보가 함께 울렸으면 헬스체크 요청이 막혔는지 WAF 샘플 요청 확인",
-    "점검만 멈춘 경우(Lambda 오류, 지표 없음)는 앱 장애가 아님. 경보 기록과 Lambda 오류 확인",
+    "장애 · API가 응답하지 않음 (영향 확인 필요, 심각도 높음)",
+    "브라우저 시크릿 창(기록이 남지 않는 창)에서 홈페이지의 지원·조회 화면을 열어 실제로 되는지 확인하고, 안 되면 인프라 담당에게 바로 공유",
+    "인프라 담당: 헬스체크 Lambda 로그(/aws/lambda/${local.health_check_function_name})에서 실패 사유(HTTP 코드, 연결 실패) 확인",
+    "인프라 담당: 502·504 경보가 함께 울렸으면 API 서버 A 앱 상태(서비스, CodeDeploy 배포 중인지) 확인",
+    "인프라 담당: WAF 차단 경보가 함께 울렸으면 헬스체크 요청이 막혔는지 WAF 샘플 요청 확인",
+    "인프라 담당: 점검만 멈춘 경우(Lambda 오류, 지표 없음)는 앱 장애가 아니므로 심각도를 낮음으로 내림. 경보 기록과 Lambda 오류 확인",
   ])
   namespace           = local.health_check_namespace
   metric_name         = local.health_check_metric_name
@@ -160,9 +162,10 @@ resource "aws_cloudwatch_metric_alarm" "api_health" {
 # - 잡지 못하는 것: 웹 ACL이 일부 방문자나 브라우저 요청만 막고 점검 요청은 통과시키는 경우(4xx 경보도 차단분을 빼므로 울리지 않음), 지연 로딩 chunk 누락, JS 실행 오류
 resource "aws_cloudwatch_metric_alarm" "www_health" {
   alarm_name = "${var.name_prefix}-www-health-check-failed"
+  # 조건: 1분 점검 3번 연속 실패 또는 점검 데이터 끊김
   alarm_description = join("\n", [
-    "장애 · 홈페이지가 열리지 않음(1분 점검 3번 연속 실패 또는 점검 데이터 끊김)",
-    "시크릿 창에서 홈페이지 첫 화면과 /apply를 열어 보고, 열리는지와 화면이 깨지는지를 바로 인프라 담당에게 공유(장애가 이어져도 다음 알림은 오지 않음)",
+    "장애 · 홈페이지가 열리지 않음 (영향 확인 필요, 심각도 높음)",
+    "브라우저 시크릿 창(기록이 남지 않는 창)에서 홈페이지 첫 화면과 /apply를 열어 보고, 열리는지와 화면이 깨지는지를 바로 인프라 담당에게 공유(장애가 이어져도 다음 알림은 오지 않음)",
     "두 화면이 정상이면 홈페이지가 아니라 점검이 멈춘 것일 수 있음. 이때도 인프라 담당에게 공유",
     "인프라 담당: www 배포 직후면 배포 후 점검(Post-deploy check) 결과를 확인하고 필요하면 Rollback WWW 실행",
     "인프라 담당: 헬스체크 Lambda 로그(/aws/lambda/${local.health_check_function_name})에서 실패 사유 확인. HTTP 403이면 웹 ACL이 점검이나 방문자를 막았는지 확인. 로그가 없으면 점검이 멈춘 것임",
