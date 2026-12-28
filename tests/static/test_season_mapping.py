@@ -42,6 +42,17 @@ EXPECTED_ORIGIN_MODEL = {
     "alb": {"target": "alb", "port": 80},
 }
 
+EXPECTED_SEASON_EXPR = """merge(
+  local.season_capacity_model[var.season_capacity],
+  {
+    capacity   = var.season_capacity
+    api_origin = local.api_origin_model[var.api_origin]
+  },
+)"""
+
+# 값 전체가 false인 nullable 선언만 인정함(false || true 같은 식은 불일치)
+NULLABLE_FALSE = re.compile(r"^[ \t]*nullable[ \t]*=[ \t]*false[ \t\r]*$", re.MULTILINE)
+
 
 def _strip_hcl_comments(text: str) -> str:
     """문자열 리터럴 내부를 보존하면서 HCL 주석(#, //, /* ... */)을 제거한다."""
@@ -162,6 +173,33 @@ def _top_level_attribute_names(block: str) -> set[str]:
     return set(re.findall(r"(?:^|\n)\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)", top_text))
 
 
+def _normalize_hcl_expr(expr: str) -> str:
+    """문자열 리터럴은 보존하고 공백·줄바꿈과 마지막 쉼표 차이를 없앤 한 줄 표기로 바꾼다."""
+    parts = re.split(r'("(?:\\.|[^"\\])*")', expr.strip())
+    for i in range(0, len(parts), 2):  # 짝수 번째만 문자열 밖
+        code = re.sub(r"\s+", " ", parts[i])
+        code = re.sub(r",? ?(?=[)\]}])", "", code)
+        parts[i] = re.sub(r"(?<=[(\[{]) ", "", code)
+    return "".join(parts)
+
+
+def _extract_expression(text: str, name: str) -> str:
+    """`name = <식>`의 식 전체를 반환한다(괄호가 모두 닫힌 첫 줄 끝까지)."""
+    match = re.search(rf"(?m)^\s*{name}\s*=", text)
+    assert match is not None, f"속성을 찾지 못함: {name}"
+    depth = 0
+    for idx, ch in enumerate(_mask_hcl_strings(text)[match.end() :], match.end()):
+        depth += (ch in "([{") - (ch in ")]}")
+        if ch == "\n" and depth == 0:
+            return text[match.end() : idx]
+    raise AssertionError(f"식이 끝나지 않음: {name}")
+
+
+def _typed(value: object) -> str:
+    """False == 0처럼 bool과 숫자가 같다고 비교되지 않도록 JSON 문자열로 바꾼다."""
+    return json.dumps(value, sort_keys=True)
+
+
 def _extract_validation_conditions(var_block: str) -> list[str]:
     """variable 블록 안의 모든 `validation { ... }`에서 정규화한 condition 전체 식을 추출한다."""
     cleaned = _strip_hcl_comments(var_block)
@@ -180,8 +218,7 @@ def _extract_validation_conditions(var_block: str) -> list[str]:
             re.DOTALL,
         )
         assert cond_m is not None, f"validation 블록에 condition 없음: {val_block}"
-        normalized = " ".join(cond_m.group(1).split())
-        conditions.append(normalized)
+        conditions.append(_normalize_hcl_expr(cond_m.group(1)))
     return conditions
 
 
@@ -228,8 +265,12 @@ def _extract_top_level_run_names(hcl_text: str) -> set[str]:
 def _hcl_object_to_python(block: str) -> dict:
     """단순 HCL 객체 리터럴(`key = value`)을 Python dict로 변환한다."""
     body = _strip_hcl_comments(block)
-    # 식별자 = 값 -> "식별자": 값
-    body = re.sub(r'(^|[{,\n])\s*([A-Za-z_][A-Za-z0-9_]*)\s*=', r'\1 "\2":', body)
+    # 식별자 = 값, "식별자" = 값 -> "식별자": 값 (문자열을 통째로 먼저 소비해 값 안의 내용은 바꾸지 않음)
+    body = re.sub(
+        r'("(?:\\.|[^"\\])*")(\s*=)?|([A-Za-z_][A-Za-z0-9_]*)\s*=',
+        lambda m: f'"{m[3]}":' if m[3] else m[1] + (":" if m[2] else ""),
+        body,
+    )
     # HCL 객체는 줄바꿈으로 항목을 구분하므로 값 뒤 줄바꿈에 쉼표 보강
     lines = [line.strip() for line in body.splitlines() if line.strip()]
     joined: list[str] = []
@@ -256,8 +297,10 @@ def load_season_models() -> tuple[dict, dict]:
 
 
 def resolve_season_state(season_capacity: str, api_origin: str) -> dict:
-    """envs/prod/variables.tf의 validation과 locals.tf 매핑을 그대로 평가한다.
+    """locals.tf의 매핑 표를 읽어 조합별 상태를 만든다.
 
+    입력 검사는 variables.tf의 validation 규칙을 Python으로 다시 적은 것이며 .tf의 식을 평가하지 않는다.
+    validation 변경은 test_P3_variables_tf_enforces_allowed_values_and_forbids_off_alb와 terraform test가 확인한다.
     유효하지 않은 값 또는 금지 조합(off + alb)이면 ValueError를 낸다.
     """
     if season_capacity not in ALLOWED_CAPACITIES:
@@ -278,8 +321,14 @@ def resolve_season_state(season_capacity: str, api_origin: str) -> dict:
 def test_P3_locals_models_match_specification():
     """envs/prod/locals.tf의 시즌 상태 모델이 SEA-01·SEA-04 명세와 정확히 일치한다."""
     cap_model, ori_model = load_season_models()
-    assert cap_model == EXPECTED_CAPACITY_MODEL
-    assert ori_model == EXPECTED_ORIGIN_MODEL
+    assert _typed(cap_model) == _typed(EXPECTED_CAPACITY_MODEL)
+    assert _typed(ori_model) == _typed(EXPECTED_ORIGIN_MODEL)
+
+
+def test_P3_locals_season_expression_uses_input_variables():
+    """locals.tf의 season 조립식이 두 입력 변수로 매핑 표를 참조하는 기대식과 정확히 일치한다."""
+    text = _strip_hcl_comments(LOCALS_TF.read_text(encoding="utf-8"))
+    assert _normalize_hcl_expr(_extract_expression(text, "season")) == _normalize_hcl_expr(EXPECTED_SEASON_EXPR)
 
 
 def test_P3_variables_tf_enforces_allowed_values_and_forbids_off_alb():
@@ -288,14 +337,14 @@ def test_P3_variables_tf_enforces_allowed_values_and_forbids_off_alb():
 
     cap_var, _ = _extract_braced_block(text, r'variable\s+"season_capacity"\s*\{')
     assert "default" not in _top_level_attribute_names(cap_var)
-    assert re.search(r"(?:^|\n)\s*nullable\s*=\s*false\b", cap_var)
+    assert NULLABLE_FALSE.search(cap_var)
     assert _extract_validation_conditions(cap_var) == [
         'contains(["off", "on"], var.season_capacity)',
     ]
 
     ori_var, _ = _extract_braced_block(text, r'variable\s+"api_origin"\s*\{')
     assert "default" not in _top_level_attribute_names(ori_var)
-    assert re.search(r"(?:^|\n)\s*nullable\s*=\s*false\b", ori_var)
+    assert NULLABLE_FALSE.search(ori_var)
     assert _extract_validation_conditions(ori_var) == [
         'contains(["ec2", "alb"], var.api_origin)',
         '!(var.api_origin == "alb" && var.season_capacity == "off")',
@@ -355,6 +404,25 @@ def test_P3_hcl_parser_handles_block_comments_strings_and_exact_conditions():
         '!(var.api_origin == "alb" && var.season_capacity == "off")'
     ]
 
+    # nullable은 값 전체가 false여야 함
+    assert NULLABLE_FALSE.search("  nullable    = false\n")
+    assert not NULLABLE_FALSE.search("  nullable = false || true\n")
+
+    # 따옴표 키도 파싱하고, 문자열 값 안의 내용은 바꾸지 않음
+    assert _hcl_object_to_python('{\n "off" = {\n note = "a, b = c"\n }\n }') == {"off": {"note": "a, b = c"}}
+
+    # 여러 줄 표기와 마지막 쉼표는 한 줄 표기와 같고, 문자열 안의 공백은 보존함
+    multiline_var = """{
+      validation {
+        condition = contains([
+          "off",
+          " on  ",
+        ], var.season_capacity)
+        error_message = "err"
+      }
+    }"""
+    assert _extract_validation_conditions(multiline_var) == ['contains(["off", " on  "], var.season_capacity)']
+
 
 @pytest.mark.parametrize(
     ("season_capacity", "api_origin", "expected"),
@@ -402,7 +470,7 @@ def test_P3_hcl_parser_handles_block_comments_strings_and_exact_conditions():
 )
 def test_P3_allowed_season_combinations(season_capacity, api_origin, expected):
     """허용 조합 3종(off+ec2, on+ec2, on+alb)이 기대 상태와 정확히 일치한다."""
-    assert resolve_season_state(season_capacity, api_origin) == expected
+    assert _typed(resolve_season_state(season_capacity, api_origin)) == _typed(expected)
 
 
 @pytest.mark.parametrize(
