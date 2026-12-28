@@ -62,10 +62,17 @@ def evaluate_plan_convergence(
     approved_creates: Iterable[str] = (),
     required_groups: Iterable[str] = (),
     allow_importing_noop: bool = True,
+    require_complete: bool = False,
 ) -> list[ConvergenceViolation]:
     """plan JSON이 최종 수렴 조건(STA-09-01·STA-09-02)을 만족하는지 판정한다."""
     approved = set(approved_creates)
     violations: list[ConvergenceViolation] = []
+
+    # 오류가 났거나 일부만 계산한 plan(-target, 지연된 변경)은 변경이 없어 보여도 근거가 되지 않음. 값이 없어도 실패로 봄
+    if require_complete and (
+        plan.get("errored") is not False or plan.get("complete") is not True or plan.get("deferred_changes")
+    ):
+        violations.append(ConvergenceViolation("C6", "plan", "전체를 끝까지 계산한 plan이 아님(오류, -target, 지연된 변경)"))
 
     for rc in plan.get("resource_changes", []):
         if rc.get("mode") != "managed":
@@ -130,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--post-apply",
         action="store_true",
-        help="apply 이후 최종 검증 모드(미적용 import 블록도 실패로 처리)",
+        help="apply 이후 최종 검증 모드(미적용 import 블록과 불완전한 plan도 실패로 처리)",
     )
     args = parser.parse_args(argv)
 
@@ -141,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
         approved_creates=args.approved_create,
         required_groups=required,
         allow_importing_noop=not args.post_apply,
+        require_complete=args.post_apply,
     )
     print(render_report(violations))
     return 0 if not violations else 1

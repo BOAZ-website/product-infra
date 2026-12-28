@@ -74,7 +74,6 @@ secret 값·RDS password·복호화된 SSM 값은 어떤 필드에도 기록하�
 | S3 `boaz-dev-frontend` | excluded | 서비스 중인 배포가 없는 dev 프론트 버킷이라 관리 제외, 삭제된 배포를 참조하는 정책은 현행 유지 (decisions "관리 제외 버킷별 사유"·"dev 프론트 버킷 정책 처리 방침" 참조) |
 | WAF WebACL 3개 | unconfirmed | 관리 방식 미결정 (decisions 참조) |
 | 레거시 OAI 4개, ACM 검증 CNAME `back`/`cdn`/`server` | unconfirmed | 미사용·고아 추정, 정리 여부 미결정 |
-| default Network ACL | unconfirmed | 관리 여부 미결정 |
 | 고객 관리형 정책 `boaz-ec2-s3-policy` | excluded | 어디에도 연결되지 않음(연결 수 0). iam 그룹 import 대상 아님 |
 | `rds-monitoring-role` | excluded | RDS enhanced monitoring용. database 그룹에서 RDS가 참조만 함, iam 그룹 import 대상 아님 |
 | 서비스 연결 역할(`AWSServiceRoleFor*`) 12개 | excluded | AWS가 자동 생성·관리(SSM·RDS·ELB·SSO·Organizations 등). import·관리 대상 아님 |

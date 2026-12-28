@@ -658,7 +658,8 @@ state 파일이 하나라서 한 번에 한 그룹만 apply함. apply는 관리�
 최종 일치 확인은 모든 그룹이 `완료`가 된 뒤 `envs/prod` 전체 plan으로 함. 통과하면 Phase 2 import를 마친 것으로 봄.
 
 - 부록 A-1처럼 저장소 밖에 만든 plan JSON으로 `python3 scripts/check_import_convergence.py <plan.json> --require-all-groups --post-apply`를 실행함
-- 생성·수정·삭제·교체나 apply하지 않은 import가 하나라도 있거나, 9개 그룹 중 빠진 그룹이 있으면 실패함
+- 생성·수정·삭제·교체나 apply하지 않은 import가 하나라도 있거나, 9개 그룹 중 빠진 그룹이 있으면 실패함. 오류가 났거나 `-target`으로 일부만 만든 plan도 실패함
+- 통과는 Terraform이 관리하는 자원에 변경이 없다는 뜻임. 콘솔에서 추가한 보안 그룹 규칙·IAM 정책 연결, WAF 규칙, `ignore_changes` 속성, `bootstrap`은 이 확인에 들어가지 않음
 - PR CI plan에는 obs Lambda 2개의 `environment` 변경이 항상 나오므로, 판정은 관리자의 로컬 plan으로 함
 
 `default_tags`는 최종 일치 확인을 통과한 뒤 태그 전용 PR로 적용함.

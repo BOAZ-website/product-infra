@@ -30,6 +30,8 @@ def _rc(address: str, actions: list[str], importing: dict | None = None) -> dict
 
 def _plan_with_groups(groups: tuple[str, ...], changes: list[dict]) -> dict:
     return {
+        "errored": False,
+        "complete": True,
         "planned_values": {
             "root_module": {
                 "child_modules": [{"address": f"module.{g}", "resources": []} for g in groups]
@@ -91,6 +93,24 @@ def test_P2_post_apply_mode_rejects_unapplied_import_blocks():
     assert conv.evaluate_plan_convergence(plan, allow_importing_noop=True) == []
     violations = conv.evaluate_plan_convergence(plan, allow_importing_noop=False)
     assert [v.code for v in violations] == ["C1"]
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"errored": True},
+        {"complete": False},
+        {"errored": None},
+        {"complete": None},
+        {"deferred_changes": [{"reason": "resource_config_unknown"}]},
+    ],
+)
+def test_P2_post_apply_cli_rejects_incomplete_plan(broken: dict, tmp_path: Path, capsys):
+    """오류가 났거나 일부만 계산한 plan은 변경이 없어 보여도 최종 판정에서 실패한다."""
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(_plan_with_groups(conv.PHASE2_MANAGED_GROUPS, []) | broken), encoding="utf-8")
+    assert conv.main([str(path), "--require-all-groups", "--post-apply"]) == 1
+    assert "C6" in capsys.readouterr().out
 
 
 def test_P2_requires_all_phase2_groups_for_final_convergence():
