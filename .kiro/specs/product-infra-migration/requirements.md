@@ -146,7 +146,7 @@ BOAZ 공식 홈페이지(`www.bigdataboaz.com`)와 API 서버의 운영 AWS 인�
 5. **[Unwanted-event]** IF API CloudFront의 origin 수가 정확히 1개가 아니거나 현재 설정을 확인할 수 없으면, THEN THE Terraform_Configuration SHALL 검증 오류를 발생시켜 plan·apply를 차단한다.
 6. **[Event-driven]** WHEN Season_Mode가 `on`이고 ALB DNS·리스너 포트가 사전 조사 및 plan에서 유효하면, THE Season_Controller SHALL API CloudFront origin을 Terraform ALB resource attribute의 DNS와 포트 80으로 계획한다.
 7. **[Event-driven]** WHEN Season_Mode가 `off`이고 EC2-A origin이 사전 조사로 확정되면, THE Season_Controller SHALL API CloudFront origin을 EC2-A resource attribute의 origin과 포트 8080으로 계획한다.
-8. **[Ubiquitous]** THE Terraform_Configuration SHALL 프론트 CloudFront의 SPA 라우팅(www는 viewer-request CloudFront Function, admin은 403/404 오류 응답)과 현행 캐시 정책·보안 헤더 정책을 보존하고 plan에서 변경 여부를 검증한다(결정 "시즌 중 홈페이지 CDN 오류 응답 대체 제거(#160)").
+8. **[Ubiquitous]** THE Terraform_Configuration SHALL 프론트 CloudFront의 SPA 라우팅(www·admin 모두 viewer-request CloudFront Function)과 현행 캐시 정책·보안 헤더 정책을 보존하고 plan에서 변경 여부를 검증한다(결정 "시즌 중 홈페이지 CDN 오류 응답 대체 제거(#160)").
 9. **[Ubiquitous]** THE Terraform_Configuration SHALL CloudFront용 ACM provider를 인증서 리전에 맞게 분리하고, 인증서 리전·ARN이 AWS CLI 사전 조사로 확정되지 않으면 import·plan·apply를 진행하지 않는다.
 10. **[Ubiquitous]** THE Terraform_Configuration SHALL 각 CloudFront 배포에 연결된 WAF WebACL을 참조만 하고 import하지 않는다(결정 "WAF WebACL 관리 방식").
 11. **[Unwanted-event]** IF S3 버킷·CloudFront 배포·Route53 레코드·ACM 인증서 중 하나라도 실제 식별자 또는 현재 설정을 확정할 수 없거나 origin·인증서 변경이 교체를 유발하면, THEN THE Terraform_Configuration SHALL 해당 변경을 차단하고 조사 결과와 조치 필요성을 기록한다.
