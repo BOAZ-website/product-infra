@@ -6,7 +6,6 @@
 - CI 워크플로(.github/workflows/ci.yml)의 실제 실행 단계(run)와 apply-ready.needs가
   fmt, init(-backend=false), -lockfile=readonly, validate, tflint, 민감 정보·직접 ID 검사,
   pytest를 모두 포함하는지 검증하고, pyproject.toml의 testpaths를 tomllib로 확인
-- 코드(.tf)에 AWS 계정 ID·자원 ID가 직접 입력되지 않았는지 검증
 """
 
 from __future__ import annotations
@@ -26,18 +25,8 @@ PYPROJECT_TOML = ROOT / "pyproject.toml"
 # linux_amd64는 CI validate 잡의 -lockfile=readonly init이 검증한다.
 MIN_H1_HASHES = 3
 
-# 공개 저장소 코드(.tf)에 직접 입력을 금지하는 AWS 식별자 패턴
-HARDCODED_ID_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("AWS 계정 ID(12자리 숫자)", re.compile(r"(?<![0-9A-Za-z_])[0-9]{12}(?![0-9A-Za-z_])")),
-    (
-        "AWS 자원 ID",
-        re.compile(
-            r"\b(?:vpc|subnet|sg|sgr|rtb|rtbassoc|igw|acl|eni|i|vol|snap|ami|eipalloc|eipassoc|pl|lt|nat)-[0-9a-f]{8,17}\b"
-        ),
-    ),
-    ("CloudFront 배포 ID", re.compile(r"\bE[A-Z0-9]{13}\b")),
-    ("Route53 호스팅 영역 ID", re.compile(r"\bZ[0-9A-Z]{13,32}\b")),
-]
+# 실패를 무시해 필수 검사를 무력화하는 셸 표현 (|| rc=1, || exit 1처럼 실패를 전달하는 표현은 허용)
+IGNORED_FAILURE = re.compile(r"\|\|\s*(?:true\b|:(?![\w=])|exit\s+0\b)")
 
 
 def _strip_hcl_comments(text: str) -> str:
@@ -218,6 +207,12 @@ def _extract_yaml_run_commands(yml_text: str) -> list[str]:
     return commands
 
 
+def _lines_ignoring_failure(run_blob: str, snippet: str) -> list[str]:
+    """snippet이 든 줄(백슬래시로 이어진 줄은 합침) 중 실패를 무시하는 줄을 반환한다."""
+    joined = run_blob.replace("\\\n", " ")
+    return [line for line in joined.splitlines() if snippet in line and IGNORED_FAILURE.search(line)]
+
+
 @pytest.mark.parametrize("root_dir", _root_dirs(), ids=lambda p: str(p.relative_to(ROOT)))
 def test_lockfile_exists_and_has_checksums(root_dir: Path):
     """각 root 모듈의 잠금 파일이 존재하고 버전 제약·h1(최소 3개)·zh 체크섬을 충족한다."""
@@ -272,20 +267,6 @@ def test_modules_do_not_commit_lockfiles():
     assert found == [], f"modules 아래에 잠금 파일이 있음: {found}"
 
 
-def test_terraform_files_have_no_hardcoded_aws_ids():
-    """bootstrap·envs·modules의 .tf 파일에 AWS 계정 ID나 자원 ID가 직접 적혀 있지 않다."""
-    violations: list[str] = []
-    for base in ("bootstrap", "envs", "modules"):
-        for tf_file in sorted((ROOT / base).rglob("*.tf")):
-            rel = tf_file.relative_to(ROOT)
-            cleaned = _strip_hcl_comments(tf_file.read_text(encoding="utf-8"))
-            for lineno, line in enumerate(cleaned.splitlines(), start=1):
-                for label, pattern in HARDCODED_ID_PATTERNS:
-                    if pattern.search(line):
-                        violations.append(f"{rel}:{lineno}: {label} 패턴 감지")
-    assert violations == [], "하드코딩된 AWS 식별자 발견:\n" + "\n".join(violations)
-
-
 def test_ci_and_pytest_include_all_sta13_checks():
     """CI 워크플로의 실제 run 명령과 pyproject.toml testpaths가 STA-13 필수 검증을 모두 포함한다."""
     ci_text = CI_YML.read_text(encoding="utf-8")
@@ -304,10 +285,17 @@ def test_ci_and_pytest_include_all_sta13_checks():
     ]
     for snippet in required_commands:
         assert snippet in run_blob, f"ci.yml의 실행(run) 단계에 필수 명령 누락: {snippet}"
+        ignored = _lines_ignoring_failure(run_blob, snippet)
+        assert ignored == [], f"ci.yml의 필수 명령이 실패를 무시함: {ignored}"
 
     # 주석에만 명령이 있고 실제 실행이 빠진 경우를 걸러내는지 자체 검증
     commented_only = "jobs:\n  x:\n    steps:\n      # - run: terraform fmt -check -recursive\n      - run: echo skipped\n"
     assert "terraform fmt -check -recursive" not in "\n".join(_extract_yaml_run_commands(commented_only))
+
+    # 실패를 무시하는 표현(백슬래시로 이어진 줄 포함)은 잡고, 실패를 전달하는 ||는 허용하는지 자체 검증
+    assert _lines_ignoring_failure("tflint --recursive || true", "tflint --recursive")
+    assert _lines_ignoring_failure("tflint --recursive \\\n  || :", "tflint --recursive")
+    assert not _lines_ignoring_failure("tflint --recursive || exit 1", "tflint --recursive")
 
     # Apply Ready 잡의 실제 needs 목록(주석 제외)에 모든 정적·테스트·plan 잡이 포함되는지 확인
     non_comment_ci = "\n".join(l for l in ci_text.splitlines() if not l.lstrip().startswith("#"))
