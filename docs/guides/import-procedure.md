@@ -568,8 +568,9 @@ module "cdn" {
 | compute | `ec2_names` | map(string), 키 `ec2_a`·`ec2_b`(Name 태그 값) | obs(경보 대상 조회) |
 | compute | `ec2_a_public_dns` | string, `sensitive = true` | cdn(api origin, CDN-02) |
 | compute | `alb_dns_name` | string, 시즌 off면 null | cdn(api origin, 시즌 on) |
-| database | `db_instance_identifier` | string | obs(RDS 경보) |
-| cdn | `api_distribution_id` | string | IAM-03 P7 참조 전환. 소비 위치(iam·params)는 STA-08에서 확정 |
+| compute | `target_group_arn` | string | params(`TARGET_GROUP_ARN`) |
+| database | `db_instance_identifier` | string | obs(RDS 경보), params(`RDS_IDENTIFIER`) |
+| cdn | `api_distribution_id` | string | params(`CLOUDFRONT_DIST_ID`) |
 | deploy | `application_name`, `deployment_group_name` | string | backend workflow 배포 계약 검사(STA-10) |
 | params, obs | 없음 | - | - |
 

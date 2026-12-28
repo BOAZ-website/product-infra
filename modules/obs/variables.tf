@@ -15,7 +15,7 @@ variable "alert_topic_name" {
 }
 
 # 경보 대상 조회용 이름. 자원 ID가 아니라 이름이라 코드에 적음(1-1절 2번 data source 조회)
-# - compute·database 그룹이 import되면 output(instance_ids, db_instance_identifier) 참조로 바꿈(1-1-2절)
+# - 값은 compute·database output으로 받음(1-1-2절)
 variable "ec2_names" {
   description = "EC2 Name 태그 값. 역할 키(ec2_a, ec2_b) → 이름. 경보 대상 조회용"
   type        = map(string)
