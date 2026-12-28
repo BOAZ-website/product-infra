@@ -3,7 +3,7 @@ name: Terraform Drift Check
 # 운영 drift 감지 CI (STA-12, docs/wbs/11-sta.md, docs/guides/operations.md 4절).
 # - 주기: 주 1회(월요일 09:00 KST = 00:00 UTC) + 시즌 시작 전·종료 후 수동 실행(workflow_dispatch)
 # - 기준 커밋: 마지막 운영 apply 커밋(입력 apply_ref > 저장소 변수 vars.LAST_APPLIED_SHA). 둘 다 없거나 dev 이력 밖이면 실패
-# - 판정: terraform plan -refresh-only -detailed-exitcode (0=변경 없음, 2=drift 감지, 1=점검 실패)
+# - 판정: terraform plan -refresh-only -detailed-exitcode (0=변경 없음, 2=차이 있음, 1=점검 실패). 2여도 output만 다르면 drift로 보지 않음
 # - 공개 저장소 규칙: plan 원문·JSON은 출력·업로드하지 않고 scripts/plan_summary.py 마스킹 요약만 이슈에 기록함
 # - plan 잡과 같은 읽기 전용 OIDC 역할을 쓰고, concurrency 그룹은 따로 둠(terraform-drift-envs-prod)
 
@@ -162,6 +162,15 @@ jobs:
           elif [ "${plan_rc}" -eq 2 ]; then
             terraform -chdir="${TF_DIR}" show -json "${work}/plan.bin" > "${work}/plan.json" 2> "${work}/show.log" \
               || record_failure "terraform show 실패" "${work}/show.log"
+            # 코드의 root output이 state에 없으면 자원이 같아도 종료 코드 2가 나옴. 이 경우는 drift로 세지 않음
+            result="$(python3 "${RUNNER_TEMP}/reporter/plan_summary.py" drift-status "${work}/plan.json" 2> "${work}/status.log")" \
+              || record_failure "drift 판정 실패" "${work}/status.log"
+            if [ "${result}" = "output-only" ]; then
+              echo "::notice::자원 drift 없음(종료 코드 2, output만 다름)"
+              echo "status=clean" >> "$GITHUB_OUTPUT"
+              echo "exit_code=2" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             python3 "${RUNNER_TEMP}/reporter/plan_summary.py" drift "${work}/plan.json" > "${summary}"
             echo "status=drift" >> "$GITHUB_OUTPUT"
             echo "exit_code=2" >> "$GITHUB_OUTPUT"
@@ -177,6 +186,7 @@ jobs:
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           DRIFT_STATUS: ${{ steps.drift.outputs.status }}
+          DRIFT_EXIT_CODE: ${{ steps.drift.outputs.exit_code }}
           TARGET_REF: ${{ steps.ref.outputs.target }}
           REF_SOURCE: ${{ steps.ref.outputs.source }}
         with:
@@ -185,7 +195,7 @@ jobs:
             const status = process.env.DRIFT_STATUS;
             const path = `${process.env.RUNNER_TEMP}/tfdrift/summary.md`;
             const summary = status === 'clean'
-              ? '원격 자원과 state가 일치합니다(변경 없음).'
+              ? '원격 자원과 state가 일치합니다(자원 변경 없음).'
               : fs.existsSync(path)
                 ? fs.readFileSync(path, 'utf8')
                 : '요약을 생성하지 못했습니다. Actions 로그를 확인하세요.';
@@ -196,7 +206,7 @@ jobs:
             const { owner, repo } = context.repo;
 
             const statusText = status === 'clean'
-              ? '재점검 결과 drift 없음 (종료 코드 0)'
+              ? `재점검 결과 drift 없음 (종료 코드 ${process.env.DRIFT_EXIT_CODE}${process.env.DRIFT_EXIT_CODE === '2' ? ', output만 다름' : ''})`
               : status === 'drift'
               ? '원격 자원과 state 차이(drift) 감지 (종료 코드 2)'
               : status === 'error'
@@ -252,7 +262,7 @@ jobs:
                 '',
                 '- [ ] drift 원인 확인(콘솔 선조치·시즌 전환 알려진 차이·비인가 변경 구분)',
                 '- [ ] 코드 수용 PR 또는 콘솔 원복으로 차이 해소',
-                '- [ ] 재점검에서 종료 코드 0 확인',
+                '- [ ] 재점검에서 drift 없음 확인',
                 '',
                 '### 📎 참고',
                 '',

@@ -174,3 +174,16 @@ def test_drift_mode_summarizes_resource_drift_not_resource_changes(tmp_path):
     assert "module.compute.aws_instance.ec2_b" in out
     assert "instance_state" in out
     assert "running" not in out
+
+
+def test_drift_status_ignores_output_only_difference():
+    """output만 다르면 drift가 아니고, 자원 차이가 있거나 이유를 모르면 drift로 본다."""
+    drift_status = plan_summary.drift_status
+    drift = [{"address": "a.b", "change": {"actions": ["update"]}}]
+    added = {"new": {"actions": ["create"]}}
+    same = {"old": {"actions": ["no-op"]}}
+    assert drift_status({"output_changes": added}) == "output-only"
+    assert drift_status({"resource_drift": drift, "output_changes": added}) == "drift"
+    assert drift_status({"resource_drift": drift}) == "drift"
+    assert drift_status({"output_changes": same}) == "drift"
+    assert drift_status({}) == "drift"

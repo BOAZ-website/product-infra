@@ -8,6 +8,7 @@
   python3 scripts/plan_summary.py summary plan.json   # 마크다운 요약(값 없음, 주소·action·update 속성 이름만)
   python3 scripts/plan_summary.py redact < plan.log   # 오류 로그에서 계정 ID·자원 ID·IP 마스킹
   python3 scripts/plan_summary.py drift plan.json     # refresh-only plan의 resource_drift 요약(값 없음)
+  python3 scripts/plan_summary.py drift-status plan.json  # 종료 코드 2인 refresh-only plan 판정(drift 또는 output-only)
 
 외부 패키지 없이 표준 라이브러리만 사용한다.
 """
@@ -171,6 +172,16 @@ def render(result: dict) -> str:
     return "\n".join(lines)
 
 
+def drift_status(plan: dict) -> str:
+    """종료 코드 2인 refresh-only plan이 자원 차이인지 output 차이뿐인지 판정한다.
+
+    코드에 있는 root output이 state에 없으면 자원이 같아도 종료 코드 2가 나온다.
+    output 변경이 확인되고 resource_drift가 비었을 때만 "output-only"이고, 나머지는 모두 "drift"로 본다.
+    """
+    result = summarize(plan, key="resource_drift")
+    return "output-only" if not result["counts"] and result["output_changes"] else "drift"
+
+
 def main(argv: list[str]) -> int:
     if len(argv) == 3 and argv[1] == "summary":
         with open(argv[2], encoding="utf-8") as f:
@@ -181,6 +192,10 @@ def main(argv: list[str]) -> int:
         with open(argv[2], encoding="utf-8") as f:
             plan = json.load(f)
         print(render(summarize(plan, key="resource_drift")))
+        return 0
+    if len(argv) == 3 and argv[1] == "drift-status":
+        with open(argv[2], encoding="utf-8") as f:
+            print(drift_status(json.load(f)))
         return 0
     if len(argv) == 2 and argv[1] == "redact":
         sys.stdout.write(redact(sys.stdin.read()))
