@@ -124,9 +124,20 @@ python3 scripts/check_ec2b_redeploy.py
 
 ## 4. Target Group 등록(`season_capacity = on` apply)
 
-- `envs/prod/season.auto.tfvars`의 `season_capacity`를 `on`으로 바꾸는 PR을 머지한 뒤 관리자가 apply합니다
-- plan에서 예상하는 변경: ALB, listener, EC2-B 등록 생성. EC2-B 전원과 `app` 태그는 1단계에서 이미 맞춰져 변경이 없습니다
-- 그룹 순서: `compute`를 먼저 apply하고 바로 `obs`를 apply합니다. `obs`가 새 ALB의 정보를 받아 시즌 경보 3개(6-2)와 대시보드 ALB 구역을 만듭니다. `obs`를 먼저 실행하면 plan에 ALB 생성이 섞여 `apply-group.sh`가 멈춥니다
+- `envs/prod/season.auto.tfvars`의 `season_capacity`를 `on`으로 바꾸는 PR을 머지한 뒤 관리자가 `compute` → `database` → `obs` 순서로 apply합니다
+- 첫 `on` apply 전에 같은 이름의 콘솔 경보가 없는지 확인합니다. 남아 있으면 obs apply가 덮어쓰므로 설정을 기록하고 진행 여부를 정합니다. 결과가 `[]`이면 없는 것입니다
+
+```bash
+aws cloudwatch describe-alarms --query 'MetricAlarms[].AlarmName' \
+  --alarm-names boaz-prod-alb-healthy-hosts-low boaz-prod-alb-5xx-count boaz-prod-ec2-b-agent-data-missing
+ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute
+ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh database
+scripts/apply-group.sh obs
+```
+
+- compute plan에서 예상하는 변경: ALB, listener, EC2-B 등록 생성. EC2-B 전원과 `app` 태그는 1단계에서 이미 맞춰져 변경이 없습니다
+- database plan에서 예상하는 변경: Multi-AZ 켜기. `apply_immediately`라 유지보수 창을 기다리지 않고 apply 즉시 바뀝니다
+- `compute`를 `obs`보다 먼저 apply하는 이유: `obs`가 새 ALB의 정보를 받아 시즌 경보 3개(6-2)와 대시보드 ALB 구역을 만듭니다. `obs`를 먼저 실행하면 plan에 ALB 생성이 섞여 `apply-group.sh`가 멈춥니다
 - 시즌을 끌 때(`season_capacity = off`)도 `compute`, `obs` 순서입니다. `obs` apply 전까지는 지표가 끊겨 시즌 경보가 울릴 수 있으며 예상된 경보로 봅니다. 단, SEA-03에서 안전 게이트(G4)에 ALB와 시즌 경보 3개의 삭제 예외를 넣기 전에는 `apply-group.sh`가 삭제를 막아 이 방법으로 끌 수 없습니다
 - EC2-B 전원이나 태그 변경이 plan에 나오면 1단계가 빠진 것입니다. apply하지 않고 1단계부터 확인합니다
 
@@ -138,7 +149,12 @@ python3 scripts/check_ec2b_redeploy.py
 python3 scripts/check_ec2b_redeploy.py --wait-target-health
 ```
 
-- 통과(exit 0)한 경우에만 `api_origin`을 `alb`로 바꾸는 PR을 머지하고 관리자가 apply합니다
+- 통과(exit 0)한 경우에만 `api_origin`을 `alb`로 바꾸는 별도 PR을 머지하고 관리자가 cdn을 apply합니다
+
+```bash
+ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh cdn
+```
+
 - 대상이나 포트가 다르거나 한 대라도 `healthy`가 아니면 시간 초과 시 exit 1을 반환합니다. 조회 실패는 exit 2를 반환합니다. 두 경우 모두 origin 교체를 중단합니다
 
 ## 6. 전환 중·시즌 중 경보 확인(2026-12 시즌부터)

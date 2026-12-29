@@ -197,6 +197,15 @@ def test_sta08_obs_db_identifier_references_database_output():
     assert re.search(r"^\s*value\s*=\s*var\.instance\.identifier\s*$", outputs, re.MULTILINE)
 
 
+def test_sta08_obs_alb_suffixes_reference_compute_outputs():
+    """obs의 ALB ARN 접미사가 compute output을 참조하고, 대시보드가 ALB를 이름으로 조회하지 않는다(#212)."""
+    obs = _extract_module_blocks()["obs"]
+    for name, output in (("alb_arn_suffix", "alb_arn_suffix"), ("alb_target_group_arn_suffix", "target_group_arn_suffix")):
+        assert re.search(rf"^\s*{name}\s*=\s*module\.compute\.{output}\s*$", obs, re.MULTILINE), name
+    dashboard = (ROOT / "modules" / "obs" / "dashboard.tf").read_text(encoding="utf-8")
+    assert 'data "aws_lb' not in _strip_hcl_comments(dashboard)
+
+
 def test_sta08_no_legacy_register_ssm_script_referenced_in_code():
     """구 register-ssm-params.sh를 Terraform 코드나 실행 스크립트에서 참조하지 않는다(IAM-03-04)."""
     for folder in ("bootstrap", "envs", "modules", "scripts"):
