@@ -71,12 +71,12 @@
 
 - 주기: 주 1회(월요일) + 시즌 시작 전·종료 후 각 1회. STA-12의 "24시간마다"를 4인 팀 규모로 완화함(`docs/wbs/11-sta.md` 반영)
 - 기준 고정: 마지막으로 운영에 apply한 커밋(apply 기록의 SHA)과 운영 변수·백엔드로 실행함. 작업 트리의 미배포 코드나 dev 대기 변경으로 실행하지 않음
-- drift 판정: `terraform plan -refresh-only -detailed-exitcode`로 원격 자원과 state의 차이만 봄(종료 코드 2 = 차이 있음). 종료 코드 2여도 `resource_drift`가 비어 있고, output이 그대로이거나 새로 추가되기만 했고, 검증 조건 실패가 없으면 drift로 세지 않음(data source가 있으면 변화가 없어도 종료 코드 2가 나옴). obs Lambda 2개(`discord_notify`·`health_check`)의 `environment`만 빈 값으로 나온 차이도 세지 않음. 점검 역할이 이 값을 읽지 못하므로 환경 변수 변경은 이 점검으로 알 수 없고, 관리자 로컬 plan으로 확인함. RDS의 `latest_restorable_time`만 바뀐 차이도 세지 않음(RDS가 계속 올리는 값임). output 값이 바뀌거나 삭제되면 drift로 봄(관리 밖 파라미터 추가처럼 data source로만 드러나는 변화가 있음). 미배포 구성 변경은 별도 기준으로 비교함: `origin/dev` 최신 커밋의 일반 plan을 따로 실행해 마지막 apply 커밋 이후 머지된 변경을 확인하고 drift로 세지 않음. 고정 커밋의 일반 plan으로 미배포 변경을 판단하지 않음(drift 되돌림이 섞일 수 있음)
+- drift 판정: `terraform plan -refresh-only -detailed-exitcode`로 원격 자원과 state의 차이만 봄(종료 코드 2 = 차이 있음). 종료 코드 2여도 `resource_drift`가 비어 있고, output이 그대로이거나 새로 추가되기만 했고, 검증 조건 실패가 없으면 drift로 세지 않음(data source가 있으면 변화가 없어도 종료 코드 2가 나옴). obs Lambda 2개(`discord_notify`·`health_check`)의 `environment`만 빈 값으로 나온 차이도 세지 않음. 점검 역할이 이 값을 읽지 못하므로 환경 변수 변경은 이 점검으로 알 수 없고, 관리자 로컬 plan으로 확인함. 운영 RDS(`module.database.aws_db_instance.main`)의 update에서 `latest_restorable_time`만 바뀌고 바뀐 값이 비어 있지 않은 차이도 세지 않음(RDS가 계속 올리는 값임). 값이 사라지거나 다른 속성·다른 RDS가 바뀌면 drift로 봄. output 값이 바뀌거나 삭제되면 drift로 봄(관리 밖 파라미터 추가처럼 data source로만 드러나는 변화가 있음). 미배포 구성 변경은 별도 기준으로 비교함: `origin/dev` 최신 커밋의 일반 plan을 따로 실행해 마지막 apply 커밋 이후 머지된 변경을 확인하고 drift로 세지 않음. 고정 커밋의 일반 plan으로 미배포 변경을 판단하지 않음(drift 되돌림이 섞일 수 있음)
 - 방식: 별도 워크플로(schedule + workflow_dispatch). plan 잡과 같은 OIDC 읽기 전용 역할·백엔드·`-lock-timeout=5m`을 씀. concurrency 그룹은 `terraform-drift-envs-prod`로 따로 둠(같은 그룹이면 PR push가 대기 중인 정기 점검을 취소함. state 동시 접근은 state 잠금이 막음). 결과는 `plan_summary.py` 마스킹 요약만 이슈로 올림(라벨로 중복 방지). 구현 전까지는 당번이 같은 기준(고정 커밋, refresh-only)으로 주 1회 수동 점검함
 - plan 실패 처리(종료 코드 1): 인증·잠금·provider 오류 등으로 plan이 실패하면 drift 여부를 판정할 수 없으므로 그 주 점검은 미완료로 봄. 수동 점검에서도 당번이 당일 인프라 담당에게 알리고, 점검 이슈에 실행 시각·고정 커밋 SHA·마스킹한 오류 요약(`plan_summary.py`의 `redact()`를 거친 오류 첫 줄)을 증적으로 남김. 원인을 고친 뒤 같은 기준으로 다시 실행하고, 결과(drift 없음 또는 drift)를 같은 이슈에 이어 적음
-- state 맞추기: `envs/prod` apply 직후에는 AWS가 채운 값(배포 상태, 빈 값 표기, 따로 붙인 버킷·SNS 정책)이 state에 없어 drift로 나옴. 마지막 그룹의 apply 뒤 한 번 맞춤
-  - 명령: `terraform -chdir=envs/prod plan -refresh-only -out=<파일>`로 목록을 확인한 뒤 `terraform -chdir=envs/prod apply <파일>`. 자원은 바꾸지 않고 state만 갱신함
-  - 조건: 목록의 차이를 모두 설명할 수 있을 때만 적용함. 이번 apply와 관계없거나 원인을 모르는 차이가 있으면 적용하지 않고 "drift 처리"를 따름(적용하면 그 차이가 점검에 다시 나오지 않음)
+- state 맞추기: `envs/prod` apply 직후에는 AWS가 채운 값(배포 상태, 빈 값 표기, 따로 붙인 버킷·SNS 정책)이 state에 없어 drift로 나옵니다. 마지막 그룹의 apply 뒤 한 번 맞춥니다
+  - 명령: `terraform -chdir=envs/prod plan -refresh-only -out=<파일>`로 목록을 확인한 뒤 `terraform -chdir=envs/prod apply <파일>`을 실행합니다. 자원은 바꾸지 않고 state만 갱신합니다
+  - 조건: 목록의 차이를 모두 설명할 수 있을 때만 적용합니다. 이번 apply와 관계없거나 원인을 모르는 차이가 있으면 적용하지 않고 "drift 처리"를 따릅니다(적용하면 그 차이가 점검에 다시 나오지 않습니다)
 - 기준 커밋 갱신: `envs/prod` apply를 마치면 apply를 실행한 사람이 저장소 변수 `LAST_APPLIED_SHA`를 그 apply 커밋으로 바꿈
   - 시점: apply 뒤 "No changes"를 확인한 직후. 여러 그룹을 이어서 apply하면 마지막 그룹까지 마친 뒤 한 번 바꿈
   - 조건: `-target` 없는 전체 plan에 아직 apply하지 않은 import·주소 이동(`moved`)이 없어야 함. 남아 있으면 자원이 같아도 drift로 나옴
