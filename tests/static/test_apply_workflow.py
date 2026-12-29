@@ -9,8 +9,12 @@
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 APPLY_YML = ROOT / ".github" / "workflows" / "apply.yml"
@@ -69,7 +73,46 @@ def test_apply_workflow_enforces_dev_branch_group_and_freeze():
     assert "refs/heads/main" not in code
     assert "APPLY_GROUP_CHECK_ONLY=1 bash scripts/apply-group.sh" in code
     assert code.count('"-target=module.${GROUP}"') == 3, "plan 잡·apply 잡·사후 plan 모두 같은 대상"
-    assert "vars.APPLY_FREEZE_PERIOD" in code and "FREEZE_APPROVAL" in code
+    # 승인 대기 중 동결이 시작될 수 있어 precheck와 승인 뒤 apply 잡에서 모두 확인
+    step = (
+        "          FREEZE_PERIOD: ${{ vars.APPLY_FREEZE_PERIOD }}\n"
+        "          FREEZE_APPROVAL: ${{ inputs.freeze_approval }}\n"
+        "        run: bash scripts/check-apply-freeze.sh\n"
+    )
+    precheck, apply_job = code[: code.index("\n  plan:")], code[code.index("\n  apply:"):]
+    assert step in precheck and step in apply_job
+    assert apply_job.index(step) < apply_job.index("aws-actions/configure-aws-credentials")
+
+
+@pytest.mark.parametrize(
+    ("period", "approval", "today", "ok"),
+    [
+        ("none", "", "2026-11-30", True),
+        ("", "", "2026-11-30", False),  # 변수 미설정
+        ("2026-11-30", "", "2026-11-30", False),  # 형식 오류
+        ("2026-11-30..2026-12-27", "", "2026-11-29", True),  # 시작 전날(precheck 통과)
+        ("2026-11-30..2026-12-27", "", "2026-11-30", False),  # 승인 대기 중 동결 시작
+        ("2026-11-30..2026-12-27", "", "2026-12-27", False),
+        ("2026-11-30..2026-12-27", "", "2026-12-28", True),
+        ("2026-11-30..2026-12-27", "123", "2026-12-01", True),  # 승인 기록 있음
+        ("2026-11-30..2026-12-27", "승인함", "2026-12-01", False),
+    ],
+)
+def test_freeze_check_script(period, approval, today, ok, tmp_path):
+    """동결 기간에는 승인 기록 번호가 있어야만 통과한다(date를 가짜 명령으로 바꿔 실행)."""
+    fake = tmp_path / "date"
+    fake.write_text(f"#!/bin/sh\necho {today}\n", encoding="utf-8")
+    fake.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "FREEZE_PERIOD": period,
+        "FREEZE_APPROVAL": approval,
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+    }
+    script = ROOT / "scripts" / "check-apply-freeze.sh"
+    result = subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True)
+    assert (result.returncode == 0) is ok, result.stdout + result.stderr
 
 
 def test_ci_apply_role_pins_production_environment_without_wildcard():
@@ -102,9 +145,6 @@ def test_apply_role_can_plan_and_denies_data_plane_like_plan_role():
 
 def test_apply_group_check_only_mode_shares_frozen_rule(tmp_path):
     """apply.yml이 쓰는 check-only 모드가 동결 그룹을 막고 일반 그룹은 통과시킨다."""
-    import os
-    import subprocess
-
     script = ROOT / "scripts" / "apply-group.sh"
     env = {**os.environ, "APPLY_GROUP_CHECK_ONLY": "1"}
     env.pop("ALLOW_FROZEN_GROUP", None)

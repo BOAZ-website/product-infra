@@ -123,7 +123,7 @@ data "aws_iam_policy_document" "terraform_apply_write" {
 }
 
 data "aws_iam_policy_document" "terraform_apply_write_edge" {
-  # cdn
+  # cdn. 새 배포·함수 생성은 허용하지 않음(지금 함수 2개는 이미 있음). 새로 만들 때는 관리자가 apply-group.sh로 실행함
   statement {
     sid    = "CloudFront"
     effect = "Allow"
