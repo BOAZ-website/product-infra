@@ -17,9 +17,9 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 | Account | `156312218841` |
 | Region | `ap-northeast-2` |
 | 계정 수준 S3 PublicAccessBlock | 미설정(공개 읽기 `boaz-archiving` 전환 뒤 적용, #242). 전환 절차: [`archive-public-block.md`](archive-public-block.md) |
-| 콘솔 비밀번호 정책 | 14자, 대문자·소문자·숫자·특수문자 필수, 최근 24개 재사용 금지, 본인 변경 허용, 만료 없음(2026-12-21 설정, `bootstrap/` import #241) |
-| EBS 기본 암호화(서울) | 켬, 키 `alias/aws/ebs`(2026-12-21 설정, `bootstrap/` import #241). 기존 EC2 볼륨 2개·스냅샷 1개·AMI 1개는 암호화되어 있지 않습니다 |
-| CloudTrail | 추적 `boaz-prod-management`(홈 리전 서울, 멀티 리전, 로그 파일 검증 켬). 관리 이벤트 전체 + `boaz-recruitment` 객체 쓰기·삭제. 로그 버킷 `boaz-prod-cloudtrail-156312218841`(2026-12-21 생성, `bootstrap/` import #241) |
+| 콘솔 비밀번호 정책 | 14자, 대문자·소문자·숫자·특수문자 필수, 최근 24개 재사용 금지, 본인 변경 허용, 만료 없음(2026-12-21 설정, `bootstrap/` import #241, 2026-12-29 apply #286) |
+| EBS 기본 암호화(서울) | 켬, 키 `alias/aws/ebs`(2026-12-21 설정, `bootstrap/` import #241, 2026-12-29 apply #286). 기존 EC2 볼륨 2개·스냅샷 1개·AMI 1개는 암호화되어 있지 않습니다 |
+| CloudTrail | 추적 `boaz-prod-management`(홈 리전 서울, 멀티 리전, 로그 파일 검증 켬). 관리 이벤트 전체 + `boaz-recruitment` 객체 쓰기·삭제. 로그 버킷 `boaz-prod-cloudtrail-156312218841`(2026-12-21 생성, `bootstrap/` import #241, 2026-12-29 apply #286) |
 | 사람 계정 MFA | 필수. 정책 `require-mfa`를 그룹 `terraform-readonly`·`Admin`에 연결(2026-12-22 `bootstrap/` apply, #238) |
 
 ## 2. 네트워크
@@ -282,8 +282,8 @@ ap-northeast-2에는 인증서가 없습니다
 | 버킷 | 생성 | versioning | 암호화 | PublicAccessBlock | policy·lifecycle | ownership |
 |---|---|---|---|---|---|---|
 | `boaz-terraform-state-156312218841` | 2026-09-27, `bootstrap/` apply (STA-03, #25) | Enabled | AES256 | 전체 True | TLS 강제 Deny policy, lifecycle 3개(noncurrent 90일·최근 20개 보관, multipart 7일, 삭제 마커 정리), BucketOwnerEnforced | managed (`bootstrap/`) |
-| `boaz-prod-cloudtrail-156312218841` | 2026-12-21 CLI 생성, `bootstrap/` import(#241) | Enabled | AES256 | 전체 True | CloudTrail 쓰기 허용·TLS 강제 Deny policy, lifecycle 없음, BucketOwnerEnforced | managed (`bootstrap/`) |
-| `boaz-archive-156312218841` | 2026-12-22 CLI 생성, `bootstrap/` import(#241) | Enabled | AES256 | 전체 True | policy·lifecycle은 없습니다. 객체 `legacy/2023-boaz-website-build.tar.gz` 1개(DEEP_ARCHIVE, 약 30MB), BucketOwnerEnforced | managed (`bootstrap/`) |
+| `boaz-prod-cloudtrail-156312218841` | 2026-12-21 CLI 생성, `bootstrap/` import(#241, 2026-12-29 apply #286) | Enabled | AES256 | 전체 True | CloudTrail 쓰기 허용·TLS 강제 Deny policy, lifecycle 없음, BucketOwnerEnforced | managed (`bootstrap/`) |
+| `boaz-archive-156312218841` | 2026-12-22 CLI 생성, `bootstrap/` import(#241, 2026-12-29 apply #286) | Enabled | AES256 | 전체 True | policy·lifecycle은 없습니다. 객체 `legacy/2023-boaz-website-build.tar.gz` 1개(DEEP_ARCHIVE, 약 30MB), BucketOwnerEnforced | managed (`bootstrap/`) |
 
 - state 키: `bootstrap/terraform.tfstate`(bootstrap), `envs/prod/terraform.tfstate`(STA-04에서 연결)
 - bootstrap을 다시 실행할 때 `bootstrap/terraform.tfvars`·`bootstrap/backend.hcl`(gitignore 대상)에 이 버킷 이름과 계정 ID를 넣습니다
