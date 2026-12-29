@@ -52,4 +52,9 @@ module "cdn" {
     name    = "boaz-prod-www-spa-rewrite"
     comment = "www SPA rewrite (#160) + dot-path log (#191)"
   }
+
+  admin_spa_rewrite_function = {
+    name    = "boaz-prod-admin-spa-rewrite"
+    comment = "admin SPA rewrite (#160)"
+  }
 }
