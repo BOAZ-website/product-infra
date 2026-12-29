@@ -102,6 +102,8 @@ if [[ ${rc} -ne 0 ]]; then
   exit 1
 fi
 echo "apply 완료, 다시 plan 결과 No changes"
+echo "이어서 apply할 그룹이 없으면 state를 맞추고 정기 drift 점검의 기준 커밋을 갱신함(docs/guides/operations.md 4절):"
+echo "  gh variable set LAST_APPLIED_SHA --body $(git rev-parse HEAD)"
 
 # 7. 결과를 그룹 이슈와, dev 최신 커밋을 머지한 PR에 남김(요약은 주소·action만 있어 공개 가능, PR CI 코멘트와 같은 형식)
 {

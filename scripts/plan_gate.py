@@ -7,6 +7,7 @@
   G2 시크릿 노출: RDS 비밀번호 변경, 시크릿 값을 state에 저장하는 설정, sensitive output  (STA-07-02, P6)
   G3 과도한 보안 그룹 규칙: 0.0.0.0/0·::/0에서 80·443 외 포트를 여는 inbound 규칙 추가·변경 (STA-07-03)
   G4 보호 자원 밖 삭제·교체: Phase 2 동안 모든 자원의 삭제·교체 0건 (decisions.md "Phase 2 게이트 범위")
+  G5 미확정 CloudFront 원본: 원본 주소가 apply 뒤에야 정해지는 배포 생성·변경          (CDN-01-02)
 
 그 외 변경(태그·설정 update, 신규 자원 create, import, removed 블록의 forget)은 통과시킨다. 판정은 plan 안의
 값을 쓰지만, 출력에는 규칙·자원 주소·사유만 쓰고 값은 쓰지 않는다(공개 저장소, P6).
@@ -245,21 +246,47 @@ def check_unprotected_delete(plan: dict) -> list[Violation]:
     return out
 
 
+# ---------------------------------------------------------------- G5 미확정 CloudFront 원본
+
+
+def check_unknown_origin(plan: dict) -> list[Violation]:
+    """원본 주소를 아직 모르면 모듈의 precondition이 apply로 미뤄지므로 여기서 막는다.
+
+    ALB를 같은 plan에서 만들면서 api 원본을 ALB로 바꾸는 경우가 해당한다(season_capacity = on을 먼저 apply해야 함).
+    """
+    out = []
+    for rc in _managed(plan):
+        if rc.get("type") != "aws_cloudfront_distribution" or not _changes_config(_actions(rc)):
+            continue
+        origins = _after_unknown(rc).get("origin")
+        if origins is True or any(
+            o is True or (isinstance(o, dict) and o.get("domain_name") is True) for o in origins or []
+        ):
+            out.append(Violation("G5", rc.get("address", "?"), "원본 주소가 미확정(원본 자원을 먼저 apply한 뒤 배포를 바꿈)"))
+    return out
+
+
 # ---------------------------------------------------------------- 실행
 
 
 def evaluate(plan: dict) -> list[Violation]:
     if not isinstance(plan, dict):
         raise ValueError("plan JSON 최상위가 객체가 아님")
-    return check_protected(plan) + check_secrets(plan) + check_security_groups(plan) + check_unprotected_delete(plan)
+    return (
+        check_protected(plan)
+        + check_secrets(plan)
+        + check_security_groups(plan)
+        + check_unprotected_delete(plan)
+        + check_unknown_origin(plan)
+    )
 
 
 def render(violations: list[Violation]) -> str:
     if not violations:
-        return "#### 안전 게이트: ✅ 통과\n\n보호 자원 삭제·교체, 시크릿 노출, 과도한 보안 그룹 규칙, 그 밖의 삭제·교체 없음"
+        return "#### 안전 게이트: ✅ 통과\n\n보호 자원 삭제·교체, 시크릿 노출, 과도한 보안 그룹 규칙, 그 밖의 삭제·교체, 미확정 CloudFront 원본 없음"
     lines = [f"#### 안전 게이트: ❌ 차단 ({len(violations)}건)", ""]
     lines += [v.render() for v in violations]
-    lines += ["", "규칙: G1 보호 자원 삭제·교체, G2 시크릿 노출, G3 과도한 보안 그룹 규칙, G4 그 밖의 삭제·교체(Phase 2). apply하지 않습니다."]
+    lines += ["", "규칙: G1 보호 자원 삭제·교체, G2 시크릿 노출, G3 과도한 보안 그룹 규칙, G4 그 밖의 삭제·교체(Phase 2), G5 미확정 CloudFront 원본. apply하지 않습니다."]
     return "\n".join(lines)
 
 
