@@ -52,6 +52,10 @@ resource "aws_lb_target_group_attachment" "api" {
   target_group_arn = aws_lb_target_group.api.arn
   target_id        = aws_instance.this[each.key].id
   port             = var.target_group.port
+
+  # 켤 때는 EC2-B가 running이 된 뒤 등록함(중지된 서버는 등록할 수 없음)
+  # 끌 때는 등록 해제 → 기능 태그 제거 → 중지 순서가 됨(SEA-03-03, season-down.sh와 같음)
+  depends_on = [aws_ec2_instance_state.ec2_b]
 }
 
 # 시즌 on일 때만 만드는 ALB. 보안 그룹·서브넷은 network output(ALB 보안 그룹, 퍼블릭 서브넷 2a·2c)

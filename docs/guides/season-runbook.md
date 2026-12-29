@@ -5,7 +5,7 @@
 ## 이 문서의 범위
 
 - 시즌 시작 중 "EC2-B 기동 → 최신 번들 재배포 성공 → Target Group 등록" 순서와, origin 교체 전 대상 상태 확인(CMP-02-03)을 다룹니다
-- 시즌 종료 절차, 배포 그룹 기본값과 실제 배포 방식 차이 등 나머지 내용은 DOC-09(Phase 5)에서 이 파일에 보탭니다
+- 시즌 종료는 7절, RDS Multi-AZ 전환은 8절에서 다룹니다. 배포 그룹 기본값과 실제 배포 방식 차이 등 나머지 내용은 DOC-09(Phase 5)에서 이 파일에 보탭니다
 - 실행 주체: 관리자. 1, 2, 4단계는 AWS 쓰기 권한이 필요합니다. 3단계 게이트와 5단계 확인은 읽기 전용 조회만 합니다
 - 시즌 전체의 단계·확인 항목(공고 준비부터 회고·개인정보 파기까지)과 배포 금지 기간은 engineering-playbook `process/recruiting-season.md`(모집 시즌 체크리스트)와 `process/release.md`가 기준. 이 문서는 그중 인프라 항목(INF, TF)의 실행 절차를 다룹니다. 시즌별 증빙은 `docs/records/YYYY-MM-season-readiness.md`
 
@@ -127,7 +127,7 @@ python3 scripts/check_ec2b_redeploy.py
 - `envs/prod/season.auto.tfvars`의 `season_capacity`를 `on`으로 바꾸는 PR을 머지한 뒤 관리자가 apply합니다
 - plan에서 예상하는 변경: ALB, listener, EC2-B 등록 생성. EC2-B 전원과 `app` 태그는 1단계에서 이미 맞춰져 변경이 없습니다
 - 그룹 순서: `compute`를 먼저 apply하고 바로 `obs`를 apply합니다. `obs`가 새 ALB의 정보를 받아 시즌 경보 3개(6-2)와 대시보드 ALB 구역을 만듭니다. `obs`를 먼저 실행하면 plan에 ALB 생성이 섞여 `apply-group.sh`가 멈춥니다
-- 시즌을 끌 때(`season_capacity = off`)도 `compute`, `obs` 순서입니다. `obs` apply 전까지는 지표가 끊겨 시즌 경보가 울릴 수 있으며 예상된 경보로 봅니다. 단, SEA-03에서 안전 게이트(G4)에 ALB와 시즌 경보 3개의 삭제 예외를 넣기 전에는 `apply-group.sh`가 삭제를 막아 이 방법으로 끌 수 없습니다
+- RDS Multi-AZ는 8절에 따라 따로 켭니다
 - EC2-B 전원이나 태그 변경이 plan에 나오면 1단계가 빠진 것입니다. apply하지 않고 1단계부터 확인합니다
 
 ## 5. origin 교체 전 대상 상태 확인(CMP-02-03)
@@ -202,3 +202,49 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
 | --- | --- |
 | 앱 5xx `boaz-prod-api-5xx-count` | 대시보드 `boaz-prod-ops` "4. 앱" 구역의 "5xx·예외 경로" 표에서 경로와 건수를 봅니다. 경로가 비어 있으면 컨트롤러 전에 끝난 요청(보안 필터 단계 오류)입니다. 원문은 로그 그룹 `/boaz/api/application`에서 `status`가 500 이상이거나 `failed`가 true인 줄의 `requestId`로 찾습니다 |
 | 에이전트 데이터 누락 `boaz-prod-ec2-a-agent-data-missing`, `boaz-prod-ec2-b-agent-data-missing` | 대시보드 "5. EC2" 구역에서 메모리·디스크 선만 끊겼는지, CPU(에이전트와 상관없는 AWS 기본 지표)와 상태 검사도 끊겼는지 봅니다. 메모리만 끊겼으면 에이전트 문제이므로 SSM으로 `amazon-cloudwatch-agent` 상태를 확인합니다. 모두 끊겼거나 상태 검사가 실패하면 서버 자체 문제로 보고 6-2를 따릅니다 |
+
+## 7. 시즌 종료(SEA-03)
+
+Terraform으로 켠 시즌을 끄는 절차입니다. 두 값을 한 PR에서 함께 바꾸지 않습니다. 원본을 되돌리기 전에 ALB를 지우면 502 오류가 납니다
+
+1. `season.auto.tfvars`의 `api_origin`을 `ec2`로 바꾸는 PR을 머지하고 관리자가 `cdn`을 apply합니다
+2. CloudFront 반영을 확인합니다. 통과(exit 0)한 뒤에만 다음 단계로 갑니다
+
+   ```bash
+   python3 scripts/check_season_off_gate.py
+   ```
+
+3. `season_capacity`를 `off`로 바꾸는 PR을 머지하고 관리자가 `compute`, `obs` 순서로 apply합니다. `budget_season`은 `season.auto.tfvars` 주석을 따릅니다
+4. RDS Multi-AZ를 8절에 따라 끕니다
+
+`cdn`, `compute`는 동결 그룹이라 앞에 변수를 붙여 실행합니다: `ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute <이슈 번호>`
+
+| 그룹 | plan에서 예상하는 변경 |
+| --- | --- |
+| `compute` | ALB, listener, EC2-B 등록 삭제. EC2-B `app` 태그 제거와 중지 |
+| `obs` | 시즌 경보 3개 삭제. 대시보드 ALB 구역 제거 |
+
+- `compute` apply는 ALB를 지우기 직전에 2번 확인을 자동으로 다시 실행하고, 통과하지 못하면 멈춥니다
+- EC2-B는 등록 해제, `app` 태그 제거, 중지 순서로 처리됩니다
+- 안전 게이트(G4)는 위 표의 삭제만 허용합니다. 다른 삭제가 나오면 멈추고 원인을 확인합니다
+- `compute`와 `obs` apply 사이에는 지표가 끊겨 시즌 경보가 울릴 수 있습니다. 예상된 경보로 보고 `obs`를 바로 이어서 apply합니다
+
+## 8. RDS Multi-AZ 전환
+
+Terraform `database` apply만으로는 Multi-AZ가 바로 바뀌지 않습니다. 코드에 `apply_immediately`가 없어 다음 유지보수 시간(금 05:00 KST)까지 미뤄지고, `apply-group.sh`는 apply 뒤 plan에 차이가 남아 실패로 끝날 수 있습니다. 그래서 `season-up.sh`, `season-down.sh`처럼 CLI로 바꾸고 Terraform으로는 일치하는지만 확인합니다
+
+1. `season_capacity`를 바꾸는 PR을 머지한 뒤 실행합니다. 켤 때는 `--multi-az`, 끌 때는 `--no-multi-az`를 씁니다
+
+   ```bash
+   RDS_IDENTIFIER=$(ssm_get "RDS_IDENTIFIER")
+   aws rds modify-db-instance --db-instance-identifier "$RDS_IDENTIFIER" --no-multi-az --apply-immediately > /dev/null
+   ```
+
+2. 수십 분 뒤 상태가 `available`이고 Multi-AZ가 목표값(켤 때 `True`, 끌 때 `False`)인지 확인합니다
+
+   ```bash
+   aws rds describe-db-instances --db-instance-identifier "$RDS_IDENTIFIER" \
+     --query 'DBInstances[0].[DBInstanceStatus,MultiAZ]' --output text
+   ```
+
+3. `terraform -chdir=envs/prod plan -target=module.database`가 `No changes`인지 확인합니다. apply는 하지 않습니다

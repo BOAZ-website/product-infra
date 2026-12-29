@@ -125,3 +125,18 @@ def test_P5_stage2_is_blocked_if_origin_protocol_is_not_http_only(policy):
     """Property 5: 도메인·HTTPPort가 맞아도 http-only가 아니면 CloudFront가 HTTPSPort로 붙으므로 2단계를 차단한다."""
     facts = off_gate.OffGateFacts(**{**_ready_facts().__dict__, "origin_protocols": (policy,)})
     assert [v.rule for v in off_gate.evaluate(facts)] == ["O3"]
+
+
+def test_P5_ec2b_attachment_depends_on_power_state():
+    """SEA-03-03: EC2-B 등록이 전원 상태에 의존해야 끌 때 등록 해제가 중지보다 먼저 실행된다."""
+    text = (ROOT / "modules" / "compute" / "lb.tf").read_text(encoding="utf-8")
+    block = text.split('resource "aws_lb_target_group_attachment" "api"')[1].split("\n}\n")[0]
+    assert "depends_on = [aws_ec2_instance_state.ec2_b]" in block
+    assert "target_id        = aws_instance.this[each.key].id" in block
+
+
+def test_P5_apply_script_runs_gate_before_alb_delete():
+    """SEA-03-01: apply-group.sh가 ALB 삭제 plan에서 apply 전에 2단계 게이트를 실행한다."""
+    text = (ROOT / "scripts" / "apply-group.sh").read_text(encoding="utf-8")
+    block = 'if [[ "${deletes_alb}" != "False" ]]; then\n  python3 scripts/check_season_off_gate.py\nfi\n'
+    assert text.index(block) < text.index('apply -input=false "${work}/plan.bin"')

@@ -5,10 +5,13 @@
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
 from scripts import plan_gate
+
+ROOT = Path(__file__).resolve().parents[2]
 
 # 명세(STA-07-01) 기준 보호 자원 목록. 구현의 PROTECTED_TYPES에서 빠지면 테스트가 실패해야 함
 REQUIRED_PROTECTED = [
@@ -153,9 +156,32 @@ def season_plan(*changes, capacity="off", origin="ec2"):
     return p
 
 
-def test_G4_season_off_alb_and_listener_delete_passes():
-    # SEA-03 2단계: off·ec2 최종 상태에서 count 감소로 ALB·리스너만 지우는 plan은 통과
-    assert plan_gate.evaluate(season_plan(season_alb(), season_alb("aws_lb_listener"))) == []
+def season_off_delete(address, reason):
+    return season_alb(address.split(".")[2], reason=reason, address=address)
+
+
+def test_G4_season_off_deletes_pass():
+    # SEA-03 2단계: off·ec2 최종 상태에서 ALB·리스너·EC2-B 등록과 시즌 경보만 지우는 plan은 통과
+    # 기대값은 구현의 표를 쓰지 않고 직접 적음(표의 주소·사유가 틀리면 실패해야 함)
+    count, each = "delete_because_count_index", "delete_because_each_key"
+    deletes = [
+        season_off_delete("module.compute.aws_lb.api[0]", count),
+        season_off_delete("module.compute.aws_lb_listener.http[0]", count),
+        season_off_delete('module.compute.aws_lb_target_group_attachment.api["ec2_b"]', each),
+        season_off_delete("module.obs.aws_cloudwatch_metric_alarm.alb_healthy_hosts_low[0]", count),
+        season_off_delete("module.obs.aws_cloudwatch_metric_alarm.alb_5xx_count[0]", count),
+        season_off_delete("module.obs.aws_cloudwatch_metric_alarm.ec2_b_agent_data_missing[0]", count),
+    ]
+    assert len(plan_gate._SEASON_OFF_DELETES) == len(deletes)
+    assert plan_gate.evaluate(season_plan(*deletes)) == []
+
+
+def test_G4_season_off_addresses_exist_in_code():
+    # 자원 이름이 바뀌면 예외가 조용히 어긋나므로 코드와 대조
+    for address in plan_gate._SEASON_OFF_DELETES:
+        _, module, rtype, name = address.split("[")[0].split(".")
+        code = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "modules" / module).glob("*.tf"))
+        assert f'resource "{rtype}" "{name}"' in code, address
 
 
 @pytest.mark.parametrize(
@@ -168,6 +194,13 @@ def test_G4_season_off_alb_and_listener_delete_passes():
         season_plan(season_alb(reason="delete_because_no_resource_config")),  # 다른 사유
         season_plan(season_alb(address="module.net.aws_lb.api[0]")),  # 다른 모듈
         season_plan(season_alb("aws_lb_target_group")),  # Target Group은 예외 아님
+        season_plan(season_off_delete("module.compute.aws_lb_target_group.api", None)),  # 사유 없음
+        season_plan(  # EC2-A 등록 해제
+            season_off_delete('module.compute.aws_lb_target_group_attachment.api["ec2_a"]', "delete_because_each_key")
+        ),
+        season_plan(  # 시즌 전용이 아닌 경보
+            season_off_delete("module.obs.aws_cloudwatch_metric_alarm.ec2_a_agent_data_missing", "delete_because_count_index")
+        ),
     ],
 )
 def test_G4_season_alb_exception_is_narrow(p):

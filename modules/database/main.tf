@@ -35,7 +35,7 @@ resource "aws_db_parameter_group" "main" {
 # - username·db_name·port·availability_zone·option_group_name은 적지 않음. 적지 않으면 실제 값을 그대로 따름
 # - iops·storage_throughput은 적지 않음(gp3 20GB에서는 기본값 고정이라 적으면 오류)
 # - password 인자는 쓰지 않음. 비밀번호는 Terraform이 관리하지 않음(RDB-01-02)
-# - apply_immediately는 적지 않음(기본값 false). 인스턴스 설정 변경은 다음 유지보수 창에 적용됨
+# - apply_immediately는 적지 않음(기본값 false). 인스턴스 설정 변경은 다음 유지보수 창에 적용됨. 시즌 Multi-AZ 전환은 CLI로 바로 적용함(season-runbook.md 8절)
 #   시즌 전환(Multi-AZ)을 Terraform으로 옮길 때 즉시 적용 여부를 정함(SEA-02)
 # - IAM 데이터베이스 인증은 켜지 않음(Trivy AWS-0176 예외): 현행 값이 꺼짐이고, 켜는 것은 import 범위 밖의 설정 변경임
 #trivy:ignore:AWS-0176

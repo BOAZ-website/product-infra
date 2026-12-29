@@ -82,6 +82,13 @@ if [[ -n "${others}" ]]; then
   exit 1
 fi
 
+# 시즌 종료 2단계(SEA-03): ALB를 지우는 plan이면 CloudFront 원본이 EC2-A로 돌아와 Deployed인지 확인(아니면 502가 남)
+deletes_alb="$(python3 -c 'import json, sys
+print(any(rc["type"] == "aws_lb" and "delete" in rc["change"]["actions"] for rc in json.load(open(sys.argv[1])).get("resource_changes", [])))' "${work}/plan.json")"
+if [[ "${deletes_alb}" != "False" ]]; then
+  python3 scripts/check_season_off_gate.py
+fi
+
 python3 scripts/plan_summary.py summary "${work}/plan.json" > "${work}/summary.md"
 cat "${work}/summary.md"
 
