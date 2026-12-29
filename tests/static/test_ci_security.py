@@ -123,17 +123,33 @@ def test_P9_checkout_disables_persist_credentials(wf: Path):
         )
 
 
+def _missing_oidc_settings(text: str) -> list[str]:
+    """AWS 자격 증명 액션을 쓰는 워크플로에 빠진 OIDC·마스킹 설정(주석 제외)."""
+    code = "\n".join(_strip_yaml_comment(line) for line in text.splitlines())
+    if "aws-actions/configure-aws-credentials@" not in code:
+        return []
+    required = {
+        "id-token: write": r"id-token:\s*write",
+        "role-to-assume": r"role-to-assume:\s*\$\{\{\s*(?:env|secrets)\.",
+        "mask-aws-account-id: true": r"mask-aws-account-id:\s*true",
+    }
+    return [name for name, pattern in required.items() if not re.search(pattern, code)]
+
+
 @pytest.mark.parametrize("wf", _workflow_files(), ids=lambda p: p.name)
 def test_P9_aws_workflows_use_oidc_and_account_masking(wf: Path):
     """AWS 자격 증명을 사용하는 워크플로는 OIDC(id-token: write, role-to-assume)와 계정 마스킹을 쓴다."""
-    text = wf.read_text(encoding="utf-8")
-    if "aws-actions/configure-aws-credentials@" not in text:
-        return
-    assert re.search(r"id-token:\s*write", text), f"{wf.name}에 id-token: write 권한 누락"
-    assert re.search(r"role-to-assume:\s*\$\{\{\s*(?:env|secrets)\.", text), (
-        f"{wf.name}에 OIDC role-to-assume 설정 누락"
-    )
-    assert re.search(r"mask-aws-account-id:\s*true", text), f"{wf.name}에 mask-aws-account-id: true 누락"
+    missing = _missing_oidc_settings(wf.read_text(encoding="utf-8"))
+    assert not missing, f"{wf.name}에 필수 설정 누락: {missing}"
+
+
+@pytest.mark.parametrize("setting", ["id-token: write", "role-to-assume", "mask-aws-account-id: true"])
+def test_P9_oidc_check_ignores_comments(setting: str):
+    """설정이 주석에만 있으면 누락으로 판정한다(회귀)."""
+    text = DRIFT_YML.read_text(encoding="utf-8")
+    assert _missing_oidc_settings(text) == []
+    commented = "\n".join(f"# {line}" if setting in line else line for line in text.splitlines())
+    assert _missing_oidc_settings(commented) == [setting]
 
 
 def _plan_sub_values(tf_text: str) -> list[str]:

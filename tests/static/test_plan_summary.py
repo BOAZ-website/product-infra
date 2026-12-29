@@ -169,7 +169,10 @@ def test_drift_mode_summarizes_resource_drift_not_resource_changes(tmp_path):
     path = tmp_path / "plan.json"
     path.write_text(json.dumps(plan), encoding="utf-8")
     out = subprocess.run(
-        [sys.executable, "scripts/plan_summary.py", "drift", str(path)], capture_output=True, text=True, check=True
+        [sys.executable, str(_ROOT / "scripts" / "plan_summary.py"), "drift", str(path)],
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     assert "module.compute.aws_instance.ec2_b" in out
     assert "instance_state" in out
