@@ -126,6 +126,8 @@ python3 scripts/check_ec2b_redeploy.py
 
 - `envs/prod/season.auto.tfvars`의 `season_capacity`를 `on`으로 바꾸는 PR을 머지한 뒤 관리자가 apply합니다
 - plan에서 예상하는 변경: ALB, listener, EC2-B 등록 생성. EC2-B 전원과 `app` 태그는 1단계에서 이미 맞춰져 변경이 없습니다
+- 그룹 순서: `compute`를 먼저 apply하고 바로 `obs`를 apply합니다. `obs`가 새 ALB의 정보를 받아 시즌 경보 3개(6-2)와 대시보드 ALB 구역을 만듭니다. `obs`를 먼저 실행하면 plan에 ALB 생성이 섞여 `apply-group.sh`가 멈춥니다
+- 시즌을 끌 때(`season_capacity = off`)도 `compute`, `obs` 순서입니다. `obs` apply 전까지는 지표가 끊겨 시즌 경보가 울릴 수 있으며 예상된 경보로 봅니다. 단, SEA-03에서 안전 게이트(G4)에 ALB와 시즌 경보 3개의 삭제 예외를 넣기 전에는 `apply-group.sh`가 삭제를 막아 이 방법으로 끌 수 없습니다
 - EC2-B 전원이나 태그 변경이 plan에 나오면 1단계가 빠진 것입니다. apply하지 않고 1단계부터 확인합니다
 
 ## 5. origin 교체 전 대상 상태 확인(CMP-02-03)
@@ -162,12 +164,16 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
 
 - ALB 뒤 서버 한 대가 빠지면 남은 한 대가 응답하므로 헬스체크는 성공하고 502도 나지 않을 수 있습니다. `season-up.sh`는 전환 때만 두 대가 healthy가 될 때까지 기다립니다
 - 2026-11-27 season-up 직후 경보를 만들었으므로(19:53 KST) 하루 2번 수동 확인은 하지 않습니다. 재시도 등으로 경보가 없는 동안에만 하루 2번(오전·저녁) `describe-target-health`로 두 대가 `healthy`인지 확인합니다
-- 운영 대시보드 `boaz-prod-ops`(2026-12-05 생성)의 "6. ALB" 구역과 경보 상태 위젯의 시즌 경보 2개(ALB 정상 서버 수, EC2-B 에이전트 데이터 누락)는 `season_capacity` 값을 따라 Terraform이 넣고 뺍니다(#174, `modules/obs/dashboard.tf`). season-up·season-down 때 대시보드를 손으로 고치지 않습니다. 시즌 전환 PR이 `season_capacity`를 바꾸면 다음 obs apply에서 대시보드가 맞춰집니다
+- 운영 대시보드 `boaz-prod-ops`(2026-12-05 생성)의 "6. ALB" 구역과 경보 상태 위젯의 시즌 경보는 `season_capacity` 값을 따라 Terraform이 넣고 뺍니다(#174, `modules/obs/dashboard.tf`). season-up·season-down 때 대시보드를 손으로 고치지 않습니다. 시즌 전환 PR이 `season_capacity`를 바꾸면 다음 obs apply에서 대시보드가 맞춰집니다
   - 예외: #174 최초 import 전 마지막 season-down(2026-12-20)은 이전 절차대로 콘솔에서 "6. ALB" 구역 위젯 3개와 경보 상태 위젯의 시즌 경보 2개를 한 번 지웁니다. 지우지 않으면 import 전 운영 대시보드가 시즌 모양으로 남아 아래 apply 전 plan에 대시보드 변경이 나옵니다. 콘솔이 지운 자리로 아래 위젯을 당길 수 있으므로, 지운 직후 plan(`season_capacity` `off`)에서 대시보드가 변경 없이 import로 나오는지 확인하고, 위치 차이가 나오면 콘솔에서 위젯 위치를 템플릿 값으로 맞춥니다
   - #174 최초 apply 직전에 `aws cloudwatch get-dashboard`로 운영 정의를 한 번 받아 노션 #174 티켓에 첨부합니다(계정 ID가 들어 있어 저장소에는 두지 않습니다). 대시보드가 잘못 바뀌면 이 정의로 `put-dashboard`해 되돌립니다. 지표 필터·경보는 import만 하므로 되돌릴 때는 `terraform state rm`으로 state에서만 뺍니다
-- #174 obs apply는 2026-12-28 이후에 합니다(decisions.md "Phase 2 2차 동결 후 착수 시점": 2026-12-28 전에는 #174 obs도 import·apply하지 않습니다). 시즌 중에는 apply하지 않습니다(`season.auto.tfvars`가 `off`인 채로 apply하면 시즌 구역이 지워집니다). #174 import는 동결 해제 뒤 첫 apply에 함께 나가므로, apply 전 plan 대조·멈출 조건·apply 뒤 수신 시험은 `operations.md` 8절을 따릅니다(#174 import는 그 표에 import로 들어갑니다). 시즌 중 상태로 미리 확인할 때는 ALB가 남아 있는 시즌 중에만 `-var season_capacity=on`으로 plan을 실행하며(season-down 뒤에는 ALB 이름 조회가 실패합니다), 이때 대시보드는 변경 없이 import로 나와야 합니다
+- #174 obs apply는 2026-12-28 이후에 합니다(decisions.md "Phase 2 2차 동결 후 착수 시점": 2026-12-28 전에는 #174 obs도 import·apply하지 않습니다). `season.auto.tfvars`가 `off`인 채로 시즌 중에 apply하면 시즌 구역이 지워지므로 apply하지 않습니다. #174 import는 동결 해제 뒤 첫 apply에 함께 나가므로, apply 전 plan 대조·멈출 조건·apply 뒤 수신 시험은 `operations.md` 8절을 따릅니다(#174 import는 그 표에 import로 들어갑니다).
 - #174 import 뒤에는 대시보드·경보(시즌 구역 밖 위젯과 경보 임계값·설명 포함)를 콘솔에서 고치지 않습니다. 콘솔에서 고치면 다음 obs apply가 `modules/obs` 템플릿 값으로 되돌리므로 템플릿을 고치는 PR로 바꿉니다(#232 경보 3차 조정도 같습니다). 장애 대응으로 콘솔에서 먼저 고쳤다면 같은 내용을 PR로 옮기기 전에는 obs apply를 하지 않습니다
-- season-up 직후 아래 시즌 ALB 경보를 수동으로 만듭니다(서울, 2026-11-27 생성). 원복 뒤 다시 season-up 하면 새 ALB 기준으로 다시 만듭니다. ALB는 `season-up.sh`가 만들어 OBS Terraform에서 경보를 둘 수 없습니다
+- 시즌 경보 3개는 Terraform이 만들고 지웁니다(SEA-02, `modules/obs/season_alarms.tf`). 서버 한 대가 비정상이거나 대상 그룹에서 빠지면 정상 서버 수 경보가 울립니다
+  - `boaz-prod-alb-healthy-hosts-low`: 정상 서버 2대 미만 3분 연속
+  - `boaz-prod-alb-5xx-count`: ALB가 직접 만든 5xx가 5분에 1건 이상
+  - `boaz-prod-ec2-b-agent-data-missing`: 예비 서버 B의 메모리 지표가 10분 이상 없음
+- **백업 스크립트(`scripts/season/`)로 전환했을 때만** 아래 내용대로 경보를 수동으로 만들고 지웁니다. 이때는 ALB가 Terraform 상태 밖에 있어 Terraform이 경보를 만들 수 없습니다. 원복 뒤 다시 season-up 하면 새 ALB 기준으로 다시 만듭니다. `boaz-prod-alb-5xx-count`는 백업 경로에서 만들지 않습니다
 
 | 항목 | 값 |
 | --- | --- |
@@ -180,7 +186,7 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
 | 설명 첫 줄 | `확인 필요 · 로드밸런서 정상 서버 수 부족 (영향 확인 필요, 심각도 중간)`. Discord 알림 제목과 요약이 이 줄에서 나옵니다. 형식은 `modules/obs`의 Terraform 관리 경보와 같고, 둘째 줄부터 "먼저 볼 것"을 적습니다 |
 
 - 만든 날 decisions.md에 기록합니다("시즌 중 콘솔 변경 범위": 대상, 값, 날짜, 이유)
-- season-down 때 ALB를 지우기 전에 이 경보를 지웁니다. 남겨 두면 데이터 없음으로 계속 울립니다. 지운 뒤 season-down이 실패하거나 취소되어 ALB가 계속 운영되면 위 표의 조건으로 바로 다시 만듭니다. Terraform 반영은 시즌 ALB를 Terraform으로 옮길 때(SEA-02) 정합니다
+- season-down 때 ALB를 지우기 전에 이 경보를 지웁니다. 남겨 두면 데이터 없음으로 계속 울립니다. 지운 뒤 season-down이 실패하거나 취소되어 ALB가 계속 운영되면 위 표의 조건으로 바로 다시 만듭니다.
 - EC2-B 에이전트 데이터 누락 경보 `boaz-prod-ec2-b-agent-data-missing`도 시즌 전용입니다(2026-12-05 생성)
   - 조건: `BOAZ/Backend` `mem_used_percent`(EC2-B) 5분 샘플 수 < 1이 2번 연속이면 울립니다(데이터 없음은 실패로 봄)
   - 만들 때: season-up 때 없으면 같은 조건으로 만듭니다
@@ -188,7 +194,7 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
   - 다시 만들 때: 지운 뒤 중지가 실패하거나 season-down을 취소·되돌려 EC2-B가 계속 운영되면 같은 조건으로 바로 다시 만듭니다
   - 설명 첫 줄: `참고 · 예비 서버 B 지표 수집이 끊김 (영향 확인 필요, 심각도 낮음)`
   - 설정과 기록: `docs/records/decisions.md` "앱 5xx·에이전트 데이터 누락 경보(시즌 중 콘솔)"
-- 위 두 경보의 설명 첫 줄은 #206 형식이며 콘솔에서 손으로 적으므로, Terraform 관리 경보와 달리 코드가 형식을 검사하지 않습니다. 시즌 경보를 코드로 옮길 때(#212) 설명도 함께 코드화합니다
+- 설명은 `modules/obs/season_alarms.tf`의 `alarm_description`을 그대로 옮겨 적습니다
 
 ### 6-3. 경보가 울렸을 때 먼저 볼 곳
 

@@ -44,6 +44,7 @@
 | SEA-02-02 | `describe-target-health`를 15초마다 확인해 최대 900초(60회) 대기. 모든 대상이 healthy가 되지 않으면 origin 교체 중단(`aws elbv2 wait target-in-service` 기본값은 약 600초라 그대로 쓰지 않습니다) | 비정상 상태를 만들면 900초 뒤 중단되고 origin이 바뀌지 않습니다 |
 | SEA-02-03 | P4 테스트: 시즌 시작 순서와 대기 조건 | `pytest tests/integration/test_season_on_gate.py` 통과 |
 | SEA-02-04 | 런북 1단계(CLI로 EC2-B에 `app=boaz-api` 태그 부착·기동·재배포)와 2단계(`season_capacity = on` apply)를 분리하고, 1단계 동안 Terraform 목표값이 `off`임을 명시. 그 사이 `season_capacity = off` apply 시 태그 제거·EC2-B 중지로 되돌아가므로 전환 중 apply 금지를 런북 경고로 둡니다 | 런북에 1·2단계 분리와 전환 중 apply 금지 경고 존재 |
+| SEA-02-05 | 시즌 경보 3개(ALB 정상 서버 수, ALB 5xx, EC2-B 에이전트 데이터 누락)와 대시보드 ALB 구역을 `season_capacity`에 연동. ALB 정보는 이름 조회 대신 compute output으로 받습니다 | `terraform test`에서 on이면 경보 3개, off이면 0개 |
 
 ## SEA-03 시즌 종료(off) 2단계 apply + P5
 

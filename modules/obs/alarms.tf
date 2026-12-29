@@ -1,6 +1,6 @@
 # CloudWatch 경보(OBS-01-02, OBS-01-04)
 # - EC2·RDS 경보 12개는 콘솔로 이미 만든 것을 import함. 현행 설정(회복 알림은 RDS 저장 공간·여유 메모리만) 그대로 둠
-# - 평시에는 ALB가 없어 ALB·Target Group 경보는 만들지 않음. 헬스체크·5xx는 CloudFront 지표로 새로 만듦
+# - ALB 경보는 시즌에만 있음(season_alarms.tf). 헬스체크·5xx는 CloudFront 지표로 새로 만듦
 
 # 경보 대상 조회(OBS-01-05: 조회만 하고 바꾸지 않음)
 # EC2-B는 평시 중지 상태라 상태 조건 없이 Name 태그로만 찾음

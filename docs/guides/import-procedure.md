@@ -568,11 +568,12 @@ module "cdn" {
 | compute | `ec2_names` | map(string), 키 `ec2_a`·`ec2_b`(Name 태그 값) | obs(경보 대상 조회) |
 | compute | `ec2_a_public_dns` | string, `sensitive = true` | cdn(api origin, CDN-02) |
 | compute | `alb_dns_name` | string, 시즌 off면 null | cdn(api origin, 시즌 on) |
+| compute | `alb_arn_suffix`, `target_group_arn_suffix` | string, `alb_arn_suffix`는 시즌 off면 null | obs(시즌 경보·대시보드) |
 | compute | `target_group_arn` | string | params(`TARGET_GROUP_ARN`) |
 | database | `db_instance_identifier` | string | obs(RDS 경보), params(`RDS_IDENTIFIER`) |
 | cdn | `api_distribution_id` | string | params(`CLOUDFRONT_DIST_ID`) |
 | deploy | `application_name`, `deployment_group_name` | string | backend workflow 배포 계약 검사(STA-10) |
-| params, obs | 없음 | - | - |
+| params, obs | 없음(obs의 테스트용 output 2개 제외) | - | - |
 
 - compute 인스턴스(EC2-A·B)가 쓰는 서브넷: EC2-A는 public subnet 2a, EC2-B는 public subnet 2c에 있습니다(2026-10-26 NET-01 재조사, `docs/records/inventory.md` 2절). compute는 `public_subnet_ids`를 사용합니다
 - Target Group ARN은 소비 그룹이 없어 output을 만들지 않습니다(그룹 값 `compute.target_group_arn`은 import용으로 별개)

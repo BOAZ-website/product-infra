@@ -149,8 +149,18 @@ variable "cost_anomaly_threshold_usd" {
 }
 
 variable "alb_enabled" {
-  description = "시즌 ALB가 있는지(local.season.alb_enabled). true면 운영 대시보드에 ALB 구역과 시즌 경보 2개를 넣고 ALB·대상 그룹을 이름으로 조회함"
+  description = "시즌 ALB가 있는지(local.season.alb_enabled). true면 시즌 경보 3개를 만들고 운영 대시보드에 ALB 구역과 시즌 경보를 넣음"
   type        = bool
+}
+
+variable "alb_arn_suffix" {
+  description = "시즌 ALB ARN 접미사(compute output). 시즌이 아니면 null"
+  type        = string
+}
+
+variable "alb_target_group_arn_suffix" {
+  description = "api 대상 그룹 ARN 접미사(compute output)"
+  type        = string
 }
 
 # 모듈이 쓰는 키만 타입에 적음
