@@ -180,17 +180,23 @@
 
 ## STA-11 승인 후 apply
 
-**목적:** main 머지 뒤 승인자가 승인해야 apply가 실행되도록 합니다.
+**목적:** `dev` 머지 뒤 승인자가 승인해야 apply가 실행되도록 합니다.
 
 | 규모 | 선행 | 차단 결정 | Phase | tasks.md | GitHub 이슈 |
 | --- | --- | --- | --- | --- | --- |
-| 한 주 | STA-10 | apply 승인자 | Phase 3 | 7.5 | 없음 |
+| 한 주 | STA-10 | 없음(2026-12-29 확정) | Phase 3 | 7.5 | #213 |
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
-| STA-11-01 | GitHub Environment 승인 전에는 apply를 실행하지 않습니다 | 승인 없이 머지하면 apply 작업이 대기 상태로 멈춥니다 |
+| STA-11-01 | GitHub Environment 승인 전에는 apply를 실행하지 않습니다 | 승인 없이 workflow를 실행하면 apply 작업이 대기 상태로 멈춥니다 |
 | STA-11-02 | plan용 읽기 롤과 apply용 쓰기 롤 분리 | 두 workflow가 서로 다른 롤을 사용(실제 ARN은 비공개 변수) |
 | STA-11-03 | 롤 신뢰 조건(OIDC `sub`)을 이 저장소의 `production` environment 하나로 정확히 고정(와일드카드 금지, decisions.md "배포 롤 신뢰 조건 공통 규칙"). apply 기준 브랜치는 `dev`(`scripts/apply-group.sh`) | 다른 브랜치·PR에서 apply 롤을 요청하면 거부됩니다 |
+
+- 실행: Actions의 `Terraform Apply (Approved)`를 `dev`에서 실행하고 그룹과 사유를 넣습니다. `2nd-PMO` 팀원이 실행 요약의 plan을 보고 승인합니다.
+- 대상 그룹: `network`, `params`, `storage`, `compute`, `cdn`, `deploy`입니다. `iam`, `obs`, `database` 그룹과 일부 변경(인스턴스 타입, 지원서 버킷 설정 등)은 관리자가 `scripts/apply-group.sh`로 apply합니다(이유: decisions.md "Terraform 실행 세션의 SSM 복호화 거부").
+- 쓰기 권한: `bootstrap/ci_apply_write.tf`에 적은 자원의 수정만 허용하고 삭제는 허용하지 않습니다. 새 자원을 추가하는 PR은 이 파일도 함께 고칩니다.
+- 처음 켤 때(관리자): `bootstrap` apply → environment secret `AWS_APPLY_ROLE_ARN` 등록 → 저장소 변수 `APPLY_FREEZE_PERIOD` 설정(동결 기간이 없으면 `none`) → `production` environment 배포 브랜치를 `dev`로 변경 순서로 진행합니다.
+- 거부 확인: 설정을 마친 뒤 `dev`가 아닌 브랜치에서 workflow를 실행해 `precheck`가 실패하는지 봅니다. 롤의 `sub`는 정적 테스트(`tests/static/test_apply_workflow.py`)가 검사합니다.
 
 ## STA-12 drift 감지 CI + P9
 

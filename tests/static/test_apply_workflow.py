@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 APPLY_YML = ROOT / ".github" / "workflows" / "apply.yml"
 CI_APPLY_ROLE_TF = ROOT / "bootstrap" / "ci_apply_role.tf"
+CI_APPLY_WRITE_TF = ROOT / "bootstrap" / "ci_apply_write.tf"
 
 
 def test_apply_workflow_requires_environment_approval_and_separate_role():
@@ -112,3 +113,75 @@ def test_apply_group_check_only_mode_shares_frozen_rule(tmp_path):
     assert run("compute") == 3
     assert run("compute", ALLOW_FROZEN_GROUP="1") == 0
     assert run("unknown") == 2
+
+
+WRITE_ACTIONS = {
+    "Network": "ec2:ModifyVpcAttribute ec2:ModifySubnetAttribute ec2:CreateRoute ec2:ReplaceRoute "
+    "ec2:ReplaceRouteTableAssociation ec2:CreateNetworkAclEntry ec2:ReplaceNetworkAclEntry ec2:DeleteNetworkAclEntry "
+    "ec2:ReplaceNetworkAclAssociation ec2:AuthorizeSecurityGroupIngress ec2:AuthorizeSecurityGroupEgress "
+    "ec2:ModifySecurityGroupRules",
+    "Compute": "ec2:ModifyInstanceMetadataOptions ec2:ModifyInstanceCreditSpecification ec2:ModifyVolume "
+    "ec2:StartInstances ec2:StopInstances ec2:AssociateAddress ec2:CreateTags ec2:DeleteTags",
+    "TargetGroup": "elasticloadbalancing:ModifyTargetGroup elasticloadbalancing:ModifyTargetGroupAttributes "
+    "elasticloadbalancing:RegisterTargets elasticloadbalancing:DeregisterTargets elasticloadbalancing:AddTags "
+    "elasticloadbalancing:RemoveTags",
+    "InfraParameters": "ssm:PutParameter ssm:AddTagsToResource ssm:RemoveTagsFromResource",
+    "BucketEncryptionAndTags": "s3:PutEncryptionConfiguration s3:PutBucketTagging",
+    "BucketPublicAccessBlock": "s3:PutBucketPublicAccessBlock",
+    "BucketPolicy": "s3:PutBucketPolicy",
+    "WafLogBucket": "s3:PutLifecycleConfiguration s3:PutBucketOwnershipControls",
+    "CloudFront": "cloudfront:UpdateDistribution cloudfront:UpdateOriginAccessControl cloudfront:UpdateFunction "
+    "cloudfront:PublishFunction cloudfront:TagResource cloudfront:UntagResource",
+    "DnsRecords": "route53:ChangeResourceRecordSets",
+    "DnsZoneSettings": "route53:ChangeTagsForResource route53:UpdateHostedZoneComment",
+    "Certificate": "acm:UpdateCertificateOptions acm:AddTagsToCertificate acm:RemoveTagsFromCertificate",
+    "CodeDeploy": "codedeploy:UpdateDeploymentGroup codedeploy:TagResource codedeploy:UntagResource",
+    "PassCodeDeployServiceRole": "iam:PassRole",
+}
+
+
+def _write_statements() -> dict[str, str]:
+    code = _code(CI_APPLY_WRITE_TF.read_text(encoding="utf-8"))
+    blocks = re.findall(r"^  statement \{\n(.*?)^  \}\n", code, re.S | re.M)
+    assert len(blocks) == code.count("statement {")
+    return {re.search(r'sid\s*=\s*"(\w+)"', b)[1]: b for b in blocks}
+
+
+def test_apply_write_policy_allows_only_listed_actions():
+    """문장별 허용 동작이 목록과 정확히 같아야 한다. IAM 쓰기·삭제·와일드카드가 늘면 실패한다."""
+    actual = {
+        sid: set(re.findall(r'"([^"]+)"', re.search(r"\bactions\s*=\s*\[(.*?)\]", block, re.S)[1]))
+        for sid, block in _write_statements().items()
+    }
+    assert actual == {sid: set(actions.split()) for sid, actions in WRITE_ACTIONS.items()}
+
+
+def test_apply_write_policy_limits_sensitive_resources():
+    """전체 자원 허용이 없고, 지원서 버킷·DNS·PassRole 범위가 좁게 유지된다."""
+    st = _write_statements()
+    for sid, block in st.items():
+        resources = re.search(r"\bresources\s*=\s*\[(.*?)\]", block, re.S)[1]
+        assert '"*"' not in resources and ":::*" not in resources and "role/*" not in resources, sid
+    assert 'if name != "boaz-recruitment"' in st["BucketPublicAccessBlock"]
+    assert "boaz-recruitment" not in st["BucketPolicy"] + st["WafLogBucket"]
+    assert "local." not in st["BucketPolicy"] + st["WafLogBucket"]
+    values = [re.findall(r'"([^"]+)"', v) for v in re.findall(r"values\s*=\s*\[(.*?)\]", st["DnsRecords"])]
+    assert values == [["CREATE", "UPSERT"], [f"{h}.bigdataboaz.com" for h in ("api", "www", "admin")], ["A"]]
+    pass_role = st["PassCodeDeployServiceRole"]
+    assert re.findall(r"role/[^\"]+", pass_role) == ["role/role-prod-codedeploy"]
+    assert re.findall(r'values\s*=\s*\["([^"]+)"\]', pass_role) == ["codedeploy.amazonaws.com"]
+
+
+def test_apply_write_policy_covers_storage_buckets_except_state():
+    """쓰기 정책의 버킷 목록이 envs/prod/storage.tf와 같다(새 버킷을 추가하면 함께 고쳐야 함)."""
+    storage = (ROOT / "envs" / "prod" / "storage.tf").read_text(encoding="utf-8")
+    managed = set(re.findall(r'\{ name = "([^"]+)"', storage)) | set(re.findall(r'waf_log_bucket_name\s*=\s*"([^"]+)"', storage))
+    code = CI_APPLY_WRITE_TF.read_text(encoding="utf-8")
+    block = code[code.index("apply_bucket_names"):]
+    assert set(re.findall(r'"([^"]+)"', block[: block.index("]")])) == managed
+
+
+def test_apply_workflow_excludes_admin_only_groups():
+    """apply 역할에 쓰기 권한이 없는 iam·obs·database 그룹은 선택 항목에 없어야 한다."""
+    options = re.search(r"options: \[(.*?)\]", APPLY_YML.read_text(encoding="utf-8"))[1].split(", ")
+    assert set(options) == {"network", "params", "storage", "compute", "cdn", "deploy"}

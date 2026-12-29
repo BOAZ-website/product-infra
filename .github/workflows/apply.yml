@@ -1,6 +1,6 @@
 name: Terraform Apply (Approved)
 
-# 승인 후 운영 apply 워크플로 초안 (STA-11, docs/wbs/11-sta.md, docs/guides/operations.md).
+# 승인 후 운영 apply 워크플로 (STA-11, docs/wbs/11-sta.md, docs/guides/operations.md).
 # 순서: precheck(기준 브랜치·그룹·동결 판정, 민감 정보, fmt)
 #       → plan(읽기 역할, 승인 전) : 요약·안전 게이트 결과를 실행 요약에 올리고 변경 지문을 잡 출력으로 넘김
 #       → apply(production environment 승인 뒤, 쓰기 역할) : 최신 커밋 재확인 → 다시 plan → 지문이 승인한 plan과 같을 때만
@@ -8,6 +8,7 @@ name: Terraform Apply (Approved)
 # - 승인자는 plan 잡의 실행 요약(마스킹한 변경 요약·게이트 결과)을 보고 승인함(STA-11-01)
 # - plan 파일은 공개 저장소라 artifact로 넘기지 않음. 같은 커밋·같은 대상으로 다시 plan해 지문으로 동일성을 확인함
 # - 대상은 apply-group.sh처럼 -target=module.<그룹> 하나. 그룹·동결 그룹 판정은 apply-group.sh를 그대로 씀
+# - iam·obs·database 그룹은 대상에서 뺌. apply 역할에 쓰기 권한이 없음(이유: bootstrap/ci_apply_write.tf). 관리자가 apply-group.sh로 실행함
 # - 동결 기간(저장소 변수 APPLY_FREEZE_PERIOD)에는 operations.md 3절 승인 기록(이슈·PR 번호)이 있어야 실행함
 
 on:
@@ -17,13 +18,13 @@ on:
         description: "apply할 import 그룹(-target=module.<그룹>)"
         required: true
         type: choice
-        options: [obs, network, iam, params, storage, compute, database, cdn, deploy]
+        options: [network, params, storage, compute, cdn, deploy]
       reason:
         description: "운영 apply 사유(이슈·PR 번호 포함)"
         required: true
         type: string
       allow_frozen_group:
-        description: "동결 그룹(compute·database·cdn) apply 허용(동결 종료 뒤 착수 때만, apply-group.sh ALLOW_FROZEN_GROUP)"
+        description: "동결 그룹(compute·cdn) apply 허용(동결 종료 뒤 착수 때만, apply-group.sh ALLOW_FROZEN_GROUP)"
         required: false
         type: boolean
         default: false

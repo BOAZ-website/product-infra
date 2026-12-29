@@ -2,8 +2,8 @@
 #
 # - plan용 읽기 역할(role-terraform-plan-ci)과 별도 역할로 분리함(STA-11-02)
 # - OIDC 신뢰 조건(sub)을 이 저장소의 production environment 하나로 고정함(와일드카드 금지, STA-11-03)
-# - decisions.md "Terraform 실행 세션의 SSM 복호화 거부" 기본안에 따라 kms:Decrypt·시크릿·로그 원문 읽기를 명시 거부함
-# - 실제 bootstrap apply는 결정 대기 항목("apply 승인자", "Terraform 실행 세션의 SSM 복호화 거부") 확정 후 실행함
+# - decisions.md "Terraform 실행 세션의 SSM 복호화 거부"에 따라 kms:Decrypt·시크릿·로그 원문 읽기를 명시 거부함
+# - 운영 자원 쓰기 권한은 ci_apply_write.tf에 둠(iam·obs·database 그룹 제외)
 
 data "aws_iam_policy_document" "ci_apply_trust" {
   statement {
@@ -38,7 +38,6 @@ resource "aws_iam_role" "ci_apply" {
 }
 
 # state 본문·잠금 파일 읽기/쓰기 + 시크릿·데이터 영역 읽기 거부
-# 주의: 운영 자원 쓰기 권한 범위는 Phase 3 착수 시 최소 권한으로 확정해 연결함
 data "aws_iam_policy_document" "terraform_apply_guard" {
   statement {
     sid       = "StateBucketList"
@@ -110,7 +109,7 @@ resource "aws_iam_policy" "terraform_apply_guard" {
 }
 
 # apply 직전 fresh plan에 필요한 조회 권한(/boaz/terraform/group-vars 등 String 파라미터 포함).
-# 데이터 영역 읽기는 위 Deny가 막음. 운영 자원 쓰기 권한은 Phase 3에서 최소 권한으로 따로 붙임(그 전에는 apply 단계에서 거부됨)
+# 데이터 영역 읽기는 위 Deny가 막음. 운영 자원 쓰기 권한은 ci_apply_write.tf
 resource "aws_iam_role_policy_attachment" "ci_apply_read_only" {
   role       = aws_iam_role.ci_apply.name
   policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
