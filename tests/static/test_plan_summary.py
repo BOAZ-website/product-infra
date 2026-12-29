@@ -1,6 +1,6 @@
-"""scripts/plan_summary.py 검사 (STA-05). 표준 라이브러리 unittest만 사용.
+"""scripts/plan_summary.py 검사 (STA-05). 일부 테스트가 pytest 기능을 쓰므로 pytest로 실행한다.
 
-  python3 -m unittest discover -s tests/static -v
+  python3 -m pytest tests/static/test_plan_summary.py
 
 공개 저장소 검사(check-sensitive.sh)에 걸리지 않도록 계정 ID·자원 ID·IP 표본은 코드에서 조립한다.
 """

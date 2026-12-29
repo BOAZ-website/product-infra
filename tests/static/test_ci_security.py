@@ -107,33 +107,68 @@ def test_P9_external_actions_pinned_to_commit_sha(wf: Path):
         assert SHA_USES_RE.match(target), f"{wf.name}:{lineno}의 외부 액션이 커밋 SHA로 고정되지 않음: {target}"
 
 
+def _steps_using(code: str, action: str) -> list[str]:
+    """action을 쓰는 단계의 본문(주석을 뺀 코드 기준). uses 값의 따옴표는 무시한다."""
+    lines = code.splitlines()
+    steps = []
+    for idx, line in enumerate(lines):
+        m = re.search(r"\buses:\s*(\S+)", line)
+        if not m or not m.group(1).strip("'\"").startswith(f"{action}@"):
+            continue
+        start = next(i for i in range(idx, -1, -1) if lines[i].lstrip().startswith("- "))
+        indent = len(lines[start]) - len(lines[start].lstrip())
+        # 같은 단계 안(들여쓰기가 "- "보다 깊은 줄)만 잘라 다음 단계의 설정으로 통과하지 않게 함
+        end = next(
+            (j for j in range(start + 1, len(lines))
+             if lines[j].strip() and len(lines[j]) - len(lines[j].lstrip()) <= indent),
+            len(lines),
+        )
+        steps.append("\n".join(lines[start:end]))
+    return steps
+
+
+def _checkouts_keeping_credentials(text: str) -> int:
+    """persist-credentials: false가 없는 actions/checkout 단계 수(주석 제외)."""
+    code = "\n".join(_strip_yaml_comment(line) for line in text.splitlines())
+    return sum(
+        not re.search(r"persist-credentials:\s*false", step) for step in _steps_using(code, "actions/checkout")
+    )
+
+
 @pytest.mark.parametrize("wf", _workflow_files(), ids=lambda p: p.name)
 def test_P9_checkout_disables_persist_credentials(wf: Path):
     """actions/checkout을 쓰는 모든 스텝은 persist-credentials: false를 지정한다."""
-    lines = wf.read_text(encoding="utf-8").splitlines()
-    for idx, line in enumerate(lines):
-        code = _strip_yaml_comment(line)
-        if "uses: actions/checkout@" not in code:
-            continue
-        # 같은 스텝 안(다음 "- " 스텝 시작 전)만 검사해 다음 스텝의 문자열로 통과하지 않게 함
-        end = next((j for j in range(idx + 1, len(lines)) if lines[j].lstrip().startswith("- ")), len(lines))
-        window = "\n".join(_strip_yaml_comment(step_line) for step_line in lines[idx:end])
-        assert re.search(r"persist-credentials:\s*false", window), (
-            f"{wf.name}:{idx + 1}의 actions/checkout에 persist-credentials: false 누락"
-        )
+    count = _checkouts_keeping_credentials(wf.read_text(encoding="utf-8"))
+    assert count == 0, f"{wf.name}의 actions/checkout {count}곳에 persist-credentials: false 누락"
+
+
+@pytest.mark.parametrize("quote", ["", "'", '"'])
+def test_P9_checkout_check_handles_quotes(quote: str):
+    """uses 값에 따옴표가 있어도 누락을 찾고, 다음 단계의 설정으로 통과하지 않는다(회귀)."""
+    step = f"    steps:\n      - uses: {quote}actions/checkout@{'a' * 40}{quote}\n"
+    setting = "        with:\n          persist-credentials: false\n"
+    assert _checkouts_keeping_credentials(step + setting) == 0
+    assert _checkouts_keeping_credentials(step) == 1
+    assert _checkouts_keeping_credentials(step + "      - uses: other/action@v1\n" + setting) == 1
 
 
 def _missing_oidc_settings(text: str) -> list[str]:
-    """AWS 자격 증명 액션을 쓰는 워크플로에 빠진 OIDC·마스킹 설정(주석 제외)."""
+    """AWS 인증 단계마다 확인한, 빠진 OIDC·마스킹 설정(주석 제외). id-token은 그 단계가 속한 작업의 권한을 본다."""
     code = "\n".join(_strip_yaml_comment(line) for line in text.splitlines())
-    if "aws-actions/configure-aws-credentials@" not in code:
-        return []
-    required = {
-        "id-token: write": r"id-token:\s*write",
-        "role-to-assume": r"role-to-assume:\s*\$\{\{\s*(?:env|secrets)\.",
-        "mask-aws-account-id: true": r"mask-aws-account-id:\s*true",
-    }
-    return [name for name, pattern in required.items() if not re.search(pattern, code)]
+    head, _, jobs = code.partition("\njobs:")
+    missing = []
+    for job in re.split(r"\n(?=  [\w-]+:\s*(?:\n|$))", jobs):
+        steps = _steps_using(job, "aws-actions/configure-aws-credentials")
+        # 작업에 permissions가 있으면 워크플로 전체 권한 대신 그 값만 적용됨
+        permissions = job if re.search(r"^    permissions:", job, re.M) else head
+        if steps and not re.search(r"id-token:\s*write", permissions):
+            missing.append("id-token: write")
+        for step in steps:
+            if not re.search(r"role-to-assume:\s*\$\{\{\s*(?:env|secrets)\.", step):
+                missing.append("role-to-assume")
+            if not re.search(r"mask-aws-account-id:\s*true", step):
+                missing.append("mask-aws-account-id: true")
+    return missing
 
 
 @pytest.mark.parametrize("wf", _workflow_files(), ids=lambda p: p.name)
@@ -150,6 +185,18 @@ def test_P9_oidc_check_ignores_comments(setting: str):
     assert _missing_oidc_settings(text) == []
     commented = "\n".join(f"# {line}" if setting in line else line for line in text.splitlines())
     assert _missing_oidc_settings(commented) == [setting]
+
+
+def test_P9_oidc_check_covers_each_step_and_job():
+    """앞 단계나 다른 작업의 설정이 뒤 단계의 누락을 가리지 않는다(회귀)."""
+    auth = f"      - uses: 'aws-actions/configure-aws-credentials@{'a' * 40}'\n        with:\n          role-to-assume: ${{{{ env.R }}}}\n"
+    mask = "          mask-aws-account-id: true\n"
+    allowed = "    permissions:\n      id-token: write\n    steps:\n"
+    job_a = "on: push\njobs:\n  a:\n" + allowed + auth + mask
+    assert _missing_oidc_settings(job_a) == []
+    assert _missing_oidc_settings(job_a + auth) == ["mask-aws-account-id: true"]
+    assert _missing_oidc_settings(job_a + "  b:\n    steps:\n" + auth + mask) == ["id-token: write"]
+    assert _missing_oidc_settings("permissions:\n  id-token: write\njobs:\n  a:\n    steps:\n" + auth + mask) == []
 
 
 def _plan_sub_values(tf_text: str) -> list[str]:
