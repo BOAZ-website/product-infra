@@ -187,9 +187,18 @@ def _is_unreadable_env(rc: dict) -> bool:
     return changed_attributes(change) == ["environment"] and not any((e or {}).get("variables") for e in after)
 
 
+def _is_restorable_time(rc: dict) -> bool:
+    """RDS가 5분 안팎마다 스스로 올리는 복원 가능 시각만 바뀌었는지. 값이 없어지거나 다른 속성도 바뀌면 False."""
+    change = rc.get("change", {})
+    if rc.get("address") != "module.database.aws_db_instance.main" or classify(change.get("actions", [])) != "update":
+        return False
+    after = (change.get("after") or {}).get("latest_restorable_time")
+    return changed_attributes(change) == ["latest_restorable_time"] and bool(after)
+
+
 def real_drift(plan: dict) -> list[dict]:
-    """resource_drift에서 알려진 권한 차이를 뺀 목록."""
-    return [rc for rc in plan.get("resource_drift", []) if not _is_unreadable_env(rc)]
+    """resource_drift에서 설정 변경이 아닌 알려진 차이를 뺀 목록."""
+    return [rc for rc in plan.get("resource_drift", []) if not _is_unreadable_env(rc) and not _is_restorable_time(rc)]
 
 
 def drift_status(plan: dict) -> str:
