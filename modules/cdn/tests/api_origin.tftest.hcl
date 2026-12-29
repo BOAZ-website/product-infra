@@ -8,6 +8,10 @@ mock_provider "aws" {
     target = aws_cloudfront_function.www_spa_rewrite
     values = { arn = "arn:aws:cloudfront::aws:function/fake-function" }
   }
+  override_resource {
+    target = aws_cloudfront_function.admin_spa_rewrite
+    values = { arn = "arn:aws:cloudfront::aws:function/fake-admin-function" }
+  }
 }
 
 mock_provider "aws" {
@@ -39,7 +43,8 @@ variables {
     www   = { name = "fake-www", description = "" }
     admin = { name = "fake-admin", description = "" }
   }
-  www_spa_rewrite_function = { name = "fake-function", comment = "" }
+  www_spa_rewrite_function   = { name = "fake-function", comment = "" }
+  admin_spa_rewrite_function = { name = "fake-admin-function", comment = "" }
 }
 
 run "cdn_api_origin_is_ec2_a" {
@@ -58,6 +63,13 @@ run "cdn_api_origin_is_ec2_a" {
       aws_cloudfront_distribution.admin.web_acl_id == var.group_vars.web_acl_arns["admin"]
     )
     error_message = "배포마다 자기 웹 ACL이 연결돼야 합니다."
+  }
+  assert {
+    condition = alltrue([
+      for d in [aws_cloudfront_distribution.www, aws_cloudfront_distribution.admin] :
+      length(d.custom_error_response) == 0 && length(d.default_cache_behavior[0].function_association) == 1
+    ])
+    error_message = "www·admin은 오류 응답 대체 없이 SPA 경로 함수를 써야 합니다(#160)."
   }
 }
 

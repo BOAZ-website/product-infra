@@ -102,3 +102,11 @@ variable "www_spa_rewrite_function" {
     comment = string
   })
 }
+
+variable "admin_spa_rewrite_function" {
+  description = "admin SPA 경로 처리 CloudFront Function의 이름·설명"
+  type = object({
+    name    = string
+    comment = string
+  })
+}
