@@ -2,13 +2,17 @@
 #
 # 공개 저장소 민감 정보 검사
 #   - 모든 파일: 공인 IP 주소, AWS 액세스 키, 개인 키 금지
-#   - docs/records/ 밖: AWS 계정 ID, 계정 ID가 들어간 ARN, AWS 자원 ID 금지
+#   - docs/records/ 밖: AWS 계정 ID, 계정 ID가 들어간 ARN, AWS 자원 ID, IAM 고유 ID, ELB·RDS·CloudFront 엔드포인트, UUID(KMS 키 ID 등) 금지
 #
 # 사용법:
 #   scripts/check-sensitive.sh            # 추적 중인 전체 파일 검사 (CI)
 #   scripts/check-sensitive.sh --staged   # 커밋 대기 파일만 검사 (pre-commit)
 #
 # 규칙 설명: README.md "보안 정보 공개 금지"
+#
+# 식별자 기준(공인 IP, EC2 DNS, 액세스 키, 계정 ID·ARN, 자원 ID, CloudFront·Route53 ID, IAM 고유 ID, 엔드포인트, UUID)은
+# scripts/plan_summary.py _REDACT_PATTERNS(redact(): PR·이슈 댓글 마스킹)와 같다. 한쪽을 고치면 다른 쪽도 함께 고친다.
+# 두 기준이 같은지는 tests/static/test_sensitive_redact_parity.py가 검사한다(#194)
 
 set -uo pipefail
 
@@ -92,13 +96,25 @@ while IFS= read -r -d '' f; do
   case "$f" in docs/records/*) continue ;; esac
   # sha256 해시(64자리 16진수: 의존성 잠금 파일·provider 잠금 파일)는 계정 ID 검사에서 뺌. 줄 번호는 그대로 유지됨
   printf '%s\n' "$content" | sed -E 's/[0-9a-fA-F]{64}/<sha256>/g' \
-    | grep -nE 'arn:aws:[a-z0-9-]+:[a-z0-9-]*:[0-9]{12}:|(^|[^0-9])[0-9]{12}([^0-9]|$)' \
+    | grep -nE 'arn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:[0-9]{12}:|(^|[^0-9])[0-9]{12}([^0-9]|$)' \
     | while IFS=: read -r line _; do echo "  $f:$line: AWS 계정 ID(12자리 숫자) 또는 계정 ID가 들어간 ARN"; done | grep . && fail=1
-  printf '%s\n' "$content" | grep -noE '\b(vpc|subnet|sg|sgr|igw|eigw|rtb|rtbassoc|acl|aclassoc|eipalloc|eipassoc|pl|i|ami|vol|snap|eni|nat|vpce|tgw|tgw-attach|pcx|dopt|lt|cgw|vgw|vpn)-[0-9a-f]{8,17}\b' \
+  printf '%s\n' "$content" | grep -noE '\b(vpc|subnet|sg|sgr|igw|eigw|rtb|rtbassoc|acl|aclassoc|eipalloc|eipassoc|pl|i|ami|vol|snap|eni|nat|vpce|tgw|tgw-attach|pcx|dopt|lt|cgw|vgw|vpn|fl|fs|fsap|vpce-svc|ipam|ipam-pool)-[0-9a-f]{8,17}\b' \
     | while IFS=: read -r line id; do echo "  $f:$line: AWS 자원 ID: $id"; done | grep . && fail=1
   # CloudFront 배포 ID(E…), Route53 호스팅 영역 ID(Z…): 대문자·숫자 혼합만
-  printf '%s\n' "$content" | grep -noE '\b(E[0-9A-Z]{11,13}|Z0[0-9A-Z]{10,20})\b' | grep -E ':[A-Z]*[0-9]' \
+  #   AWS 공개 상수(CloudFront 별칭용 영역 ID 등)도 걸린다. 코드에서는 리터럴 대신 hosted_zone_id 속성 참조로 쓴다
+  printf '%s\n' "$content" | grep -noE '\b(E[0-9A-Z]{11,13}|Z[0-9A-Z]{10,21})\b' | grep -E ':[A-Z]*[0-9]' \
     | while IFS=: read -r line id; do echo "  $f:$line: CloudFront·Route53 ID: $id"; done | grep . && fail=1
+  # IAM 고유 ID(사용자·역할·그룹 등, 접두어 뒤 16~17자): 액세스 키처럼 단어 경계 없이 잡음
+  printf '%s\n' "$content" | grep -noE '(AIDA|AROA|AIPA|ANPA|ANVA|AGPA|ASCA|APKA)[0-9A-Z]{16,17}' \
+    | while IFS=: read -r line id; do echo "  $f:$line: IAM 고유 ID: $id"; done | grep . && fail=1
+  # 엔드포인트: ELB DNS(…elb.amazonaws.com·…elb.<리전>.amazonaws.com), RDS·Aurora 엔드포인트(12자리 고유 문자열 포함, monitoring.rds 같은 서비스 주체는 제외), CloudFront 도메인
+  printf '%s\n' "$content" \
+    | grep -noE '[A-Za-z0-9.-]+\.elb\.([a-z0-9-]+\.)?amazonaws\.com|[a-z0-9-]+\.(cluster-(ro-)?)?[a-z0-9]{12}\.[a-z0-9-]+\.rds\.amazonaws\.com|\bd[a-z0-9]{12,14}\.cloudfront\.net' \
+    | while IFS=: read -r line id; do echo "  $f:$line: ELB·RDS·CloudFront 엔드포인트: $id"; done | grep . && fail=1
+  # UUID(KMS 키 ID 등). 앞뒤에 _가 붙어도 잡도록 \b 대신 영숫자 경계를 씀. Kiro 명세 설정(.config.kiro)의 specId는 AWS 식별자가 아니라 제외
+  case "$f" in *.config.kiro) continue ;; esac
+  printf '%s\n' "$content" | grep -noE '(^|[^0-9A-Za-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}([^0-9A-Za-z]|$)' \
+    | while IFS=: read -r line id; do echo "  $f:$line: UUID(KMS 키 ID 등): $id"; done | grep . && fail=1
 done < <(list_files)
 
 if [ "$fail" -ne 0 ]; then

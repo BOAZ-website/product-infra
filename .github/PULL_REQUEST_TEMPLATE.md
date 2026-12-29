@@ -12,7 +12,7 @@
 
 - [ ] Closes 1개로 이슈를 연결했다
 - [ ] Assignee(작성자)와 Reviewer(작성자가 아닌 사람)를 지정했다
-- [ ] 연결된 이슈의 체크리스트를 모두 완료했거나, 못 한 항목마다 `사유: <항목 문구 앞부분> / <이유>` 댓글을 남겼다(일부만 처리했다면 남은 일을 하위 이슈로 나눴다)
+- [ ] 연결된 이슈의 체크리스트를 모두 체크했다(일부만 처리했다면 남은 일을 하위 이슈로 나눴다)
 
 ## 🧩 저장소별 확인
 
@@ -28,7 +28,7 @@
 <!-- import 그룹 PR만 아래 6개 항목을 남김. 그 외 PR은 이 6개 항목을 지움. 기준: docs/guides/import-procedure.md -->
 - [ ] 수정 파일이 자기 그룹 파일(`modules/<그룹>/`, `envs/prod/<그룹>.tf`, `envs/prod/imports_<그룹>.tf`)뿐이다
 - [ ] 착수 전 해당 그룹 자원을 다시 조사해 `docs/records/inventory.md`를 갱신했다
-- [ ] plan 결과에 교체·삭제가 0건이다(import 그룹은 import만, obs는 create만, CDN-03은 명세서의 update만)
+- [ ] plan 결과에 교체·삭제가 0건이다(import 그룹은 import만, obs는 create만, CDN-03은 명세서의 update와 관리자 SPA 함수 create 1건만)
 - [ ] 보호 대상 자원에 `prevent_destroy`가 있다
 - [ ] plan 출력과 코드에 시크릿 값, 계정 ID, 개인 IP가 없다
 - [ ] `docs/records/import-log.md`는 이 PR에 포함하지 않았다(착수·완료 기록은 별도 작은 PR)

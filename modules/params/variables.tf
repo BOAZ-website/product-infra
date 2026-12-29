@@ -8,3 +8,8 @@ variable "names" {
   description = "관리할 `/boaz/infra` 하위 SSM 파라미터의 짧은 이름(경로 접두어 제외). root(envs/prod/params.tf)의 local.params_infra_names"
   type        = set(string)
 }
+
+variable "values" {
+  description = "파라미터 값(짧은 이름 → 값). 키는 names와 같아야 함. root에서 다른 그룹 output을 넘김"
+  type        = map(string)
+}
