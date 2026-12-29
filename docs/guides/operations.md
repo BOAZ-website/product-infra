@@ -75,8 +75,10 @@
 - 방식: 별도 워크플로(schedule + workflow_dispatch). plan 잡과 같은 OIDC 읽기 전용 역할·백엔드·`-lock-timeout=5m`을 씀. concurrency 그룹은 `terraform-drift-envs-prod`로 따로 둠(같은 그룹이면 PR push가 대기 중인 정기 점검을 취소함. state 동시 접근은 state 잠금이 막음). 결과는 `plan_summary.py` 마스킹 요약만 이슈로 올림(라벨로 중복 방지). 구현 전까지는 당번이 같은 기준(고정 커밋, refresh-only)으로 주 1회 수동 점검함
 - plan 실패 처리(종료 코드 1): 인증·잠금·provider 오류 등으로 plan이 실패하면 drift 여부를 판정할 수 없으므로 그 주 점검은 미완료로 봄. 수동 점검에서도 당번이 당일 인프라 담당에게 알리고, 점검 이슈에 실행 시각·고정 커밋 SHA·마스킹한 오류 요약(`plan_summary.py`의 `redact()`를 거친 오류 첫 줄)을 증적으로 남김. 원인을 고친 뒤 같은 기준으로 다시 실행하고, 결과(drift 없음 또는 drift)를 같은 이슈에 이어 적음
 - state 맞추기: `envs/prod` apply 직후에는 AWS가 채운 값(배포 상태, 빈 값 표기, 따로 붙인 버킷·SNS 정책)이 state에 없어 drift로 나옵니다. 마지막 그룹의 apply 뒤 한 번 맞춥니다
-  - 명령: `terraform -chdir=envs/prod plan -refresh-only -out=<파일>`로 목록을 확인한 뒤 `terraform -chdir=envs/prod apply <파일>`을 실행합니다. 자원은 바꾸지 않고 state만 갱신합니다
-  - 조건: 목록의 차이를 모두 설명할 수 있을 때만 적용합니다. 이번 apply와 관계없거나 원인을 모르는 차이가 있으면 적용하지 않고 "drift 처리"를 따릅니다(적용하면 그 차이가 점검에 다시 나오지 않습니다)
+  - 목록 만들기: `terraform -chdir=envs/prod plan -refresh-only -out=<파일>`. plan 파일과 JSON에는 민감한 값이 들어갈 수 있으므로 저장소 밖의 절대 경로에 만들고, 적용하거나 중단한 뒤 지웁니다
+  - 기록: 적용하기 전에 `terraform -chdir=envs/prod show -json <파일> > <JSON 파일>`과 `python3 scripts/plan_summary.py drift <JSON 파일>`로 만든 요약과 차이별 원인을 그룹 이슈에 남깁니다. 값은 적지 않습니다
+  - 조건: 요약에 나온 차이를 모두 설명할 수 있을 때만 적용합니다. 이번 apply와 관계없거나 원인을 모르는 차이가 있으면 적용하지 않고 "drift 처리"를 따릅니다(적용하면 그 차이가 점검에 다시 나오지 않습니다). 위 "drift 판정"에서 세지 않는 알려진 차이는 요약에 나오지 않으며 이 조건에서 제외합니다
+  - 적용: `terraform -chdir=envs/prod apply <파일>`. 자원은 바꾸지 않고 state만 갱신합니다
 - 기준 커밋 갱신: `envs/prod` apply를 마치면 apply를 실행한 사람이 저장소 변수 `LAST_APPLIED_SHA`를 그 apply 커밋으로 바꿈
   - 시점: apply 뒤 "No changes"를 확인한 직후. 여러 그룹을 이어서 apply하면 마지막 그룹까지 마친 뒤 한 번 바꿈
   - 조건: `-target` 없는 전체 plan에 아직 apply하지 않은 import·주소 이동(`moved`)이 없어야 함. 남아 있으면 자원이 같아도 drift로 나옴

@@ -769,7 +769,7 @@ rm -f /tmp/plan.json envs/prod/plan.bin
 
 **관리자 apply(2절 3~7단계)**
 
-apply는 이 스크립트로만 실행함. `terraform apply`를 직접 실행하지 않음
+apply는 이 스크립트로만 실행함. `terraform apply`를 직접 실행하지 않음(2절 8단계의 `-refresh-only` 적용은 예외)
 
 ```bash
 git fetch origin +refs/heads/dev:refs/remotes/origin/dev && git switch dev && git merge --ff-only origin/dev
