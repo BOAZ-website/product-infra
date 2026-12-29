@@ -42,6 +42,16 @@ mock_provider "aws" {
           eip_association_id = "fake-eip-assoc"
           target_group_arn   = "fake-tg"
         }
+        # 배포의 web_acl_id가 ARN 형식을 검사하므로 가짜 ARN을 씀(계정 ID 자리는 aws)
+        cdn = {
+          distribution_ids = { api = "fake-api", www = "fake-www", admin = "fake-admin" }
+          oac_ids          = { www = "fake-oac-www", admin = "fake-oac-admin" }
+          web_acl_arns = {
+            api   = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-api-acl/fake-id"
+            www   = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-www-acl/fake-id"
+            admin = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-admin-acl/fake-id"
+          }
+        }
       })
     }
   }
@@ -149,6 +159,21 @@ mock_provider "aws" {
   override_resource {
     target = module.obs.aws_cloudwatch_metric_alarm.existing
   }
+  override_resource {
+    target = module.obs.aws_cloudwatch_log_metric_filter.api
+  }
+  override_resource {
+    target = module.obs.aws_cloudwatch_metric_alarm.api_5xx_count
+  }
+  override_resource {
+    target = module.obs.aws_cloudwatch_metric_alarm.ec2_a_agent_data_missing
+  }
+  override_resource {
+    target = module.obs.aws_cloudwatch_metric_alarm.api_latency_p95_high
+  }
+  override_resource {
+    target = module.obs.aws_cloudwatch_dashboard.ops
+  }
 
   # storage
   override_resource {
@@ -184,10 +209,63 @@ mock_provider "aws" {
   override_resource {
     target = module.compute.aws_lb_target_group.api
     # 등록·listener가 ARN 형식을 검사하므로 가짜 ARN을 줌(계정 ID 자리는 aws)
-    values = { arn = "arn:aws:elasticloadbalancing:ap-northeast-2:aws:targetgroup/fake-tg/0" }
+    values = { arn = "arn:aws:elasticloadbalancing:ap-northeast-2:aws:targetgroup/fake-tg/0", arn_suffix = "targetgroup/fake-tg/0" }
   }
   override_resource {
     target = module.compute.aws_lb_target_group_attachment.api
+  }
+
+  # cdn
+  # 시즌 ALB는 plan에서 새로 만들어 주소가 미정값임. mock provider가 import 대상인 api 배포에 미정값을 받지 못해 plan 때 가짜 주소를 줌
+  override_resource {
+    target          = module.compute.aws_lb.api
+    override_during = plan
+    values          = { dns_name = "fake-alb.example.invalid", arn = "arn:aws:elasticloadbalancing:ap-northeast-2:aws:loadbalancer/app/fake-alb/0", arn_suffix = "app/fake-alb/0" }
+  }
+  override_resource {
+    target = module.cdn.aws_cloudfront_distribution.api
+  }
+  override_resource {
+    target = module.cdn.aws_cloudfront_distribution.www
+  }
+  override_resource {
+    target = module.cdn.aws_cloudfront_distribution.admin
+  }
+  override_resource {
+    target = module.cdn.aws_cloudfront_origin_access_control.frontend
+  }
+  override_resource {
+    target = module.cdn.aws_cloudfront_function.www_spa_rewrite
+    # 배포의 함수 연결이 ARN 형식을 검사하므로 가짜 ARN을 줌(계정 ID 자리는 aws)
+    values = { arn = "arn:aws:cloudfront::aws:function/fake-function" }
+  }
+  override_resource {
+    # 새로 만드는 함수라 plan 때 ARN이 없음. 가짜 배포가 미정 값을 받지 못하므로 plan부터 값을 줌
+    target          = module.cdn.aws_cloudfront_function.admin_spa_rewrite
+    override_during = plan
+    values          = { arn = "arn:aws:cloudfront::aws:function/fake-admin-function" }
+  }
+  override_resource {
+    target = module.cdn.aws_route53_zone.main
+  }
+  override_resource {
+    target = module.cdn.aws_route53_record.distribution
+  }
+
+  # database: 이름 기반 import라 그룹 값 키 없음
+  # 인스턴스의 kms_key_id가 ARN 형식을 검사하므로 가짜 ARN을 줌(계정 ID 자리는 aws)
+  override_data {
+    target = module.database.data.aws_kms_alias.rds
+    values = { target_key_arn = "arn:aws:kms:ap-northeast-2:aws:key/fake-rds-key" }
+  }
+  override_resource {
+    target = module.database.aws_db_subnet_group.main
+  }
+  override_resource {
+    target = module.database.aws_db_parameter_group.main
+  }
+  override_resource {
+    target = module.database.aws_db_instance.main
   }
 
   # params: 경로 조회 결과를 관리 대상 12개(모두 String)로 대체함. 이름 목록은 envs/prod/params.tf와 같게 유지
@@ -210,10 +288,22 @@ mock_provider "aws" {
 mock_provider "aws" {
   alias = "us_east_1"
 
+  # cdn: 배포의 인증서 연결이 ARN 형식을 검사하므로 가짜 ARN을 줌(계정 ID 자리는 aws)
+  override_resource {
+    target = module.cdn.aws_acm_certificate.main
+    values = { arn = "arn:aws:acm:us-east-1:aws:certificate/fake-cert" }
+  }
+
   # obs: api 배포에 연결된 웹 ACL 조회(WAF 차단 경보 차원). 웹 ACL ARN 형식이 필요함(계정 ID 자리는 aws)
   override_data {
     target = module.obs.data.aws_cloudfront_distribution.api
     values = { web_acl_id = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-api-acl/fake-id" }
+  }
+
+  # obs: www 배포에 연결된 웹 ACL 조회(운영 대시보드 WAF 위젯 차원, #174)
+  override_data {
+    target = module.obs.data.aws_cloudfront_distribution.www
+    values = { web_acl_id = "arn:aws:wafv2:us-east-1:aws:global/webacl/fake-www-acl/fake-id" }
   }
 }
 
@@ -228,6 +318,7 @@ run "off_ec2_is_offseason" {
   variables {
     season_capacity = "off"
     api_origin      = "ec2"
+    budget_season   = null # 운영 budget_season 값과 분리해 season_capacity를 따르는지 봄
   }
 
   assert {
@@ -258,6 +349,16 @@ run "off_ec2_is_offseason" {
     condition     = can(keys(local.group_vars))
     error_message = "그룹 값 파라미터의 JSON이 객체로 읽혀야 합니다."
   }
+  assert {
+    condition     = local.obs_monthly_budget_usd[local.obs_budget_season] == 80
+    error_message = "평시 월 비용 예산은 80달러여야 합니다(#243)."
+  }
+  assert {
+    condition = length(module.obs.season_alarms) == 0 && !anytrue([
+      for t in ["6. ALB", "boaz-prod-alb-", "ec2-b-agent-data-missing"] : strcontains(nonsensitive(module.obs.dashboard_body), t)
+    ])
+    error_message = "평시에는 시즌 경보가 없고 대시보드에도 ALB 구역과 시즌 경보가 없어야 합니다."
+  }
 }
 
 run "on_ec2_is_transition" {
@@ -280,6 +381,28 @@ run "on_ec2_is_transition" {
     condition     = local.season.api_origin.target == "ec2_a" && local.season.api_origin.port == 8080
     error_message = "전환 중(on + ec2)에는 origin이 아직 EC2-A:8080이어야 합니다."
   }
+  assert {
+    condition = { for k, v in module.obs.season_alarms : k => "${v.metric} ${v.condition}" } == {
+      boaz-prod-alb-healthy-hosts-low    = "HealthyHostCount Minimum LessThanThreshold 2 60s 3/3 breaching"
+      boaz-prod-alb-5xx-count            = "HTTPCode_ELB_5XX_Count Sum GreaterThanOrEqualToThreshold 1 300s 1/1 notBreaching"
+      boaz-prod-ec2-b-agent-data-missing = "mem_used_percent SampleCount LessThanThreshold 1 300s 2/2 breaching"
+    }
+    error_message = "season_capacity = on이면 정해진 조건의 시즌 경보 3개가 있어야 합니다."
+  }
+  assert {
+    condition = (
+      module.obs.season_alarms["boaz-prod-alb-healthy-hosts-low"].dimensions == tomap({ TargetGroup = "targetgroup/fake-tg/0", LoadBalancer = "app/fake-alb/0" }) &&
+      module.obs.season_alarms["boaz-prod-alb-5xx-count"].dimensions == tomap({ LoadBalancer = "app/fake-alb/0" })
+    )
+    error_message = "ALB 경보 차원에는 compute가 넘긴 ALB·대상 그룹 ARN 접미사가 각각 맞게 들어가야 합니다."
+  }
+  assert {
+    condition = alltrue([
+      for s in concat(["6. ALB", "app/fake-alb/0", "targetgroup/fake-tg/0"], [for n in keys(module.obs.season_alarms) : ":alarm:${n}\""]) :
+      strcontains(nonsensitive(module.obs.dashboard_body), s)
+    ])
+    error_message = "시즌 대시보드에 ALB 구역, compute가 넘긴 ARN 접미사, 시즌 경보 3개가 모두 있어야 합니다."
+  }
 }
 
 run "on_alb_is_season" {
@@ -288,6 +411,7 @@ run "on_alb_is_season" {
   variables {
     season_capacity = "on"
     api_origin      = "alb"
+    budget_season   = null # 운영 budget_season 값과 분리해 season_capacity를 따르는지 봄
   }
 
   assert {
@@ -298,6 +422,38 @@ run "on_alb_is_season" {
     condition     = local.season.api_origin.target == "alb" && local.season.api_origin.port == 80
     error_message = "api_origin = alb이면 origin은 ALB:80이어야 합니다."
   }
+  assert {
+    condition     = local.obs_monthly_budget_usd[local.obs_budget_season] == 150
+    error_message = "모집 시즌 월 비용 예산은 150달러여야 합니다(#243)."
+  }
+}
+
+# season-down한 달은 season_capacity가 off여도 그달 말까지 시즌 예산을 유지함(#243)
+run "off_keeps_season_budget_until_month_end" {
+  command = plan
+
+  variables {
+    season_capacity = "off"
+    api_origin      = "ec2"
+    budget_season   = "on"
+  }
+
+  assert {
+    condition     = local.obs_monthly_budget_usd[local.obs_budget_season] == 150 && local.season.alb_enabled == false
+    error_message = "budget_season = on이면 평시 자원이어도 월 비용 예산은 150달러여야 합니다(#243)."
+  }
+}
+
+run "invalid_budget_season_is_rejected" {
+  command = plan
+
+  variables {
+    season_capacity = "off"
+    api_origin      = "ec2"
+    budget_season   = "peak"
+  }
+
+  expect_failures = [var.budget_season]
 }
 
 run "off_alb_is_rejected" {

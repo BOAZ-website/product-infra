@@ -1,0 +1,13 @@
+# Dependabot PR에 업데이트 종류 라벨(🔴 MAJOR, 🟡 MINOR, 🟢 PATCH)을 붙이고 minor·patch PR을 봇(dependa-approvebot)이 승인함(#260)
+# 조직 .github의 견본(workflow-templates/dependabot-approve.yml)과 같음. 원본 변경은 .github 저장소의 v1 태그 이동으로 반영됨
+# 승인만 하며 머지는 처리 담당 팀원이 필수 검사(Apply Ready 포함)를 확인한 뒤 직접 함(engineering-playbook conventions/repos.md "보안 설정")
+# 봇 승인으로 머지 조건이 채워지는 것은 .terraform.lock.hcl만 바뀐 PR뿐임(CODEOWNERS). 워크플로·versions.tf가 바뀌면 2nd-infra 승인이 필요함
+name: "🤖 dependabot-approve"
+on:
+  pull_request: { types: [opened, synchronize, reopened] }
+permissions: { contents: read, pull-requests: write }
+jobs:
+  approve:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    uses: BOAZ-website/.github/.github/workflows/dependabot-approve.yml@v1
+    secrets: inherit # Dependabot 시크릿 APPROVE_BOT_PRIVATE_KEY(승인 봇 앱 개인 키)

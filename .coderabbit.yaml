@@ -11,6 +11,7 @@ reviews:
     - **주요 변경 내용**: (bullet list, 스택/모듈 기준 - bootstrap / envs/prod / modules/*)
     - **영향 범위**: 관리 리소스 변경 / state·backend 변경 / IAM·보안 변경 / 시즌 변수(season_capacity·api_origin) 변경 / 문서 변경 여부
   review_status: true
+  review_details: true # 리뷰마다 실제로 읽은 지침 목록을 보여 줌
   collapse_walkthrough: true   # 변경 사항 요약 코멘트 토글로 표시
   assess_linked_issues: true  # PR에 연결된 이슈를 분석하여 리뷰에 활용할지 여부
   related_issues: false # 연관된 다른 이슈를 찾아서 링크할지 여부
@@ -76,6 +77,21 @@ chat:
 # 지식 베이스 설정
 knowledge_base:
   opt_out: false
+  # AGENTS.md는 기본으로 읽음. playbook 규칙은 위치만 적어서는 읽지 않으므로 직접 지정함(playbook 기본 브랜치에서 읽음)
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - files: "BOAZ-website/engineering-playbook:conventions/ai-usage.md"
+        applyTo: "**"
+      - files: "BOAZ-website/engineering-playbook:conventions/doc-writing.md"
+        applyTo: "**/*.md"
+      - files: "BOAZ-website/engineering-playbook:conventions/doc-style.md"
+        applyTo: "**/*.md"
+      - files: "BOAZ-website/engineering-playbook:products/infra.md"
+        applyTo: "**"
+      # 경보별 기본 심각도와 대응 절차의 기준. 문서가 길어 경보 코드와 운영 절차서에만 적용함
+      - files: "BOAZ-website/engineering-playbook:process/incident.md"
+        applyTo: "modules/obs/**,envs/prod/obs.tf,tests/static/test_alarm_descriptions.py,tests/static/test_discord_notify.py,docs/guides/operations.md,docs/guides/season-runbook.md"
   web_search:
     enabled: true              # Terraform/AWS provider 최신 문서·CVE 등 웹 검색 활용
   learnings:

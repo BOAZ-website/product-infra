@@ -15,7 +15,7 @@ variable "alert_topic_name" {
 }
 
 # 경보 대상 조회용 이름. 자원 ID가 아니라 이름이라 코드에 적음(1-1절 2번 data source 조회)
-# - compute·database 그룹이 import되면 output(instance_ids, db_instance_identifier) 참조로 바꿈(1-1-2절)
+# - 값은 compute·database output으로 받음(1-1-2절)
 variable "ec2_names" {
   description = "EC2 Name 태그 값. 역할 키(ec2_a, ec2_b) → 이름. 경보 대상 조회용"
   type        = map(string)
@@ -43,6 +43,16 @@ variable "health_check_url" {
   validation {
     condition     = startswith(var.health_check_url, "https://")
     error_message = "health_check_url은 https 주소여야 합니다."
+  }
+}
+
+variable "www_base_url" {
+  description = "홈페이지 점검 주소(#271). 끝에 /를 붙이지 않음. 방문자와 같은 경로로 부르도록 www 도메인을 씀"
+  type        = string
+
+  validation {
+    condition     = can(regex("^https://[^/]+$", var.www_base_url))
+    error_message = "www_base_url은 끝에 /가 없는 https 주소여야 합니다."
   }
 }
 
@@ -85,7 +95,7 @@ variable "existing_alarms" {
   description = "import하는 기존 경보. 역할 키 → 경보 설정(현행 값). target은 ec2_names의 키 또는 rds"
   type = map(object({
     name                = string
-    description         = optional(string)
+    description         = string
     target              = string
     namespace           = string
     metric              = string
@@ -104,6 +114,53 @@ variable "existing_alarms" {
     condition     = alltrue([for a in var.existing_alarms : contains(["ec2_a", "ec2_b", "rds"], a.target)])
     error_message = "existing_alarms의 target은 ec2_a, ec2_b, rds 중 하나여야 합니다."
   }
+
+  # 경보 설명은 Discord 메시지의 제목·먼저 볼 것이 됨. 비워 두거나 CloudWatch 상한(1024자)을 넘기면 안 됨(#206)
+  # try: 조건식은 단락 평가가 없어 description이 null이어도 오류 대신 검증 실패로 알림
+  validation {
+    condition     = alltrue([for a in var.existing_alarms : try(length(trimspace(a.description)) > 0 && length(a.description) <= 1024, false)])
+    error_message = "existing_alarms의 description은 비어 있지 않고 1024자 이하여야 합니다."
+  }
+}
+
+variable "dashboard_admin_distribution_id" {
+  description = "운영 대시보드의 admin 5xx 비율 위젯에 쓰는 admin CloudFront 배포 ID. cdn 그룹 import 뒤 output 참조로 바꿈"
+  type        = string
+}
+
+variable "monthly_budget_usd" {
+  description = "월 비용 예산(USD). 시즌 상태에 따라 root에서 정함(#243)"
+  type        = number
+
+  validation {
+    condition     = var.monthly_budget_usd > 0
+    error_message = "monthly_budget_usd는 0보다 커야 합니다."
+  }
+}
+
+variable "cost_anomaly_threshold_usd" {
+  description = "이상 비용 알림을 보낼 이상 1건의 최소 추정 영향 금액(USD)"
+  type        = number
+
+  validation {
+    condition     = var.cost_anomaly_threshold_usd > 0
+    error_message = "cost_anomaly_threshold_usd는 0보다 커야 합니다."
+  }
+}
+
+variable "alb_enabled" {
+  description = "시즌 ALB가 있는지(local.season.alb_enabled). true면 시즌 경보 3개를 만들고 운영 대시보드에 ALB 구역과 시즌 경보를 넣음"
+  type        = bool
+}
+
+variable "alb_arn_suffix" {
+  description = "시즌 ALB ARN 접미사(compute output). 시즌이 아니면 null"
+  type        = string
+}
+
+variable "alb_target_group_arn_suffix" {
+  description = "api 대상 그룹 ARN 접미사(compute output)"
+  type        = string
 }
 
 # 모듈이 쓰는 키만 타입에 적음
