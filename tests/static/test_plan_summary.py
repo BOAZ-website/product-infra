@@ -211,3 +211,23 @@ def test_drift_ignores_only_unreadable_lambda_environment():
     assert status({**old, "environment": [{"variables": {"K": "changed"}}]}) == "drift"
     assert status({"environment": [], "timeout": 20}) == "drift"
     assert status(None, actions=("delete",)) == "drift"
+
+
+def test_drift_ignores_only_rds_restorable_time():
+    """RDS 복원 가능 시각만 바뀐 차이를 빼고, 값이 없어지거나 다른 속성·자원이 바뀌면 drift로 남긴다."""
+    old = {"latest_restorable_time": "2026-12-28T05:31:07Z", "backup_retention_period": 7}
+    new = {**old, "latest_restorable_time": "2026-12-29T06:36:07Z"}
+
+    def rc(after, address="module.database.aws_db_instance.main", actions=("update",)):
+        return {"address": address, "change": {"actions": list(actions), "before": old, "after": after}}
+
+    def status(*changes):
+        return plan_summary.drift_status({"resource_drift": list(changes)})
+
+    assert status(rc(new)) == "clean"
+    assert status(rc({**new, "backup_retention_period": 1})) == "drift"
+    assert status(rc({**old, "latest_restorable_time": None})) == "drift"
+    assert status(rc(new, address="module.other.aws_db_instance.main")) == "drift"
+    assert status(rc(None, actions=("delete",))) == "drift"
+    policy = {"address": "a.b", "change": {"actions": ["update"], "before": {"n": 2}, "after": {"n": 1}}}
+    assert status(rc(new), policy) == "drift"
