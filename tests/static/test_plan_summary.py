@@ -1,6 +1,6 @@
-"""scripts/plan_summary.py 검사 (STA-05). 표준 라이브러리 unittest만 사용.
+"""scripts/plan_summary.py 검사 (STA-05). 일부 테스트가 pytest 기능을 쓰므로 pytest로 실행한다.
 
-  python3 -m unittest discover -s tests/static -v
+  python3 -m pytest tests/static/test_plan_summary.py
 
 공개 저장소 검사(check-sensitive.sh)에 걸리지 않도록 계정 ID·자원 ID·IP 표본은 코드에서 조립한다.
 """
@@ -149,3 +149,65 @@ class SummaryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_drift_mode_summarizes_resource_drift_not_resource_changes(tmp_path):
+    """refresh-only plan은 차이를 resource_drift에 기록하므로 drift 모드가 그 주소를 요약한다."""
+    import json
+    import subprocess
+    import sys
+
+    plan = {
+        "resource_changes": [],
+        "resource_drift": [
+            {
+                "address": "module.compute.aws_instance.ec2_b",
+                "change": {"actions": ["update"], "before": {"instance_state": "stopped"}, "after": {"instance_state": "running"}},
+            }
+        ],
+    }
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    out = subprocess.run(
+        [sys.executable, str(_ROOT / "scripts" / "plan_summary.py"), "drift", str(path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert "module.compute.aws_instance.ec2_b" in out
+    assert "instance_state" in out
+    assert "running" not in out
+
+
+def test_drift_status_ignores_differences_without_drift():
+    """output이 그대로이거나 추가만 되면 정상이고, 그 밖의 차이나 조건 실패는 모두 drift로 본다."""
+    drift_status = plan_summary.drift_status
+    drift = [{"address": "a.b", "change": {"actions": ["update"]}}]
+    added = {"new": {"actions": ["create"]}}
+    same = {"old": {"actions": ["no-op"]}}
+    assert drift_status({}) == "clean"
+    assert drift_status({"output_changes": same}) == "clean"
+    assert drift_status({"output_changes": {**added, **same}, "checks": [{"status": "pass"}]}) == "clean"
+    assert drift_status({"resource_drift": drift, "output_changes": added}) == "drift"
+    assert drift_status({"resource_drift": drift}) == "drift"
+    assert drift_status({"output_changes": {**added, "old": {"actions": ["update"]}}}) == "drift"
+    assert drift_status({"output_changes": {"old": {"actions": ["delete"]}}}) == "drift"
+    assert drift_status({"output_changes": same, "checks": [{"status": "fail"}]}) == "drift"
+
+
+def test_drift_ignores_only_unreadable_lambda_environment():
+    """권한 때문에 빈 값으로 읽힌 Lambda 2개의 environment만 빼고, 다른 차이는 drift로 남긴다."""
+    old = {"environment": [{"variables": {"K": VAL}}], "timeout": 10}
+
+    def status(after, name="discord_notify", actions=("update",)):
+        change = {"actions": list(actions), "before": old, "after": after}
+        rc = {"address": f"module.obs.aws_lambda_function.{name}", "change": change}
+        return plan_summary.drift_status({"resource_drift": [rc]})
+
+    for empty in ([], None, [{"variables": {}}], [{"variables": None}]):
+        assert status({**old, "environment": empty}) == "clean"
+    assert status({**old, "environment": []}, name="health_check") == "clean"
+    assert status({**old, "environment": []}, name="other") == "drift"
+    assert status({**old, "environment": [{"variables": {"K": "changed"}}]}) == "drift"
+    assert status({"environment": [], "timeout": 20}) == "drift"
+    assert status(None, actions=("delete",)) == "drift"

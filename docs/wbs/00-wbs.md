@@ -192,18 +192,18 @@ Phase별 일정(기간·담당·목표·완료 기준)과 Phase별 티켓 순서
 | STO-02 | 관리 대상 외 버킷 확정 | STO | 하루이틀 | STO-01 | 관리 대상 버킷·레코드 | Phase 2 1차 | 예 | 완료(#55·#85, 2026-10-23 확정. 관리 제외 6개, decisions.md "관리 제외 버킷별 사유") |
 | CMP-01 | EC2·EIP 그룹 import | CMP | 2~3주 | SEA-01, IAM-02, NET-01 | EC2-A EIP 처리, EC2-B 제어 방식 | Phase 2 2차 | 예 | 완료(#56, 2026-12-28 apply) |
 | CMP-02 | Target Group·ALB 그룹 import | CMP | 한 주 | CMP-01 | 없음 | Phase 2 2차 | 예 | 완료(#57, 2026-12-28 apply. ALB는 시즌에만 생성) |
-| CMP-03 | EC2-B 재배포 순서 게이트 | CMP | 하루이틀 | CMP-02, DEP-02 | 없음 | Phase 2 2차 | 예 | 진행 중(#58. 남은 일: 동결 뒤로 미룬 EC2-B 사전 점검 CMP-03-02) |
+| CMP-03 | EC2-B 재배포 순서 게이트 | CMP | 하루이틀 | CMP-02, DEP-02 | 없음 | Phase 2 2차 | 예 | 진행 중(#58 완료. 남은 일: 동결 뒤로 미룬 EC2-B 사전 점검 CMP-03-02, #278에서 진행) |
 | RDB-01 | RDS 그룹 import | RDB | 2~3주 | SEA-01, NET-01 | 없음 | Phase 2 2차 | 예 | 완료(#59·#312, 2026-12-28 apply) |
 | CDN-01 | cdn 모듈 작성 | CDN | 한 주 | STO-01 | 없음(admin 포함 여부 해소) | Phase 2 2차 | 예 | 완료(#60) |
 | CDN-02 | CloudFront·Route53·ACM import | CDN | 2~3주 | CDN-01, STO-01(1단계), CMP-02(2단계) | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 완료(#61, 2026-12-28 apply) |
-| CDN-03 | 관리자 CloudFront 보안·SPA 설정 | CDN | 한 주 | CDN-02 1단계 | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 진행 중(#62, 2026-12-28 apply. 남은 일: WAF 결정 기록. 원본 보안 보완은 #316) |
+| CDN-03 | 관리자 CloudFront 보안·SPA 설정 | CDN | 한 주 | CDN-02 1단계 | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 진행 중(#62, 2026-12-28 apply 완료. 남은 일: 관리자 SPA 함수 전환 apply #160, 원본 보안 보완 #316) |
 | DEP-01 | deploy 모듈 작성 | DEP | 하루이틀 | IAM-02(번들 버킷 output만 STO-01) | CodeDeploy 태그 방식(거의 해소) | Phase 2 2차 | 예 | 완료(#63·#81, 모듈 작성) |
 | DEP-02 | CodeDeploy import | DEP | 한 주 | DEP-01 | CodeDeploy 태그 방식(거의 해소) | Phase 2 2차 | 예 | 완료(#64·#82, 2026-10-23 apply. import 2건, 다시 plan No changes) |
 | SEA-01 | 시즌 변수 모델 최소 구현 | SEA | 한 주 | STA-04 | 없음 | Phase 2 준비 | 예 | 완료(#34) |
 | SEA-02 | 시즌 시작(on) 순서 제어 + P4 | SEA | 한 주 | CMP-02, CDN-02, STA-09, STA-11 | 없음 | Phase 4 | 아니오 | 대기 |
 | SEA-03 | 시즌 종료(off) 2단계 apply + P5 | SEA | 한 주 | SEA-02 | 없음 | Phase 4 | 아니오 | 대기 |
 | SEA-04 | 시즌 상태 매핑 테스트 P3 | SEA | 하루이틀 | SEA-01 | 없음 | Phase 4 | 아니오 | 완료(#216) |
-| OPS-01 | 12월 시즌 동결 시행 | OPS | 하루이틀 | STA-09 | 없음 | 운영(12월 동결) | 아니오 | 대기 |
+| OPS-01 | 12월 시즌 동결 시행 | OPS | 하루이틀 | STA-09 | 없음 | 운영(12월 동결) | 아니오 | 완료(2026-12-28 동결 종료) |
 | OPS-02 | 시즌 종료 후 plan 재확인 | OPS | 하루이틀 | OPS-01 | 없음 | 운영(시즌 직후 검증) | 아니오 | 완료(2026-12-28 전체 plan No changes, `docs/records/import-log.md`에 기록) |
 | OPS-03 | 2027-01 앱 릴리스 월 동결 절차 | OPS | 한 주 | OPS-02 | 없음 | 운영(2027-01) | 아니오 | 대기 |
 | OPS-04 | on 리허설 증적 | OPS | 한 주 | STA-13, SEA-02 | 없음 | Phase 5 | 아니오 | 대기 |

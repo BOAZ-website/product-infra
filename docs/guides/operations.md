@@ -71,9 +71,18 @@
 
 - 주기: 주 1회(월요일) + 시즌 시작 전·종료 후 각 1회. STA-12의 "24시간마다"를 4인 팀 규모로 완화함(`docs/wbs/11-sta.md` 반영)
 - 기준 고정: 마지막으로 운영에 apply한 커밋(apply 기록의 SHA)과 운영 변수·백엔드로 실행함. 작업 트리의 미배포 코드나 dev 대기 변경으로 실행하지 않음
-- drift 판정: `terraform plan -refresh-only -detailed-exitcode`로 원격 자원과 state의 차이만 봄(종료 코드 2 = drift). 미배포 구성 변경은 별도 기준으로 비교함: `origin/dev` 최신 커밋의 일반 plan을 따로 실행해 마지막 apply 커밋 이후 머지된 변경을 확인하고 drift로 세지 않음. 고정 커밋의 일반 plan으로 미배포 변경을 판단하지 않음(drift 되돌림이 섞일 수 있음)
-- 방식: 별도 워크플로(schedule + workflow_dispatch). plan 잡과 같은 OIDC 읽기 전용 역할·백엔드·`-lock-timeout=5m`을 쓰고 concurrency 그룹 `terraform-plan-envs-prod`를 공유함. 결과는 `plan_summary.py` 마스킹 요약만 이슈로 올림(라벨로 중복 방지). 구현 전까지는 당번이 같은 기준(고정 커밋, refresh-only)으로 주 1회 수동 점검함
-- plan 실패 처리(종료 코드 1): 인증·잠금·provider 오류 등으로 plan이 실패하면 drift 여부를 판정할 수 없으므로 그 주 점검은 미완료로 봄. 수동 점검에서도 당번이 당일 인프라 담당에게 알리고, 점검 이슈에 실행 시각·고정 커밋 SHA·마스킹한 오류 요약(`plan_summary.py`의 `redact()`를 거친 오류 첫 줄)을 증적으로 남김. 원인을 고친 뒤 같은 기준으로 다시 실행하고, 결과(종료 코드 0 또는 2)를 같은 이슈에 이어 적음
+- drift 판정: `terraform plan -refresh-only -detailed-exitcode`로 원격 자원과 state의 차이만 봄(종료 코드 2 = 차이 있음). 종료 코드 2여도 `resource_drift`가 비어 있고, output이 그대로이거나 새로 추가되기만 했고, 검증 조건 실패가 없으면 drift로 세지 않음(data source가 있으면 변화가 없어도 종료 코드 2가 나옴). obs Lambda 2개(`discord_notify`·`health_check`)의 `environment`만 빈 값으로 나온 차이도 세지 않음. 점검 역할이 이 값을 읽지 못하므로 환경 변수 변경은 이 점검으로 알 수 없고, 관리자 로컬 plan으로 확인함. output 값이 바뀌거나 삭제되면 drift로 봄(관리 밖 파라미터 추가처럼 data source로만 드러나는 변화가 있음). 미배포 구성 변경은 별도 기준으로 비교함: `origin/dev` 최신 커밋의 일반 plan을 따로 실행해 마지막 apply 커밋 이후 머지된 변경을 확인하고 drift로 세지 않음. 고정 커밋의 일반 plan으로 미배포 변경을 판단하지 않음(drift 되돌림이 섞일 수 있음)
+- 방식: 별도 워크플로(schedule + workflow_dispatch). plan 잡과 같은 OIDC 읽기 전용 역할·백엔드·`-lock-timeout=5m`을 씀. concurrency 그룹은 `terraform-drift-envs-prod`로 따로 둠(같은 그룹이면 PR push가 대기 중인 정기 점검을 취소함. state 동시 접근은 state 잠금이 막음). 결과는 `plan_summary.py` 마스킹 요약만 이슈로 올림(라벨로 중복 방지). 구현 전까지는 당번이 같은 기준(고정 커밋, refresh-only)으로 주 1회 수동 점검함
+- plan 실패 처리(종료 코드 1): 인증·잠금·provider 오류 등으로 plan이 실패하면 drift 여부를 판정할 수 없으므로 그 주 점검은 미완료로 봄. 수동 점검에서도 당번이 당일 인프라 담당에게 알리고, 점검 이슈에 실행 시각·고정 커밋 SHA·마스킹한 오류 요약(`plan_summary.py`의 `redact()`를 거친 오류 첫 줄)을 증적으로 남김. 원인을 고친 뒤 같은 기준으로 다시 실행하고, 결과(drift 없음 또는 drift)를 같은 이슈에 이어 적음
+- 기준 커밋 갱신: `envs/prod` apply를 마치면 apply를 실행한 사람이 저장소 변수 `LAST_APPLIED_SHA`를 그 apply 커밋으로 바꿈
+  - 시점: apply 뒤 "No changes"를 확인한 직후. 여러 그룹을 이어서 apply하면 마지막 그룹까지 마친 뒤 한 번 바꿈
+  - 조건: `-target` 없는 전체 plan에 아직 apply하지 않은 import·주소 이동(`moved`)이 없어야 함. 남아 있으면 자원이 같아도 drift로 나옴
+  - 명령: `gh variable set LAST_APPLIED_SHA --body <apply 커밋 SHA>`. `scripts/apply-group.sh`가 끝에 SHA를 채워 출력함. 그 밖의 경로로 apply했으면 apply한 커밋의 SHA로 직접 실행함
+  - 되돌림 방지: 바꾸기 전에 현재 값을 보고, 다른 사람이 더 나중 커밋으로 이미 바꿨으면 그대로 둠
+  - 확인: apply를 확인하는 사람이 `gh variable get LAST_APPLIED_SHA` 결과가 마지막 apply 커밋과 같은지 봄
+  - apply가 중간에 실패했거나 "No changes"가 아니면 바꾸지 않음. 원인을 고쳐 다시 apply할 때까지 그 사이의 점검 결과는 쓰지 않음
+  - `bootstrap` apply는 점검 대상이 아니므로 바꾸지 않음
+- apply와 겹친 점검: 점검이 대기하는 동안 다른 apply가 state를 갱신하면, 점검은 시작 때의 기준 커밋으로 새 state를 읽게 되어 결과를 믿을 수 없음. 점검 실행 시간대에 apply가 끝났으면 그 점검 결과는 쓰지 않고, `LAST_APPLIED_SHA`를 새 apply 커밋으로 갱신한 뒤 다시 실행함. 수동 실행(`workflow_dispatch`)으로 다시 돌릴 때는 입력 `apply_ref`를 비우거나 새 apply 커밋 SHA로 지정함(`apply_ref`가 변수보다 우선하므로 이전 값을 그대로 두면 이전 기준으로 다시 점검함)
 - drift 처리: 당번 엔지니어가 영업일 2일 안에 판정하고 5일 안에 종결함. 콘솔 선조치 건은 사후 PR로 코드에 반영함. 원인 불명이면 CloudTrail 확인 후 코드 수용 또는 콘솔 되돌림(일반 PR → `Apply Ready` → 재plan·게이트 → apply). 보호 자원 delete·replace는 PM + apply 권한자 2인 승인 전 apply 금지
 
 ## 5. state 잠금 고착 해제 (C)

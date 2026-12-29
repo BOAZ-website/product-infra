@@ -58,6 +58,8 @@ secret 값·RDS password·복호화된 SSM 값은 어떤 필드에도 기록하�
 
 평시 모델 실측 검증 완료(OPS-02-02, 2026-12-28): 9개 그룹을 모두 apply한 뒤 `envs/prod` 전체 plan(`-target` 없음)이 No changes임을 확인했습니다. `scripts/check_import_convergence.py --require-all-groups --post-apply` 통과(#210)
 
+bootstrap 계정 보안 자원(#241, #286): 콘솔 비밀번호 정책, EBS 기본 암호화, CloudTrail과 로그 버킷, 보관 버킷을 `bootstrap/` state로 import했습니다. 2026-12-29 apply(`dev` 2cfa66e): import 14, update 3(CloudTrail·로그 버킷·보관 버킷의 공통 태그 4개 추가), create·replace·delete·forget 0, 다시 plan No changes. 직후 CloudTrail 기록 상태가 정상임을 확인했습니다
+
 ## 관리 제외 / 미확정 (조사 기준)
 
 | 대상 | 분류 | 사유 |
