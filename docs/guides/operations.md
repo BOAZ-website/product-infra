@@ -25,7 +25,7 @@
 
 - `Apply Ready`는 `ci.yml`의 `apply-ready` 잡. `pull_request`(base dev·main)에서만 실행되고, sensitive·gitleaks·fmt·validate·tflint·python-tests·plan이 모두 성공해야 통과합니다. plan 잡의 안전 게이트가 보호 자원(RDS, S3, CloudFront) 삭제·교체를 막습니다. `terraform apply`는 실행하지 않으며 apply는 관리자가 따로 실행합니다
 - `ci.yml`에서 `Apply Ready`를 조건부로 건너뛰게 바꾸지 않습니다(건너뛴 필수 검사는 통과로 처리됩니다)
-- 승인 수는 0명에서 1명으로 늘어납니다
+- 승인 수는 0명에서 1명으로 늘었습니다
 - 룰셋을 켜고 클래식 보호를 지우기 전 확인할 3가지
   1. plan 게이트 룰셋 우회 주체 없음
   2. `Apply Ready` 미통과 PR은 `master`도 머지 불가
@@ -69,10 +69,10 @@
 
 ## 4. drift 점검 (B)
 
-- 주기: 주 1회(월요일) + 시즌 시작 전·종료 후 각 1회. STA-12의 "24시간마다"를 4인 팀 규모로 완화합니다(`docs/wbs/11-sta.md` 반영)
+- 주기: 주 1회(월요일) + 시즌 시작 전·종료 후 각 1회. STA-12의 "24시간마다"를 4인 팀 규모로 완화했습니다(`docs/wbs/11-sta.md` 반영)
 - 기준 고정: 마지막으로 운영에 apply한 커밋(apply 기록의 SHA)과 운영 변수·백엔드로 실행합니다. 작업 트리의 미배포 코드나 dev 대기 변경으로 실행하지 않습니다
 - drift 판정: `terraform plan -refresh-only -detailed-exitcode`로 원격 자원과 state의 차이만 봅니다(종료 코드 2 = 차이 있음). 종료 코드 2여도 `resource_drift`가 비어 있고, output이 그대로이거나 새로 추가되기만 했고, 검증 조건 실패가 없으면 drift로 세지 않습니다(data source가 있으면 변화가 없어도 종료 코드 2가 나옵니다). obs Lambda 2개(`discord_notify`·`health_check`)의 `environment`만 빈 값으로 나온 차이도 세지 않습니다. 점검 역할이 이 값을 읽지 못하므로 환경 변수 변경은 이 점검으로 알 수 없고, 관리자 로컬 plan으로 확인합니다. 운영 RDS(`module.database.aws_db_instance.main`)의 update에서 `latest_restorable_time`만 바뀌고 바뀐 값이 비어 있지 않은 차이도 세지 않습니다(RDS가 계속 올리는 값입니다). 값이 사라지거나 다른 속성·다른 RDS가 바뀌면 drift로 봅니다. output 값이 바뀌거나 삭제되면 drift로 봅니다(관리 밖 파라미터 추가처럼 data source로만 드러나는 변화가 있습니다). 미배포 구성 변경은 별도 기준으로 비교합니다: `origin/dev` 최신 커밋의 일반 plan을 따로 실행해 마지막 apply 커밋 이후 머지된 변경을 확인하고 drift로 세지 않습니다. 고정 커밋의 일반 plan으로 미배포 변경을 판단하지 않습니다(drift 되돌림이 섞일 수 있습니다)
-- 방식: 별도 워크플로(schedule + workflow_dispatch). plan 잡과 같은 OIDC 읽기 전용 역할·백엔드·`-lock-timeout=5m`을 씁니다. concurrency 그룹은 `terraform-drift-envs-prod`로 따로 둡니다(같은 그룹이면 PR push가 대기 중인 정기 점검을 취소합니다. state 동시 접근은 state 잠금이 막습니다). 결과는 `plan_summary.py` 마스킹 요약만 이슈로 올립니다(라벨로 중복 방지). 구현 전까지는 당번이 같은 기준(고정 커밋, refresh-only)으로 주 1회 수동 점검합니다
+- 방식: 별도 워크플로(schedule + workflow_dispatch). plan 잡과 같은 OIDC 읽기 전용 역할·백엔드·`-lock-timeout=5m`을 씁니다. concurrency 그룹은 `terraform-drift-envs-prod`로 따로 둡니다(같은 그룹이면 PR push가 대기 중인 정기 점검을 취소합니다. state 동시 접근은 state 잠금이 막습니다). 결과는 `plan_summary.py` 마스킹 요약만 이슈로 올립니다(라벨로 중복 방지). 2026-12-29부터 `.github/workflows/drift.yml`로 점검합니다
 - plan 실패 처리(종료 코드 1): 인증·잠금·provider 오류 등으로 plan이 실패하면 drift 여부를 판정할 수 없으므로 그 주 점검은 미완료로 봅니다. 수동 점검에서도 당번이 당일 인프라 담당에게 알리고, 점검 이슈에 실행 시각·고정 커밋 SHA·마스킹한 오류 요약(`plan_summary.py`의 `redact()`를 거친 오류 첫 줄)을 증적으로 남깁니다. 원인을 고친 뒤 같은 기준으로 다시 실행하고, 결과(drift 없음 또는 drift)를 같은 이슈에 이어 적습니다
 - state 맞추기: `envs/prod` apply 직후에는 AWS가 채운 값(배포 상태, 빈 값 표기, 따로 붙인 버킷·SNS 정책)이 state에 없어 drift로 나옵니다. 마지막 그룹의 apply 뒤 한 번 맞춥니다
   - 목록 만들기: `terraform -chdir=envs/prod plan -refresh-only -out=<파일>`. plan 파일과 JSON에는 민감한 값이 들어갈 수 있으므로 저장소 밖의 절대 경로에 만들고, 적용하거나 중단한 뒤 지웁니다
@@ -132,7 +132,7 @@
 ## 7. RDS 여유 메모리 경보 대응
 
 - 경보: `boaz-prod-db-Low-FreeableMemory`, FreeableMemory 평균 60MiB 미만 300초 3회 연속, 지표 누락도 위반으로 봅니다(`treat_missing_data = "breaching"`, `envs/prod/obs.tf`). 임계값과 DB 용량 결정은 `docs/records/decisions.md` "2026-12 RDS 여유 메모리 재발 대응" 행
-- 적용 전후 구분: 위 설정은 2026-12-29 이후 apply부터 운영에 반영됩니다. 그 전이거나 반영 여부가 불확실하면 콘솔(읽기 전용)에서 경보의 임계값과 누락 처리를 먼저 확인합니다. 아직 이전 설정(80MiB, 누락은 위반으로 보지 않는 설정)이면 아래 표의 60MiB를 80MiB로 읽고, 경보가 누락을 잡지 못하므로 누락 행은 데이터 포인트를 직접 조회해 적용합니다
+- 적용 여부: 위 설정은 2026-12-28 obs apply(#322)로 운영에 반영했습니다. 반영 여부가 불확실하면 콘솔(읽기 전용)에서 경보의 임계값과 누락 처리를 먼저 확인합니다. 아직 이전 설정(80MiB, 누락은 위반으로 보지 않는 설정)이면 아래 표의 60MiB를 80MiB로 읽고, 경보가 누락을 잡지 못하므로 누락 행은 데이터 포인트를 직접 조회해 적용합니다
 - 경보가 울리면 engineering-playbook `process/incident.md`를 따릅니다. 경보만 울리고 서비스 영향이 없어도 심각도 낮음이며 주관 이슈를 만듭니다
 - 확인 지표(CloudWatch 읽기 전용, 5분 주기): FreeableMemory Average(경보 판정 기준)·Minimum, SwapUsage Maximum, DatabaseConnections Maximum, CPUCreditBalance Minimum, CPUUtilization Maximum. 앱 서버 대수(시즌에는 2대)와 ALB 5xx·응답 시간도 함께 봅니다
 - 판단과 조치
