@@ -47,6 +47,7 @@
 | CI가 돌 수 없는 장애 | 우회하지 않습니다. CI를 고치거나 재실행합니다. 재실행은 PR의 실패한 실행을 Actions 화면에서 전체 다시 실행(Re-run all jobs)하거나 PR 이벤트를 다시 일으킵니다(빈 커밋 push 또는 PR 닫았다 다시 열기). `workflow_dispatch`는 `pull_request` 조건이 아니라 PR의 `Apply Ready`를 다시 만들지 못하며, 실패한 잡만 재실행하는 방식은 쓰지 않습니다. 복구 완료 기준은 대상 PR의 필수 검사 통과입니다. 급한 복구는 콘솔·런북으로 먼저 합니다. 이 경우 동결 기간에도 사후 PR 기한은 CI 복구 뒤 24시간입니다. 장애 이슈에 콘솔 변경 목록(자원, 변경 내용, 담당, 시각)을 바로 기록하고, 사후 PR이 머지되기 전에는 이슈를 닫지 않습니다. 이 예외는 이 행에만 정의하고 다른 문서는 여기를 참조합니다 |
 
 - apply 기준 브랜치는 dev(`scripts/apply-group.sh`). 머지 뒤 관리자가 dev에서 apply합니다
+- 승인 후 apply workflow를 켠 뒤에는 `iam`·`obs`·`database`를 뺀 그룹을 workflow로 apply합니다. 실행 방법과 관리자가 직접 apply하는 예외는 `docs/wbs/11-sta.md` STA-11을 따릅니다
 - apply 직전 재plan과 `plan_gate.py`가 필수이며 저장한 plan만 적용합니다
 - 보호 자원 delete·replace가 plan에 나오면 승인 없이 apply하지 않습니다
 
