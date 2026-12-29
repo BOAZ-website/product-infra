@@ -8,7 +8,7 @@
 - 대상 독자: Phase 2 그룹 담당 팀원(Terraform 처음 쓰는 팀원 포함), PR 리뷰어, apply를 실행하는 관리자
 - 적용 티켓: OBS-01(신규 생성), NET-01, IAM-02, IAM-03, STO-01, CMP-01, CMP-02, RDB-01, CDN-01·CDN-02·CDN-03, DEP-01·DEP-02
 - 각 명세서(`docs/wbs/2x-*.md`)에는 그 그룹에만 해당하는 항목만 있습니다. 이 문서의 절차는 모든 그룹이 따릅니다
-- 예외는 네 가지뿐입니다: obs는 기존 자원 import 없이 새로 만들고, CDN-02와 RDB-01은 import와 함께 정해진 update가 나오며, CDN-03은 import된 자원의 설정을 바꿉니다(3절 완료 기준 참조)
+- 예외는 네 가지뿐입니다: obs는 기존 자원 import 없이 새로 만들고 CDN-02와 RDB-01은 import와 함께 정해진 update가 나오며 CDN-03은 import된 자원의 설정을 바꿉니다(3절 완료 기준 참조)
 - GitHub 이슈 본문의 체크리스트는 완료 조건입니다. 구현 순서는 3절, 코드 모양은 1-0-2절 예시가 기준입니다
 
 용어
@@ -40,7 +40,7 @@
 | 착수 선언 | 그룹 담당 | `import-log.md` 상태 `작업 중`(import-log.md만 고치는 PR), 브랜치 생성 | import-log 행 |
 | 재조사 | 그룹 담당 | 그 그룹 자원만 AWS CLI 읽기 명령으로 다시 조사(부록 A-4), 새 그룹 값 키 요청 | `inventory.md` 갱신 |
 | 코드 작성·plan | 그룹 담당 | 모듈·import 블록 작성, 로컬 plan에서 차이 0건 | 그룹 파일 |
-| PR·리뷰 | 그룹 담당·리뷰어 | PR CI plan 코멘트 확인, 5절 체크리스트 확인, 리뷰어에게 리뷰 요청 | `Apply Ready` 통과(승인은 강제하지 않고, 리뷰 요청은 규칙으로 유지합니다) |
+| PR·리뷰 | 그룹 담당·리뷰어 | PR CI plan 코멘트 확인, 5절 체크리스트 확인, 리뷰어에게 리뷰 요청 | `Apply Ready` 통과(승인은 강제하지 않고 리뷰 요청은 규칙으로 유지합니다) |
 | 머지·apply | 관리자 | `apply 중` 기록 → 머지 → `dev`에서 `scripts/apply-group.sh` 실행(plan → 로컬 게이트 → apply → No changes 확인 → 이슈 코멘트) | state 등록 |
 | 최종 확인·기록 | 관리자·그룹 담당 | `dev`에서 plan "No changes", import-log `완료`(import-log.md만 고치는 PR) | import-log 행 |
 
