@@ -404,7 +404,7 @@ systemctl show boaz.service -p ActiveEnterTimestamp
 
 1. 진행 중인 배포가 없는지 로컬 셸에서 확인합니다. 9-6의 4번 `list-deployments` 명령의 출력이 비어 있어야 합니다
 2. 서버 B가 중지 상태인지 확인합니다(시즌에는 10-4를 따릅니다)
-3. 서버 A에서 패키지 설치가 없는지 확인합니다. `systemctl is-active apt-daily.service apt-daily-upgrade.service`가 둘 다 `inactive`이고 `sudo lsof /var/lib/dpkg/lock-frontend` 출력이 비어 있어야 합니다
+3. 서버 A에서 패키지 설치가 없는지 확인합니다. `systemctl is-active apt-daily.service apt-daily-upgrade.service`가 둘 다 `inactive`여야 합니다
 4. `systemctl is-enabled boaz.service`가 `enabled`인지 확인합니다
 5. 알림 채널에 재부팅 시각을 미리 알립니다. 경보는 끄지 않습니다
 6. 서버 A에서 `sudo systemctl reboot`를 실행합니다
