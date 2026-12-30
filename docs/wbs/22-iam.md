@@ -28,6 +28,8 @@
 | IAM-01-03 | 새 롤·정책 내용을 decisions.md·Import_Log에 기록 | 문서에 신뢰 조건·허용 동작·대상 자원 기록 존재 |
 | IAM-01-04 | 변경 직후 IAM 자원만 CLI로 다시 조사해 inventory 갱신 | inventory IAM 절 갱신 시점이 변경 이후 |
 
+현재 이 롤은 28기 서류 평가 앱(frontend_recruiting_admin)의 배포도 허용합니다(#134). 신뢰 조건은 두 저장소의 `production` environment입니다. 서류 평가 앱의 조건은 관리자 콘솔 배포 워크플로를 붙이기 전에 지웁니다.
+
 ## IAM-02 IAM 롤·정책 그룹 import
 
 **목적:** iam 모듈을 작성하고 롤·정책을 import해 plan "No changes"를 확인합니다.
