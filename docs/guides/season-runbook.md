@@ -143,6 +143,7 @@ ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute &&
   scripts/apply-group.sh obs
 ```
 
+- 승인 후 apply workflow를 켠 뒤에도 이 단계는 위 명령으로 관리자가 로컬에서 apply합니다. workflow의 apply 역할에는 ALB·listener 생성 권한이 없고, `database`와 `obs`는 workflow 대상이 아닙니다(`docs/wbs/11-sta.md` STA-11)
 - compute plan에서 예상하는 변경: ALB, listener, EC2-B 등록 생성. EC2-B 전원과 `app` 태그는 1단계에서 이미 맞춰져 변경이 없습니다
 - database plan에서 예상하는 변경: Multi-AZ 켜기. `apply_immediately`라 유지보수 창을 기다리지 않고 apply 즉시 바뀝니다
 - `compute`를 `obs`보다 먼저 apply하는 이유: `obs`가 새 ALB의 정보를 받아 시즌 경보 3개(6-2)와 대시보드 ALB 구역을 만듭니다. `obs`를 먼저 실행하면 plan에 ALB 생성이 섞여 `apply-group.sh`가 멈춥니다
@@ -171,6 +172,8 @@ aws cloudwatch describe-alarms --query 'MetricAlarms[].AlarmName' \
 ```bash
 ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh cdn
 ```
+
+- 승인 후 apply workflow를 켠 뒤에는 위 명령 대신 workflow에서 `cdn` 그룹을 `allow_frozen_group`을 켜고 실행합니다(`operations.md` 2절)
 
 - 대상이나 포트가 다르거나 한 대라도 `healthy`가 아니면 시간 초과 시 exit 1을 반환합니다. 조회 실패는 exit 2를 반환합니다. 두 경우 모두 origin 교체를 중단합니다
 
