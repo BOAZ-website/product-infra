@@ -132,7 +132,7 @@ python3 scripts/check_ec2b_redeploy.py
 ```bash
 aws cloudwatch describe-alarms --query 'MetricAlarms[].AlarmName' \
   --alarm-names boaz-prod-alb-healthy-hosts-low boaz-prod-alb-5xx-count boaz-prod-ec2-b-agent-data-missing
-aws rds describe-db-instances --query 'DBInstances[].PendingModifiedValues'
+aws rds describe-db-instances --query 'DBInstances[0].PendingModifiedValues'
 ```
 
 - 확인이 끝나면 아래 명령을 한 번에 실행합니다. 앞 그룹이 실패하거나 취소되면 다음 그룹은 실행되지 않습니다. 이때는 원인을 해결하고 멈춘 그룹부터 다시 실행하며, 세 그룹이 모두 끝나기 전에는 5단계로 넘어가지 않습니다
@@ -282,6 +282,6 @@ ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute <이슈 번호> &&
 
 ### 7-1. 멈춤과 되돌리기
 
-- ALB를 지우기 전: `api_origin = "alb"` PR을 머지하고 `cdn`을 apply해 되돌립니다(5절 확인 뒤). `season_capacity = "off"` PR을 이미 머지했으면 `on`으로 되돌리는 PR을 먼저 머지합니다. `off`에서는 `alb`를 쓸 수 없습니다
+- 5단계의 `compute` apply를 시작하기 전: `api_origin = "alb"` PR을 머지하고 `cdn`을 apply해 되돌립니다(5절 확인 뒤). `season_capacity = "off"` PR을 이미 머지했으면 `on`으로 되돌리는 PR을 먼저 머지합니다. `off`에서는 `alb`를 쓸 수 없습니다
 - `compute` apply가 중간에 실패하면 원인을 해결하고 다시 실행합니다
-- 시즌을 유지하기로 하면 `season_capacity = "on"`만 apply하지 않고, EC2-B 기동·재배포·게이트를 포함한 0~5절의 시작 절차를 따릅니다. ALB를 지운 뒤에는 시작 절차를 처음부터 합니다
+- `compute` apply를 시작한 뒤 시즌을 유지하기로 하면 `season_capacity = "on"`만 apply하지 않습니다. listener나 EC2-B 등록이 이미 지워졌을 수 있으므로 EC2-B 기동·재배포·게이트를 포함한 0~5절의 시작 절차를 처음부터 합니다
