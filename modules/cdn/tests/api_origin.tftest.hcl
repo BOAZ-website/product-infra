@@ -94,8 +94,11 @@ run "cdn_api_origin_is_ec2_a" {
   }
   assert {
     condition = (
-      strcontains(aws_cloudfront_response_headers_policy.static.security_headers_config[0].content_security_policy[0].content_security_policy, "sandbox") &&
-      length(aws_cloudfront_response_headers_policy.static.security_headers_config[0].content_type_options) == 1
+      contains([
+        for d in split(";", aws_cloudfront_response_headers_policy.static.security_headers_config[0].content_security_policy[0].content_security_policy) : trimspace(d)
+      ], "sandbox") &&
+      aws_cloudfront_response_headers_policy.static.security_headers_config[0].content_security_policy[0].override == true &&
+      aws_cloudfront_response_headers_policy.static.security_headers_config[0].content_type_options[0].override == true
     )
     error_message = "static 응답 헤더 정책에 CSP sandbox와 nosniff가 있어야 합니다(#245)."
   }
