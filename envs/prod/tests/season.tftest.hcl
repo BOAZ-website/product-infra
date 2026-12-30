@@ -35,7 +35,7 @@ mock_provider "aws" {
           # CIDR 형식이 필요해 사설 대역 값을 씀(공인 IP 금지)
           ssh_allowed_cidrs = { ops_1 = "10.255.0.1/32" }
         }
-        storage = { frontend_distribution_ids = { www = "fake-www", admin = "fake-admin" } }
+        storage = { frontend_distribution_ids = { www = "fake-www", admin = "fake-admin" }, archive_distribution_id = "fake-archive" }
         compute = {
           instance_ids       = { ec2_a = "fake-ec2-a", ec2_b = "fake-ec2-b" }
           eip_allocation_id  = "fake-eip-alloc"
