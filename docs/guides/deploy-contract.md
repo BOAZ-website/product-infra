@@ -57,8 +57,8 @@ backend 행은 backend `main`의 `.github/workflows/cd.yml`(job `deploy`)이 기
 
 - 검사는 코드의 문자열만 비교합니다. 양쪽 PR을 머지해 검사가 통과해도 apply 전이면 AWS에는 옛 값이 남아 있습니다.
 - backend 값은 어느 쪽을 먼저 머지해도 다른 쪽이 따라올 때까지 검사가 실패합니다. backend `main` 머지는 운영 배포입니다.
-- CodeDeploy 이름과 번들 버킷은 시즌 전환 스크립트가 읽는 SSM 값이기도 합니다. 이 값은 `envs/prod/params.tf`가 관리하므로 해당 그룹과 `params` 그룹을 각각 apply합니다.
-- `season-up.sh`는 마지막으로 성공한 배포를 찾아 다시 실행합니다. CodeDeploy 이름을 바꿨다면 새 이름으로 배포가 성공한 것을 확인한 뒤 실행합니다. 번들 버킷을 바꿨다면 그때까지 옛 버킷을 남겨 둡니다.
+- CodeDeploy 이름과 번들 버킷은 SSM에도 값이 있습니다. 이 값은 `envs/prod/params.tf`가 관리하므로 해당 그룹과 `params` 그룹을 각각 apply합니다. 시즌 전환 스크립트 `season-up.sh`는 CodeDeploy 이름을 SSM에서 읽지만 번들 버킷은 SSM에서 읽지 않습니다.
+- `season-up.sh`는 마지막으로 성공한 배포를 찾아 그 배포가 쓴 번들 버킷과 키로 다시 배포합니다. CodeDeploy 이름을 바꿨다면 새 이름으로 배포가 성공한 것을 확인한 뒤 실행합니다. 번들 버킷을 바꿨다면 그때까지 옛 버킷을 남겨 둡니다.
 - 코드를 되돌려도 AWS와 SSM 값은 돌아오지 않습니다. 같은 그룹을 다시 apply해야 합니다.
 
 ### 함께 고칠 곳
