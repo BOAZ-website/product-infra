@@ -776,10 +776,10 @@ git fetch origin +refs/heads/dev:refs/remotes/origin/dev && git switch dev && gi
 AWS_PROFILE=boaz scripts/apply-group.sh iam 51   # <그룹> <이슈 번호>
 ```
 
-- `compute`·`database`·`cdn`은 스크립트의 동결 그룹이라 `ALLOW_FROZEN_GROUP=1`을 붙여야 실행됩니다. 시즌 중(season-up부터 동결 종료 전까지)에는 붙이지 않습니다. 시즌 전환 스크립트가 바꾼 자원을 apply가 되돌립니다
+- `compute`·`database`·`cdn`은 스크립트의 동결 그룹이라 `ALLOW_FROZEN_GROUP=1`을 붙여야 실행됩니다. 동결 기간(동결 시작일부터 종료일까지)에는 붙이지 않습니다. 예외는 `docs/guides/operations.md` 3절을 따릅니다. 시즌 전환 스크립트가 바꾼 자원을 apply가 되돌립니다
 
 ```bash
-ALLOW_FROZEN_GROUP=1 AWS_PROFILE=boaz scripts/apply-group.sh cdn 62   # 동결 그룹, 시즌 중 사용 금지
+ALLOW_FROZEN_GROUP=1 AWS_PROFILE=boaz scripts/apply-group.sh cdn 62   # 동결 그룹, 동결 기간 사용 금지
 ```
 
 - 순서: `dev` 최신 커밋 확인 → `-target=module.<그룹>` plan 파일 생성 → 로컬 게이트 → 요약 출력 → `yes` 입력 → 같은 plan 파일로 apply → 다시 plan해 "No changes" 확인 → 요약을 그룹 이슈와 apply한 PR(`dev` 최신 커밋을 머지한 PR, 직접 push면 건너뜁니다)에 코멘트
