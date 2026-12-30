@@ -200,13 +200,26 @@ def test_P4_runbook_orders_redeploy_gate_apply_health_and_origin():
     assert "python3 scripts/check_ec2b_redeploy.py" in _commands(body[3]).splitlines()
     assert re.search(r"^.*통과\(exit 0\)한 경우에만 4단계", body[3], flags=re.M)
     assert re.match(r"## 4\. .*`season_capacity = on` apply", body[4])
-    applies = re.findall(r"scripts/apply-group\.sh (\w+)$", _commands(body[4]) + "\n" + _commands(body[5]), flags=re.M)
-    assert applies == ["compute", "database", "obs", "cdn"]
-    for group in ("compute", "database", "cdn"):
-        assert f"ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh {group}" in _commands(body[4] + body[5])
+    # 앞 그룹이 실패하거나 취소되면 다음 그룹이 실행되지 않게 &&로 이음
+    chain = (
+        "ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute &&\n"
+        "ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh database &&\n"
+        "scripts/apply-group.sh obs"
+    )
+    assert chain in _commands(body[4])
+    assert _commands(body[4]).count("apply-group.sh") == 3
+    assert "PendingModifiedValues" in _commands(body[4]).split(chain)[0]
+    assert re.search(r"RDS에 대기 중인 변경: 결과가 `\{\}`가 아니면 apply하지 않습니다", body[4])
+    assert _commands(body[5]).splitlines()[-1] == "ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh cdn"
     assert "python3 scripts/check_ec2b_redeploy.py --wait-target-health" in _commands(body[5]).splitlines()
-    switch = re.search(r"^- 통과\(exit 0\)한 경우에만 `api_origin`을 `alb`로", body[5], flags=re.M)
-    assert switch and body[5].index("--wait-target-health") < switch.start()
+    switch = re.search(
+        r"^- 대상 상태 확인이 통과\(exit 0\)하고 RDS·경보도 기대 값과 같은 경우에만 `api_origin`을 `alb`로", body[5], flags=re.M
+    )
+    assert switch
+    before_switch = _commands(body[5][: switch.start()])
+    for check in ("--wait-target-health", "MultiAZ", "boaz-prod-alb-healthy-hosts-low", "boaz-prod-alb-5xx-count", "boaz-prod-ec2-b-agent-data-missing"):
+        assert check in before_switch
+    assert "하나라도 다르면 origin 교체를 중단" in body[5]
 
 
 def test_P4_runbook_separates_cli_steps_from_apply_and_forbids_apply_between():

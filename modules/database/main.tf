@@ -37,6 +37,7 @@ resource "aws_db_parameter_group" "main" {
 # - password 인자는 쓰지 않음. 비밀번호는 Terraform이 관리하지 않음(RDB-01-02)
 # - apply_immediately = true: 시즌 전환의 Multi-AZ 변경이 유지보수 창까지 미뤄지지 않게 함
 #   영향: 인스턴스 사양 등 다른 RDS 변경도 apply 즉시 적용됨. 재시작이 필요한 변경은 바로 중단이 생길 수 있음
+#   RDS에 대기 중인 변경은 plan에 나오지 않지만 함께 적용됨. apply 전에 PendingModifiedValues가 비어 있는지 확인함(season-runbook.md 4절)
 # - IAM 데이터베이스 인증은 켜지 않음(Trivy AWS-0176 예외): 현행 값이 꺼짐이고, 켜는 것은 import 범위 밖의 설정 변경임
 #trivy:ignore:AWS-0176
 resource "aws_db_instance" "main" {

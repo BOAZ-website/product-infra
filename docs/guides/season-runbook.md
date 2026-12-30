@@ -125,14 +125,22 @@ python3 scripts/check_ec2b_redeploy.py
 ## 4. Target Group 등록(`season_capacity = on` apply)
 
 - `envs/prod/season.auto.tfvars`의 `season_capacity`를 `on`으로 바꾸는 PR을 머지한 뒤 관리자가 `compute` → `database` → `obs` 순서로 apply합니다
-- 첫 `on` apply 전에 같은 이름의 콘솔 경보가 없는지 확인합니다. 남아 있으면 obs apply가 덮어쓰므로 설정을 기록하고 진행 여부를 정합니다. 결과가 `[]`이면 없는 것입니다
+- apply 전에 아래 두 가지를 확인합니다
+  - 같은 이름의 콘솔 경보: 결과가 `[]`이면 없는 것입니다. 남아 있으면 obs apply가 덮어쓰므로 설정을 기록하고 진행 여부를 정합니다
+  - RDS에 대기 중인 변경: 결과가 `{}`가 아니면 apply하지 않습니다. 대기 중인 변경은 plan에 나오지 않지만 database apply 때 함께 적용되어 DB가 재시작될 수 있습니다. 시즌 전환이 아닌 database apply 전에도 확인합니다
 
 ```bash
 aws cloudwatch describe-alarms --query 'MetricAlarms[].AlarmName' \
   --alarm-names boaz-prod-alb-healthy-hosts-low boaz-prod-alb-5xx-count boaz-prod-ec2-b-agent-data-missing
-ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute
-ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh database
-scripts/apply-group.sh obs
+aws rds describe-db-instances --query 'DBInstances[].PendingModifiedValues'
+```
+
+- 확인이 끝나면 아래 명령을 한 번에 실행합니다. 앞 그룹이 실패하거나 취소되면 다음 그룹은 실행되지 않습니다. 이때는 원인을 해결하고 멈춘 그룹부터 다시 실행하며, 세 그룹이 모두 끝나기 전에는 5단계로 넘어가지 않습니다
+
+```bash
+ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute &&
+  ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh database &&
+  scripts/apply-group.sh obs
 ```
 
 - compute plan에서 예상하는 변경: ALB, listener, EC2-B 등록 생성. EC2-B 전원과 `app` 태그는 1단계에서 이미 맞춰져 변경이 없습니다
@@ -149,7 +157,16 @@ scripts/apply-group.sh obs
 python3 scripts/check_ec2b_redeploy.py --wait-target-health
 ```
 
-- 통과(exit 0)한 경우에만 `api_origin`을 `alb`로 바꾸는 별도 PR을 머지하고 관리자가 cdn을 apply합니다
+RDS Multi-AZ와 시즌 경보도 확인합니다. 4단계의 database나 obs apply가 빠져도 대상 상태는 `healthy`로 나오기 때문입니다
+
+```bash
+aws rds describe-db-instances --query 'DBInstances[].[DBInstanceStatus,MultiAZ,PendingModifiedValues]'
+aws cloudwatch describe-alarms --query 'MetricAlarms[].AlarmName' \
+  --alarm-names boaz-prod-alb-healthy-hosts-low boaz-prod-alb-5xx-count boaz-prod-ec2-b-agent-data-missing
+```
+
+- 기대 값: RDS는 `available`, `true`, `{}`이고 경보는 3개 이름이 모두 나옵니다. 하나라도 다르면 origin 교체를 중단하고 4단계를 다시 확인합니다
+- 대상 상태 확인이 통과(exit 0)하고 RDS·경보도 기대 값과 같은 경우에만 `api_origin`을 `alb`로 바꾸는 별도 PR을 머지하고 관리자가 cdn을 apply합니다
 
 ```bash
 ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh cdn
