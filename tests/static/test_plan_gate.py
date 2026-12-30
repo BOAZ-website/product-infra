@@ -207,6 +207,16 @@ def test_G4_season_alb_exception_is_narrow(p):
     assert rules(plan_gate.evaluate(p)) == ["G4"]
 
 
+@pytest.mark.parametrize("workflow,expected", [("Terraform Apply (Approved)", ["G4"]), ("CI", []), (None, [])])
+def test_G4_season_off_exception_is_not_given_in_apply_workflow(monkeypatch, workflow, expected):
+    # apply workflow에는 CloudFront 확인이 없어 예외를 주지 않음. PR plan 검사(CI)와 로컬은 통과
+    if workflow is None:
+        monkeypatch.delenv("GITHUB_WORKFLOW", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_WORKFLOW", workflow)
+    assert rules(plan_gate.evaluate(season_plan(season_alb()))) == expected
+
+
 def test_G1_data_source_ignored():
     assert plan_gate.evaluate(plan(rc("aws_instance", ["delete"], mode="data"))) == []
 

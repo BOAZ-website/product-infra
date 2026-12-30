@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import sys
 from dataclasses import dataclass
 from typing import Any, Iterable
@@ -234,6 +235,8 @@ def _is_allowed_obs_subscription_delete(rc: dict, actions: list[str]) -> bool:
 # 예외: 시즌 종료 2단계(SEA-03)에서 지우는 자원. plan 변수가 최종 off 상태(season_capacity = off, api_origin = ec2)이고
 # 주소와 삭제 사유가 아래 표와 정확히 같은 경우만 통과시킨다. 교체·다른 사유·표에 없는 자원(Target Group, EC2-A 등록 등)은 그대로 차단한다.
 # CloudFront Deployed·origin 복귀는 plan으로 알 수 없어 apply-group.sh가 ALB 삭제 직전에 scripts/check_season_off_gate.py로 확인한다
+# 승인 후 apply workflow(apply.yml)는 이 확인을 하지 않으므로 그 workflow에서는 예외를 주지 않음. PR plan 검사도 GitHub Actions라 workflow 이름으로 구분함
+_APPLY_WORKFLOW = "Terraform Apply (Approved)"
 _SEASON_OFF_DELETES = {
     "module.compute.aws_lb.api[0]": "delete_because_count_index",
     "module.compute.aws_lb_listener.http[0]": "delete_because_count_index",
@@ -251,7 +254,8 @@ def _plan_var(plan: dict, name: str) -> Any:
 
 def _is_allowed_season_off_delete(plan: dict, rc: dict, actions: list[str]) -> bool:
     return (
-        _plan_var(plan, "season_capacity") == "off"
+        os.environ.get("GITHUB_WORKFLOW") != _APPLY_WORKFLOW
+        and _plan_var(plan, "season_capacity") == "off"
         and _plan_var(plan, "api_origin") == "ec2"
         and actions == ["delete"]
         and rc.get("action_reason") is not None

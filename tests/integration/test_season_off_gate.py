@@ -9,7 +9,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import subprocess
+
 import pytest
+from test_season_on_gate import _commands, _runbook_sections
 
 from scripts import check_season_off_gate as off_gate
 
@@ -128,15 +131,47 @@ def test_P5_stage2_is_blocked_if_origin_protocol_is_not_http_only(policy):
 
 
 def test_P5_ec2b_attachment_depends_on_power_state():
-    """SEA-03-03: EC2-B 등록이 전원 상태에 의존해야 끌 때 등록 해제가 중지보다 먼저 실행된다."""
+    """SEA-03-03: 등록과 전원 상태가 같은 인스턴스를 참조해 끌 때 등록 삭제 → 태그 제거 → 중지, 켤 때 running 뒤 등록이 된다."""
     text = (ROOT / "modules" / "compute" / "lb.tf").read_text(encoding="utf-8")
     block = text.split('resource "aws_lb_target_group_attachment" "api"')[1].split("\n}\n")[0]
     assert "depends_on = [aws_ec2_instance_state.ec2_b]" in block
     assert "target_id        = aws_instance.this[each.key].id" in block
+    instances = (ROOT / "modules" / "compute" / "instances.tf").read_text(encoding="utf-8")
+    state = instances.split('resource "aws_ec2_instance_state" "ec2_b"')[1].split("\n}\n")[0]
+    assert 'instance_id = aws_instance.this["ec2_b"].id' in state
 
 
 def test_P5_apply_script_runs_gate_before_alb_delete():
     """SEA-03-01: apply-group.sh가 ALB 삭제 plan에서 apply 전에 2단계 게이트를 실행한다."""
     text = (ROOT / "scripts" / "apply-group.sh").read_text(encoding="utf-8")
     block = 'if [[ "${deletes_alb}" != "False" ]]; then\n  python3 scripts/check_season_off_gate.py\nfi\n'
-    assert text.index(block) < text.index('apply -input=false "${work}/plan.bin"')
+    # yes 확인 뒤, 같은 plan 파일을 apply하기 바로 앞
+    assert block + '"${tf[@]}" apply -input=false "${work}/plan.bin"' in text
+    assert text.index('[[ "${answer}" == "yes" ]]') < text.index(block)
+
+
+@pytest.mark.parametrize("failure", ["error", "timeout"])
+def test_P5_gate_exits_2_when_aws_query_fails_or_times_out(monkeypatch, capsys, failure):
+    """SEA-03-01: 조회 실패·시간 초과는 exit 2로 2단계를 중단한다."""
+
+    def fake_run(cmd, **kwargs):
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+        return subprocess.CompletedProcess(cmd, 255, stdout="", stderr="AccessDenied")
+
+    monkeypatch.setattr(off_gate.subprocess, "run", fake_run)
+    assert off_gate.main([]) == 2
+    assert "조회 실패" in capsys.readouterr().out
+
+
+def test_P5_runbook_applies_compute_database_obs_in_one_chain():
+    """SEA-03: 7절의 apply는 compute → database → obs 순서이고 앞 그룹이 실패하면 멈춘다."""
+    commands = _commands(dict(_runbook_sections())[7])
+    chain = (
+        "ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute <이슈 번호> &&\n"
+        "ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh database <이슈 번호> &&\n"
+        "scripts/apply-group.sh obs <이슈 번호>"
+    )
+    assert chain in commands
+    assert commands.count("apply-group.sh") == 3
+    assert commands.index("python3 scripts/check_season_off_gate.py") < commands.index(chain)

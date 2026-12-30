@@ -53,8 +53,9 @@ resource "aws_lb_target_group_attachment" "api" {
   target_id        = aws_instance.this[each.key].id
   port             = var.target_group.port
 
-  # 켤 때는 EC2-B가 running이 된 뒤 등록함(중지된 서버는 등록할 수 없음)
-  # 끌 때는 등록 해제 → 기능 태그 제거 → 중지 순서가 됨(SEA-03-03, season-down.sh와 같음)
+  # depends_on의 효과: 켤 때 EC2-B가 running이 된 뒤 등록함(중지된 서버는 등록할 수 없음)
+  # 끌 때는 등록 삭제 → 인스턴스 수정(태그 제거) → 중지 순서가 됨(SEA-03-03, season-down.sh와 같음)
+  # 이 순서는 등록(target_id)과 전원 상태(instances.tf instance_id)가 모두 aws_instance.this를 참조하기 때문임
   depends_on = [aws_ec2_instance_state.ec2_b]
 }
 

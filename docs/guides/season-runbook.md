@@ -241,46 +241,47 @@ ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh cdn
 
 ## 7. 시즌 종료(SEA-03)
 
-Terraform으로 켠 시즌을 끄는 절차입니다. 두 값을 한 PR에서 함께 바꾸지 않습니다. 원본을 되돌리기 전에 ALB를 지우면 502 오류가 납니다
+Terraform으로 켠 시즌을 끄는 절차입니다. 두 값을 한 PR에서 함께 바꾸지 않습니다. 원본을 되돌리기 전에 ALB를 지우면 502 오류가 납니다. 0절의 backend 배포 금지는 6단계 확인이 끝날 때까지 유지합니다
 
-1. `season.auto.tfvars`의 `api_origin`을 `ec2`로 바꾸는 PR을 머지하고 관리자가 `cdn`을 apply합니다
-2. CloudFront 반영을 확인합니다. 통과(exit 0)한 뒤에만 다음 단계로 갑니다
+1. `api_origin`만 `ec2`로 바꾸는 PR을 머지하고 `cdn`을 apply합니다(로컬과 workflow 구분은 5절). `season_capacity`를 바꾸는 PR은 이 apply 뒤에 머지합니다
+2. 아래 명령을 실행합니다. 원본 확인이 exit 0이고 헬스 체크가 `200`일 때만 다음 단계로 갑니다. 마지막 `sleep`은 남은 연결이 끝나도록 1분 기다립니다
 
-   ```bash
-   python3 scripts/check_season_off_gate.py
-   ```
+```bash
+python3 scripts/check_season_off_gate.py &&
+  curl -fsS -o /dev/null -w '%{http_code}\n' https://api.bigdataboaz.com/actuator/health &&
+  sleep 60
+```
 
-3. `season_capacity`를 `off`로 바꾸는 PR을 머지하고 관리자가 `compute`, `obs` 순서로 apply합니다. `budget_season`은 `season.auto.tfvars` 주석을 따릅니다
-4. RDS Multi-AZ를 8절에 따라 끕니다
+3. `season_capacity = "off"` PR을 머지합니다. 그달 예산을 유지하는 `budget_season`은 `season.auto.tfvars` 주석을 따릅니다
+4. RDS에 대기 중인 변경이 없는지 4절의 `PendingModifiedValues` 명령으로 확인합니다. 결과가 `{}`가 아니면 apply하지 않습니다
+5. 아래 명령을 한 번에 실행합니다. `obs`는 `compute`와 `database`의 값을 참조하므로 마지막입니다. 앞 그룹이 실패하거나 취소되면 다음 그룹은 실행되지 않습니다. 이때는 원인을 해결하고 멈춘 그룹부터 다시 실행합니다
 
-`cdn`, `compute`는 동결 그룹이라 앞에 변수를 붙여 실행합니다: `ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute <이슈 번호>`
+```bash
+ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute <이슈 번호> &&
+  ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh database <이슈 번호> &&
+  scripts/apply-group.sh obs <이슈 번호>
+```
+
+6. 아래를 모두 확인합니다
+   - RDS가 `available`, Multi-AZ `false`, 대기 중인 변경 `{}`(5절의 RDS 명령)
+   - 시즌 경보 3개가 없음(4절의 `describe-alarms` 명령 결과 `[]`)
+   - EC2-B가 `stopped`: `aws ec2 describe-instances --instance-ids "$EC2_B_ID" --query 'Reservations[].Instances[].State.Name'`
+   - 2단계의 헬스 체크 명령 결과 `200`
 
 | 그룹 | plan에서 예상하는 변경 |
 | --- | --- |
 | `compute` | ALB, listener, EC2-B 등록 삭제. EC2-B `app` 태그 제거와 중지 |
+| `database` | Multi-AZ 해제 |
 | `obs` | 시즌 경보 3개 삭제. 대시보드 ALB 구역 제거 |
 
-- `compute` apply는 ALB를 지우기 직전에 2번 확인을 자동으로 다시 실행하고, 통과하지 못하면 멈춥니다
-- EC2-B는 등록 해제, `app` 태그 제거, 중지 순서로 처리됩니다
-- 안전 게이트(G4)는 위 표의 삭제만 허용합니다. 다른 삭제가 나오면 멈추고 원인을 확인합니다
-- `compute`와 `obs` apply 사이에는 지표가 끊겨 시즌 경보가 울릴 수 있습니다. 예상된 경보로 보고 `obs`를 바로 이어서 apply합니다
+- 표에 없는 속성 변경이 plan에 나오면 `yes`를 입력하지 않고 원인을 확인합니다. 안전 게이트(G4)는 위 표의 삭제만 허용합니다
+- `compute`, `database`, `obs`는 관리자가 로컬에서 `apply-group.sh`로만 apply합니다. 승인 후 apply workflow와 직접 `terraform apply`는 CloudFront 확인을 거치지 않으므로 쓰지 않습니다
+- `compute` apply는 ALB를 지우는 plan이면 `yes` 입력 뒤 apply 직전에 원본 확인을 다시 실행하고, 통과하지 못하면 멈춥니다
+- EC2-B는 등록 삭제, `app` 태그 제거, 중지 순서로 처리됩니다
+- `compute` apply 뒤 `obs` apply 전까지는 지표가 끊겨 시즌 경보가 울릴 수 있습니다. 예상된 경보로 보고 `obs`까지 이어서 apply합니다
 
-## 8. RDS Multi-AZ 전환
+### 7-1. 멈춤과 되돌리기
 
-Terraform `database` apply만으로는 Multi-AZ가 바로 바뀌지 않습니다. 코드에 `apply_immediately`가 없어 다음 유지보수 시간(금 05:00 KST)까지 미뤄지고, `apply-group.sh`는 apply 뒤 plan에 차이가 남아 실패로 끝날 수 있습니다. 그래서 `season-up.sh`, `season-down.sh`처럼 CLI로 바꾸고 Terraform으로는 일치하는지만 확인합니다
-
-1. `season_capacity`를 바꾸는 PR을 머지한 뒤 실행합니다. 켤 때는 `--multi-az`, 끌 때는 `--no-multi-az`를 씁니다
-
-   ```bash
-   RDS_IDENTIFIER=$(ssm_get "RDS_IDENTIFIER")
-   aws rds modify-db-instance --db-instance-identifier "$RDS_IDENTIFIER" --no-multi-az --apply-immediately > /dev/null
-   ```
-
-2. 수십 분 뒤 상태가 `available`이고 Multi-AZ가 목표값(켤 때 `True`, 끌 때 `False`)인지 확인합니다
-
-   ```bash
-   aws rds describe-db-instances --db-instance-identifier "$RDS_IDENTIFIER" \
-     --query 'DBInstances[0].[DBInstanceStatus,MultiAZ]' --output text
-   ```
-
-3. `terraform -chdir=envs/prod plan -target=module.database`가 `No changes`인지 확인합니다. apply는 하지 않습니다
+- ALB를 지우기 전: `api_origin = "alb"` PR을 머지하고 `cdn`을 apply해 되돌립니다(5절 확인 뒤). `season_capacity = "off"` PR을 이미 머지했으면 `on`으로 되돌리는 PR을 먼저 머지합니다. `off`에서는 `alb`를 쓸 수 없습니다
+- `compute` apply가 중간에 실패하면 원인을 해결하고 다시 실행합니다
+- 시즌을 유지하기로 하면 `season_capacity = "on"`만 apply하지 않고, EC2-B 기동·재배포·게이트를 포함한 0~5절의 시작 절차를 따릅니다. ALB를 지운 뒤에는 시작 절차를 처음부터 합니다
