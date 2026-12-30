@@ -88,6 +88,7 @@ data "aws_iam_policy_document" "terraform_apply_write" {
 
   # storage. 객체 쓰기는 허용하지 않음. 버킷마다 코드가 관리하는 설정만 허용함
   # 지원서 버킷(boaz-recruitment)은 정책·공개 차단·수명 주기를 바꾸지 못하게 함(공개나 일괄 만료로 이어질 수 있음)
+  # WAF 로그 버킷은 접속자 IP가 들어 있어 정책과 공개 차단을 둘 다 바꿀 수 있으면 공개로 이어질 수 있으므로 공개 차단도 뺌
   statement {
     sid       = "BucketEncryptionAndTags"
     effect    = "Allow"
@@ -99,7 +100,7 @@ data "aws_iam_policy_document" "terraform_apply_write" {
     sid       = "BucketPublicAccessBlock"
     effect    = "Allow"
     actions   = ["s3:PutBucketPublicAccessBlock"]
-    resources = [for name in local.apply_bucket_names : "arn:aws:s3:::${name}" if name != "boaz-recruitment"]
+    resources = [for name in local.apply_bucket_names : "arn:aws:s3:::${name}" if !contains(["boaz-recruitment", "aws-waf-logs-boaz-prod-api"], name)]
   }
 
   statement {

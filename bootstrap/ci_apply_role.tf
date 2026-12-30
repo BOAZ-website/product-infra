@@ -47,17 +47,24 @@ data "aws_iam_policy_document" "terraform_apply_guard" {
   }
 
   statement {
-    sid    = "StateReadWriteLock"
+    sid    = "StateReadWrite"
     effect = "Allow"
     actions = [
       "s3:GetObject",
       "s3:PutObject",
-      "s3:DeleteObject",
     ]
     resources = [
       "${aws_s3_bucket.state.arn}/${local.prod_state_key}",
       "${aws_s3_bucket.state.arn}/${local.prod_state_key}.tflock",
     ]
+  }
+
+  # S3 자체 잠금(use_lockfile): 삭제는 잠금 파일에만 허용함. state 본문 삭제는 허용하지 않음
+  statement {
+    sid       = "StateLockFile"
+    effect    = "Allow"
+    actions   = ["s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.state.arn}/${local.prod_state_key}.tflock"]
   }
 
   # 시크릿 평문 복호화·데이터 영역 읽기 거부(decisions.md "Terraform 실행 세션의 SSM 복호화 거부")

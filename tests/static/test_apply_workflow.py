@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -82,6 +83,12 @@ def test_apply_workflow_enforces_dev_branch_group_and_freeze():
     precheck, apply_job = code[: code.index("\n  plan:")], code[code.index("\n  apply:"):]
     assert step in precheck and step in apply_job
     assert apply_job.index(step) < apply_job.index("aws-actions/configure-aws-credentials")
+    # init·재plan 중에 동결이 시작될 수 있어 게이트 뒤 apply 명령 직전에도 확인
+    gate_pos = apply_job.index("python3 scripts/plan_gate.py")
+    recheck = apply_job.index("bash scripts/check-apply-freeze.sh", gate_pos)
+    assert recheck < apply_job.index('apply -input=false -no-color -lock-timeout=5m "${work}/plan.bin"')
+    step_env = apply_job[apply_job.index("재plan · 지문 비교") : gate_pos]
+    assert "FREEZE_PERIOD:" in step_env and "FREEZE_APPROVAL:" in step_env
 
 
 @pytest.mark.parametrize(
@@ -96,6 +103,9 @@ def test_apply_workflow_enforces_dev_branch_group_and_freeze():
         ("2026-11-30..2026-12-27", "", "2026-12-28", True),
         ("2026-11-30..2026-12-27", "123", "2026-12-01", True),  # 승인 기록 있음
         ("2026-11-30..2026-12-27", "승인함", "2026-12-01", False),
+        ("2026-13-01..2026-13-31", "", "2026-12-01", False),  # 없는 월
+        ("2026-02-01..2026-02-30", "", "2026-12-01", False),  # 없는 날짜
+        ("2026-12-27..2026-11-30", "", "2026-12-01", False),  # 역순 범위
     ],
 )
 def test_freeze_check_script(period, approval, today, ok, tmp_path):
@@ -202,7 +212,7 @@ def test_apply_write_policy_limits_sensitive_resources():
     for sid, block in st.items():
         resources = re.search(r"\bresources\s*=\s*\[(.*?)\]", block, re.S)[1]
         assert '"*"' not in resources and ":::*" not in resources and "role/*" not in resources, sid
-    assert 'if name != "boaz-recruitment"' in st["BucketPublicAccessBlock"]
+    assert 'if !contains(["boaz-recruitment", "aws-waf-logs-boaz-prod-api"], name)' in st["BucketPublicAccessBlock"]
     assert "boaz-recruitment" not in st["BucketPolicy"] + st["WafLogBucket"]
     assert "local." not in st["BucketPolicy"] + st["WafLogBucket"]
     values = [re.findall(r'"([^"]+)"', v) for v in re.findall(r"values\s*=\s*\[(.*?)\]", st["DnsRecords"])]
@@ -225,3 +235,45 @@ def test_apply_workflow_excludes_admin_only_groups():
     """apply 역할에 쓰기 권한이 없는 iam·obs·database 그룹은 선택 항목에 없어야 한다."""
     options = re.search(r"options: \[(.*?)\]", APPLY_YML.read_text(encoding="utf-8"))[1].split(", ")
     assert set(options) == {"network", "params", "storage", "compute", "cdn", "deploy"}
+
+
+@pytest.mark.parametrize("job", [0, 1], ids=["plan", "apply"])
+@pytest.mark.parametrize("grep_error", [False, True], ids=["no-match", "grep-error"])
+def test_failure_log_summary_continues_after_log_without_match(job, grep_error, tmp_path):
+    """실패 요약은 일치 줄이 없는 첫 로그를 넘어 다음 로그까지 처리하고, grep 오류(2)는 실패로 전파한다."""
+    step = APPLY_YML.read_text(encoding="utf-8").split("- name: 실패 로그 마스킹 요약")[1 + job]
+    script = textwrap.dedent(step.split("run: |\n")[1].split("\n      - name:")[0])
+    work = tmp_path / "tfapply"
+    work.mkdir()
+    (work / "init.log").write_text("ok\n", encoding="utf-8")
+    (work / "plan.log").write_text("Error: boom\n", encoding="utf-8")
+    env = {**os.environ, "RUNNER_TEMP": str(tmp_path), "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md")}
+    if grep_error:
+        fake = tmp_path / "grep"
+        fake.write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")
+        fake.chmod(0o755)
+        env["PATH"] = f"{tmp_path}{os.pathsep}{env['PATH']}"
+    result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=ROOT, env=env, capture_output=True, text=True)
+    if grep_error:
+        assert result.returncode != 0
+    else:
+        assert result.returncode == 0, result.stderr
+        assert "Error: boom" in (tmp_path / "summary.md").read_text(encoding="utf-8")
+
+
+def test_apply_role_deletes_only_state_lock_file():
+    """apply 역할의 s3:DeleteObject는 잠금 파일에만 있고 state 본문에는 없다."""
+    code = _code(CI_APPLY_ROLE_TF.read_text(encoding="utf-8"))
+    blocks = [b for b in re.findall(r"^  statement \{\n(.*?)^  \}\n", code, re.S | re.M) if "s3:DeleteObject" in b]
+    assert len(blocks) == 1
+    resources = re.search(r"\bresources\s*=\s*\[(.*?)\]", blocks[0], re.S)[1]
+    assert re.findall(r'"([^"]+)"', resources) == ["${aws_s3_bucket.state.arn}/${local.prod_state_key}.tflock"]
+
+
+def test_apply_workflow_pins_same_actions_as_ci_and_one_hour_apply_session():
+    """apply.yml의 액션 SHA·주석은 ci.yml과 같고, 역할 시간은 plan 1800초·apply 3600초다."""
+    apply_yml = APPLY_YML.read_text(encoding="utf-8")
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    pattern = r"uses: (\S+@\S+ # \S+)"
+    assert set(re.findall(pattern, apply_yml)) <= set(re.findall(pattern, ci))
+    assert re.findall(r"role-duration-seconds: (\d+)", apply_yml) == ["1800", "3600"]

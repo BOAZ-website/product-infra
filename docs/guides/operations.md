@@ -58,9 +58,15 @@
 - 대상: 심각도 높음, 지원·접수 기능 중단, 또는 모집 기간에 지원서 제출·임시저장을 눈에 띄게 느리게 만드는 성능 저하(제출이 완료되더라도 포함합니다. 해당 여부는 PM이 판단하고, 응답 시간 수치 기준은 응답 시간 경보(#131)를 만든 뒤 시즌 뒤에 정합니다). 불명확하면 한 단계 높게 봅니다
 - 승인: PM 1명 + apply 권한자 1명(실행자와 다른 사람). 콘솔 선조치는 PM에게 알린 뒤 진행하고 승인은 사후 기록합니다. 미충족이면 동결 해제 뒤로 미루고 PR만 준비합니다
 - 경로 선택: 복구가 분 단위로 급하고 되돌릴 수 있으면 콘솔·런북 선조치, 아니면 코드 경로
-- 코드 경로: `hotfix/*` → main `[Hotfix]` PR → `Apply Ready` 통과 후 머지 → main을 dev로 역머지 → dev·origin/dev 일치 상태에서 `apply-group.sh` → 재plan·게이트 → 저장 plan 적용
+- 코드 경로: `hotfix/*` → main `[Hotfix]` PR → `Apply Ready` 통과 후 머지 → main을 dev로 역머지 → dev에서 apply(재plan·게이트 → 저장 plan 적용). apply 방법은 2절과 같습니다
+  - `iam`·`obs`·`database`를 뺀 그룹은 workflow를 `freeze_approval`(승인 기록 이슈·PR 번호)과 함께 실행합니다
+  - 나머지 그룹, STA-11에 적힌 관리자 apply 예외 변경(인스턴스 타입, 보안 그룹 연결 등), workflow를 켜기 전에는 dev·origin/dev 일치 상태에서 `apply-group.sh`를 씁니다
+  - `compute`, `cdn`, `database`는 동결 그룹이라 위 승인을 받은 hotfix에 한해 `allow_frozen_group`(로컬은 `ALLOW_FROZEN_GROUP=1`)도 켭니다
+- workflow의 `freeze_approval`은 숫자인지만 자동으로 검사합니다. environment 승인자는 승인하기 전에 그 이슈·PR을 열어 PM 1명과 실행자가 아닌 apply 권한자 1명의 승인이 있는지 확인하고 없으면 거부합니다
 - dev에 대기 중인 다른 변경: 재plan에서 hotfix 외 diff가 0인지 확인합니다. 0이 아니면 대기 변경을 dev에서 분리해 되돌립니다(PM 상의)
-- `-target`: 원칙 금지. 예외 시 대상·사유·승인자를 기록하고 직후 전체 plan이 "No changes"인지 확인합니다
+- `-target`: 자원 하나만 고르는 `-target`은 원칙 금지입니다. workflow와 `apply-group.sh`가 항상 쓰는 그룹 단위 `-target=module.<그룹>`은 허용하는 예외입니다
+  - 어느 경우든 대상·사유·승인자를 기록합니다
+  - 사후 plan은 그 그룹만 보므로 직후 관리자가 `-target` 없는 전체 plan이 "No changes"인지 확인합니다
 - 보호 자원 delete·replace가 보이면 승인 없이 apply하지 않습니다
 - 사후
   - 콘솔 선조치는 24시간 안 사후 PR로 drift를 해소합니다(기존 문서의 "동결 종료 후 3일"을 24시간으로 맞춥니다). CI 장애로 `Apply Ready`가 돌 수 없으면 기한과 기록은 2절 CI 장애 행을 따릅니다
