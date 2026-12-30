@@ -64,7 +64,7 @@
 | STO | 스토리지 | S3 버킷 | Phase 2 1차 | 23-sto.md |
 | CMP | 서버 | EC2-A/B, Elastic IP, Target Group, ALB | Phase 2 2차 | 24-cmp.md |
 | RDB | 데이터베이스 | RDS 인스턴스, 서브넷 그룹, 파라미터 그룹 | Phase 2 2차 | 25-rdb.md |
-| CDN | CloudFront·Route53·ACM·WAF | CloudFront 배포 3개(api·www·admin), DNS, 인증서, WAF 연결 | Phase 2 2차 | 26-cdn.md |
+| CDN | CloudFront·Route53·ACM·WAF | CloudFront 배포 3개(api·www·admin)와 static 배포(apply 전, #245), DNS, 인증서, WAF 연결 | Phase 2 2차 | 26-cdn.md |
 | DEP | CodeDeploy | 배포 앱·배포 그룹·서비스 롤, 기존 배포 설정 보존 | Phase 2 2차 | 27-dep.md |
 | SEA | 시즌 전환 | 시즌 on/off 변수 모델, 시즌 시작·종료 순서 제어 | Phase 2 2차, 4 | 40-sea.md |
 | OPS | 운영 절차 | 12월 동결, 시즌 직후 검증, 2027-01 동결, 리허설, 최종 인수, 구 스크립트 정리 | 운영, Phase 5 | 50-ops.md |

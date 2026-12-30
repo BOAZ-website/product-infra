@@ -37,6 +37,8 @@
 | 6 | `boaz-archiving` 공개 읽기 제거와 버킷 PAB 켜기 | #283 | 5절 조건 충족, 운영진 승인 | 아래 비고 3 |
 | 7 | 계정 수준 PAB 4개 켜기(`bootstrap/`) | #282 | 6단계 완료 | 로컬 bootstrap plan 생성 1·변경 0, apply 뒤 `inventory.md` 1절 갱신 |
 
+1단계 직후에는 `boaz-archiving` 공개 읽기가 남아 있어, 2단계 전에도 새 주소가 200일 수 있습니다. 이 200은 OAC 권한의 증거가 아닙니다.
+
 비고
 
 1. #245는 cdn import와 묶지 않고, import apply가 "No changes"로 끝난 뒤 따로 apply합니다.

@@ -132,6 +132,7 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 | api | `api.bigdataboaz.com` | EC2-A 퍼블릭 DNS, port 8080 | 캐시 끔, WAF 연결 |
 | www | `www.bigdataboaz.com` | `boaz-prod-frontend` S3 | SPA 경로는 CloudFront Function `boaz-prod-www-spa-rewrite`로 처리(2026-12-07 오류 응답 제거), WAF 연결 |
 | admin | `admin.bigdataboaz.com` | `boaz-prod-frontend-admin` S3 | SPA 오류 응답(403·404 → `/index.html`)과 보안 헤더 정책(2026-11-27 추가), WAF 연결 |
+| static (apply 전, #245) | `static.bigdataboaz.com` | `boaz-archiving` S3(OAC) | 아카이브 이미지 전용. 응답 헤더 정책 `boaz-prod-static-image-headers`, 웹 ACL 없음, 종량제 |
 
 - api 배포는 origin이 하나이며 평시 EC2-A ↔ 시즌 ALB로 교체됩니다.
 - 접근 로그는 꺼져 있습니다.
@@ -143,7 +144,7 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 | 항목 | 값 |
 |---|---|
 | Hosted Zone | `bigdataboaz.com`, 레코드 15개 |
-| 주요 레코드 | `api`·`www`·`admin` → 각 CloudFront |
+| 주요 레코드 | `api`·`www`·`admin` → 각 CloudFront. `static`은 apply 전(#245) |
 | ACM | CloudFront용 인증서는 `us-east-1` |
 
 ---

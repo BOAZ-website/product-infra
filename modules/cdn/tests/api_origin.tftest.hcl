@@ -12,6 +12,17 @@ mock_provider "aws" {
     target = aws_cloudfront_function.admin_spa_rewrite
     values = { arn = "arn:aws:cloudfront::aws:function/fake-admin-function" }
   }
+  # static 배포의 연결 대상을 plan에서 비교하려고 ID를 줌
+  override_resource {
+    target          = aws_cloudfront_origin_access_control.frontend["static"]
+    override_during = plan
+    values          = { id = "fake-oac-static" }
+  }
+  override_resource {
+    target          = aws_cloudfront_response_headers_policy.static
+    override_during = plan
+    values          = { id = "fake-static-headers" }
+  }
 }
 
 mock_provider "aws" {
@@ -34,17 +45,19 @@ variables {
     }
   }
   domain_name                  = "example.invalid"
-  bucket_regional_domain_names = { www = "fake-www.example.invalid", admin = "fake-admin.example.invalid" }
+  bucket_regional_domain_names = { www = "fake-www.example.invalid", admin = "fake-admin.example.invalid", archiving = "fake-archiving.example.invalid" }
   ec2_a_public_dns             = "fake-ec2-a.example.invalid"
   alb_dns_name                 = null
   origin_id_suffixes           = { api = "-fake", www = "", admin = "-fake" }
-  distribution_tags            = { api = {}, www = {}, admin = {} }
+  distribution_tags            = { api = {}, www = {}, admin = {}, static = {} }
   origin_access_controls = {
-    www   = { name = "fake-www", description = "" }
-    admin = { name = "fake-admin", description = "" }
+    www    = { name = "fake-www", description = "" }
+    admin  = { name = "fake-admin", description = "" }
+    static = { name = "fake-static", description = "" }
   }
-  www_spa_rewrite_function   = { name = "fake-function", comment = "" }
-  admin_spa_rewrite_function = { name = "fake-admin-function", comment = "" }
+  static_response_headers_policy_name = "fake-headers"
+  www_spa_rewrite_function            = { name = "fake-function", comment = "" }
+  admin_spa_rewrite_function          = { name = "fake-admin-function", comment = "" }
 }
 
 run "cdn_api_origin_is_ec2_a" {
@@ -70,6 +83,21 @@ run "cdn_api_origin_is_ec2_a" {
       length(d.custom_error_response) == 0 && length(d.default_cache_behavior[0].function_association) == 1
     ])
     error_message = "www·admin은 오류 응답 대체 없이 SPA 경로 함수를 써야 합니다(#160)."
+  }
+  assert {
+    condition = (
+      one(aws_cloudfront_distribution.static.origin).domain_name == "fake-archiving.example.invalid" &&
+      one(aws_cloudfront_distribution.static.origin).origin_access_control_id == "fake-oac-static" &&
+      aws_cloudfront_distribution.static.default_cache_behavior[0].response_headers_policy_id == "fake-static-headers"
+    )
+    error_message = "static은 archiving 원본을 OAC로 읽고 static 응답 헤더 정책을 써야 합니다(#245)."
+  }
+  assert {
+    condition = (
+      strcontains(aws_cloudfront_response_headers_policy.static.security_headers_config[0].content_security_policy[0].content_security_policy, "sandbox") &&
+      length(aws_cloudfront_response_headers_policy.static.security_headers_config[0].content_type_options) == 1
+    )
+    error_message = "static 응답 헤더 정책에 CSP sandbox와 nosniff가 있어야 합니다(#245)."
   }
 }
 

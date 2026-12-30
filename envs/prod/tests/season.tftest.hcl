@@ -235,6 +235,12 @@ mock_provider "aws" {
     target = module.cdn.aws_cloudfront_origin_access_control.frontend
   }
   override_resource {
+    target = module.cdn.aws_cloudfront_distribution.static
+  }
+  override_resource {
+    target = module.cdn.aws_cloudfront_response_headers_policy.static
+  }
+  override_resource {
     target = module.cdn.aws_cloudfront_function.www_spa_rewrite
     # 배포의 함수 연결이 ARN 형식을 검사하므로 가짜 ARN을 줌(계정 ID 자리는 aws)
     values = { arn = "arn:aws:cloudfront::aws:function/fake-function" }
@@ -537,7 +543,7 @@ run "storage_outputs_match_contract" {
   }
 
   assert {
-    condition     = keys(module.storage.bucket_regional_domain_names) == ["admin", "www"]
-    error_message = "bucket_regional_domain_names의 키는 admin, www여야 합니다."
+    condition     = keys(module.storage.bucket_regional_domain_names) == ["admin", "archiving", "www"]
+    error_message = "bucket_regional_domain_names의 키는 admin, archiving, www여야 합니다."
   }
 }
