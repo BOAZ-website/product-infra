@@ -1,4 +1,4 @@
-# database 모듈 검사(#312). AWS에 요청하지 않음(mock provider)
+# database 모듈 검사(#312)와 즉시 적용 검사. AWS에 요청하지 않음(mock provider)
 # 인스턴스의 Multi-AZ가 시즌 값(season.rds_multi_az)을 그대로 따르는지 확인함
 
 mock_provider "aws" {
@@ -38,6 +38,10 @@ run "offseason_is_single_az" {
   assert {
     condition     = aws_db_instance.main.multi_az == false
     error_message = "평시(rds_multi_az = false)에는 Multi-AZ가 꺼져 있어야 합니다."
+  }
+  assert {
+    condition     = aws_db_instance.main.apply_immediately == true
+    error_message = "RDS 변경은 유지보수 창을 기다리지 않고 바로 적용해야 합니다(SEA-02)."
   }
 }
 

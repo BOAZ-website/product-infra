@@ -5,7 +5,7 @@
 ## 이 문서의 범위
 
 - 시즌 시작 중 "EC2-B 기동 → 최신 번들 재배포 성공 → Target Group 등록" 순서와, origin 교체 전 대상 상태 확인(CMP-02-03)을 다룹니다
-- 시즌 종료는 7절, RDS Multi-AZ 전환은 8절에서 다룹니다. 배포 그룹 기본값과 실제 배포 방식 차이 등 나머지 내용은 DOC-09(Phase 5)에서 이 파일에 보탭니다
+- 시즌 종료는 7절에서 다룹니다. 배포 그룹 기본값과 실제 배포 방식 차이 등 나머지 내용은 DOC-09(Phase 5)에서 이 파일에 보탭니다
 - 실행 주체: 관리자. 1, 2, 4단계는 AWS 쓰기 권한이 필요합니다. 3단계 게이트와 5단계 확인은 읽기 전용 조회만 합니다
 - 시즌 전체의 단계·확인 항목(공고 준비부터 회고·개인정보 파기까지)과 배포 금지 기간은 engineering-playbook `process/recruiting-season.md`(모집 시즌 체크리스트)와 `process/release.md`가 기준. 이 문서는 그중 인프라 항목(INF, TF)의 실행 절차를 다룹니다. 시즌별 증빙은 `docs/records/YYYY-MM-season-readiness.md`
 
@@ -124,10 +124,30 @@ python3 scripts/check_ec2b_redeploy.py
 
 ## 4. Target Group 등록(`season_capacity = on` apply)
 
-- `envs/prod/season.auto.tfvars`의 `season_capacity`를 `on`으로 바꾸는 PR을 머지한 뒤 관리자가 apply합니다
-- plan에서 예상하는 변경: ALB, listener, EC2-B 등록 생성. EC2-B 전원과 `app` 태그는 1단계에서 이미 맞춰져 변경이 없습니다
-- 그룹 순서: `compute`를 먼저 apply하고 바로 `obs`를 apply합니다. `obs`가 새 ALB의 정보를 받아 시즌 경보 3개(6-2)와 대시보드 ALB 구역을 만듭니다. `obs`를 먼저 실행하면 plan에 ALB 생성이 섞여 `apply-group.sh`가 멈춥니다
-- RDS Multi-AZ는 8절에 따라 따로 켭니다
+- `envs/prod/season.auto.tfvars`의 `season_capacity`를 `on`으로 바꾸는 PR을 머지한 뒤 관리자가 `compute` → `database` → `obs` 순서로 apply합니다
+- apply 전에 아래 두 가지를 확인합니다
+  - 같은 이름의 콘솔 경보: 결과가 `[]`이면 없는 것입니다. 남아 있으면 obs apply가 덮어쓰므로 설정을 기록하고 진행 여부를 정합니다
+  - RDS에 대기 중인 변경: 결과가 `{}`가 아니면 apply하지 않습니다. 대기 중인 변경은 plan에 나오지 않지만 database apply 때 함께 적용되어 DB가 재시작될 수 있습니다. 시즌 전환이 아닌 database apply 전에도 확인합니다
+
+```bash
+aws cloudwatch describe-alarms --query 'MetricAlarms[].AlarmName' \
+  --alarm-names boaz-prod-alb-healthy-hosts-low boaz-prod-alb-5xx-count boaz-prod-ec2-b-agent-data-missing
+aws rds describe-db-instances --query 'DBInstances[].PendingModifiedValues'
+```
+
+- 확인이 끝나면 아래 명령을 한 번에 실행합니다. 앞 그룹이 실패하거나 취소되면 다음 그룹은 실행되지 않습니다. 이때는 원인을 해결하고 멈춘 그룹부터 다시 실행하며, 세 그룹이 모두 끝나기 전에는 5단계로 넘어가지 않습니다
+
+```bash
+ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute &&
+  ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh database &&
+  scripts/apply-group.sh obs
+```
+
+- 승인 후 apply workflow를 켠 뒤에도 이 단계는 위 명령으로 관리자가 로컬에서 apply합니다. workflow의 apply 역할에는 ALB·listener 생성 권한이 없고, `database`와 `obs`는 workflow 대상이 아닙니다(`docs/wbs/11-sta.md` STA-11)
+- compute plan에서 예상하는 변경: ALB, listener, EC2-B 등록 생성. EC2-B 전원과 `app` 태그는 1단계에서 이미 맞춰져 변경이 없습니다
+- database plan에서 예상하는 변경: Multi-AZ 켜기. `apply_immediately`라 유지보수 창을 기다리지 않고 apply 즉시 바뀝니다
+- `compute`를 `obs`보다 먼저 apply하는 이유: `obs`가 새 ALB의 정보를 받아 시즌 경보 3개(6-2)와 대시보드 ALB 구역을 만듭니다. `obs`를 먼저 실행하면 plan에 ALB 생성이 섞여 `apply-group.sh`가 멈춥니다
+- 시즌을 끌 때(`season_capacity = off`)도 `compute`, `database`, `obs` 순서입니다. `obs` apply 전까지는 지표가 끊겨 시즌 경보가 울릴 수 있으며 예상된 경보로 봅니다. 시즌 종료는 7절을 따릅니다
 - EC2-B 전원이나 태그 변경이 plan에 나오면 1단계가 빠진 것입니다. apply하지 않고 1단계부터 확인합니다
 
 ## 5. origin 교체 전 대상 상태 확인(CMP-02-03)
@@ -138,7 +158,23 @@ python3 scripts/check_ec2b_redeploy.py
 python3 scripts/check_ec2b_redeploy.py --wait-target-health
 ```
 
-- 통과(exit 0)한 경우에만 `api_origin`을 `alb`로 바꾸는 PR을 머지하고 관리자가 apply합니다
+RDS Multi-AZ와 시즌 경보도 확인합니다. 4단계의 database나 obs apply가 빠져도 대상 상태는 `healthy`로 나오기 때문입니다
+
+```bash
+aws rds describe-db-instances --query 'DBInstances[].[DBInstanceStatus,MultiAZ,PendingModifiedValues]'
+aws cloudwatch describe-alarms --query 'MetricAlarms[].AlarmName' \
+  --alarm-names boaz-prod-alb-healthy-hosts-low boaz-prod-alb-5xx-count boaz-prod-ec2-b-agent-data-missing
+```
+
+- 기대 값: RDS는 `available`, `true`, `{}`이고 경보는 3개 이름이 모두 나옵니다. 하나라도 다르면 origin 교체를 중단하고 4단계를 다시 확인합니다
+- 대상 상태 확인이 통과(exit 0)하고 RDS·경보도 기대 값과 같은 경우에만 `api_origin`을 `alb`로 바꾸는 별도 PR을 머지하고 관리자가 cdn을 apply합니다
+
+```bash
+ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh cdn
+```
+
+- 승인 후 apply workflow를 켠 뒤에는 위 명령 대신 workflow에서 `cdn` 그룹을 `allow_frozen_group`을 켜고 실행합니다(`operations.md` 2절)
+
 - 대상이나 포트가 다르거나 한 대라도 `healthy`가 아니면 시간 초과 시 exit 1을 반환합니다. 조회 실패는 exit 2를 반환합니다. 두 경우 모두 origin 교체를 중단합니다
 
 ## 6. 전환 중·시즌 중 경보 확인(2026-12 시즌부터)

@@ -1,6 +1,7 @@
 """시즌 시작(on) 순서 제어 및 대기 조건 통합 테스트 (SEA-02, Property 4).
 
 - SEA-02-01: 사전 조건(api_origin=alb는 season_capacity=on에서만)과 런북 단계 순서 확인
+  (허용값·조건 전체 일치는 tests/static/test_season_mapping.py)
 - SEA-02-02: describe-target-health 15초 간격·최대 900초(60회) 대기 및 미정상 시 origin 교체 중단 확인
 - SEA-02-03: Property 4 통합 테스트(재배포 게이트 R1~R7 → Target Group 등록 → 대상 healthy 대기 → origin 교체)
 - SEA-02-04: 런북의 1·2단계 분리 및 전환 중 apply 금지 경고 존재 확인
@@ -155,20 +156,79 @@ def test_P4_wait_target_health_aborts_origin_switch_after_900s_timeout(monkeypat
     ]
     run, calls = _fake_health_runner([unhealthy_rows])
 
-    rc = gate.wait_target_health(run)
+    # 런북이 안내하는 명령(--wait-target-health)의 종료 코드까지 확인
+    monkeypatch.setattr(gate.wait_target_health, "__defaults__", (run,))
+    rc = gate.main(["check_ec2b_redeploy.py", "--wait-target-health"])
     assert rc == 1
     assert calls["n"] == 61  # t=0 최초 조회 + 15초 간격 60회 재시도(총 900초)
     assert len(sleeps) == 60
     assert sum(sleeps) == 900
 
 
-def test_P4_runbook_and_variables_enforce_season_on_preconditions():
-    """SEA-02-01·SEA-02-04: 변수 사전 조건과 런북 1·2단계 분리 및 전환 중 apply 금지 경고가 존재한다."""
-    var_text = VARIABLES_TF.read_text(encoding="utf-8")
-    assert re.search(r'!\(var\.api_origin\s*==\s*"alb"\s*&&\s*var\.season_capacity\s*==\s*"off"\)', var_text)
+def _runbook_sections() -> list[tuple[int, str]]:
+    """런북의 `## N. 제목` 구역을 문서 순서대로 (N, 제목 포함 본문)으로 나눈다. HTML 주석은 뺀다."""
+    text = re.sub(r"<!--.*?-->", "", RUNBOOK.read_text(encoding="utf-8"), flags=re.S)
+    parts = re.split(r"^(?=## )", text, flags=re.M)
+    return [(int(m[1]), part) for part in parts if (m := re.match(r"## (\d+)\. ", part))]
 
-    rb_text = RUNBOOK.read_text(encoding="utf-8")
-    assert "SEA-02-04" in rb_text
-    assert "전환 중 `envs/prod` apply 금지" in rb_text
-    assert "scripts/check_ec2b_redeploy.py" in rb_text
-    assert "--wait-target-health" in rb_text
+
+def _commands(section: str) -> str:
+    """구역의 bash 코드 블록에서 주석 줄을 뺀 명령만 모은다."""
+    blocks = re.findall(r"^```bash\n(.*?)^```", section, flags=re.M | re.S)
+    return "\n".join(line.strip() for b in blocks for line in b.splitlines() if not line.lstrip().startswith("#"))
+
+
+def test_P4_variables_forbid_alb_origin_while_season_off():
+    """SEA-02-01: api_origin=alb는 season_capacity=off에서 거부한다(주석 줄·조건 약화는 불인정)."""
+    var_text = VARIABLES_TF.read_text(encoding="utf-8")
+    assert re.search(
+        r'^\s*condition\s*=\s*!\(var\.api_origin\s*==\s*"alb"\s*&&\s*var\.season_capacity\s*==\s*"off"\)\s*$',
+        var_text,
+        flags=re.M,
+    )
+
+
+def test_P4_runbook_orders_redeploy_gate_apply_health_and_origin():
+    """SEA-02-01: 태그·기동 → 재배포 → 게이트 → season_capacity=on apply → 대상 healthy → api_origin=alb."""
+    sections = _runbook_sections()
+    assert [n for n, _ in sections][:6] == [0, 1, 2, 3, 4, 5]
+    body = dict(sections)
+
+    assert "Key=app,Value=boaz-api" in _commands(body[1])
+    assert "aws ec2 start-instances" in _commands(body[1])
+    assert "aws deploy create-deployment" in _commands(body[2])
+    assert "python3 scripts/check_ec2b_redeploy.py" in _commands(body[3]).splitlines()
+    assert re.search(r"^.*통과\(exit 0\)한 경우에만 4단계", body[3], flags=re.M)
+    assert re.match(r"## 4\. .*`season_capacity = on` apply", body[4])
+    # 앞 그룹이 실패하거나 취소되면 다음 그룹이 실행되지 않게 &&로 이음
+    chain = (
+        "ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute &&\n"
+        "ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh database &&\n"
+        "scripts/apply-group.sh obs"
+    )
+    assert chain in _commands(body[4])
+    assert _commands(body[4]).count("apply-group.sh") == 3
+    assert "PendingModifiedValues" in _commands(body[4]).split(chain)[0]
+    assert re.search(r"RDS에 대기 중인 변경: 결과가 `\{\}`가 아니면 apply하지 않습니다", body[4])
+    assert _commands(body[5]).splitlines()[-1] == "ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh cdn"
+    assert "python3 scripts/check_ec2b_redeploy.py --wait-target-health" in _commands(body[5]).splitlines()
+    switch = re.search(
+        r"^- 대상 상태 확인이 통과\(exit 0\)하고 RDS·경보도 기대 값과 같은 경우에만 `api_origin`을 `alb`로", body[5], flags=re.M
+    )
+    assert switch
+    before_switch = _commands(body[5][: switch.start()])
+    for check in ("--wait-target-health", "MultiAZ", "boaz-prod-alb-healthy-hosts-low", "boaz-prod-alb-5xx-count", "boaz-prod-ec2-b-agent-data-missing"):
+        assert check in before_switch
+    assert "하나라도 다르면 origin 교체를 중단" in body[5]
+
+
+def test_P4_runbook_separates_cli_steps_from_apply_and_forbids_apply_between():
+    """SEA-02-04: 1·2단계는 CLI로 분리하고, 그동안 목표값 off와 전환 중 apply 금지를 경고한다."""
+    body = dict(_runbook_sections())
+    for n in (1, 2):
+        assert "terraform" not in _commands(body[n])
+
+    warning = re.search(r"^- \*\*전환 중 `envs/prod` apply 금지\*\*.*$", body[0], flags=re.M)
+    assert warning
+    for required in ("`season_capacity = off`", "태그가 지워지고", "중지"):
+        assert required in warning[0]
