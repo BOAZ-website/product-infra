@@ -74,10 +74,10 @@ bootstrap 계정 보안 자원(#241, #286): 콘솔 비밀번호 정책, EBS 기�
 | S3 `boazweb` | excluded | 관리 대상 5개에 들지 않는 구 홈페이지 버킷이라 관리 제외, 공개 읽기 정책은 Terraform 밖에 현행 유지 (decisions "관리 제외 버킷별 사유" 참조) |
 | S3 `survey-da.bigdataboaz.com` | excluded | 관리 대상 5개에 들지 않는 설문 버킷이라 관리 제외, 삭제 아님 (decisions "관리 제외 버킷별 사유" 참조) |
 | S3 `survey-dv.bigdataboaz.com` | excluded | 관리 대상 5개에 들지 않는 설문 버킷이라 관리 제외, 삭제 아님 (decisions "관리 제외 버킷별 사유" 참조) |
-| Route53 `dev`/`dev-back` A 레코드 | unconfirmed | 관리 대상 여부 미결정 (decisions 참조) |
+| Route53 `dev`/`dev-back` A 레코드 | excluded | 서비스 버킷·레코드에 들지 않아 관리 제외 (decisions "관리 대상 버킷·레코드" 참조) |
 | S3 `boaz-dev-frontend` | excluded | 서비스 중인 배포가 없는 dev 프론트 버킷이라 관리 제외, 삭제된 배포를 참조하는 정책은 현행 유지 (decisions "관리 제외 버킷별 사유"·"dev 프론트 버킷 정책 처리 방침" 참조) |
-| WAF WebACL 3개 | unconfirmed | 관리 방식 미결정 (decisions 참조) |
-| 레거시 OAI 4개, ACM 검증 CNAME `back`/`cdn`/`server` | unconfirmed | 미사용·고아 추정, 정리 여부 미결정 |
+| WAF WebACL 3개 | data_source | CloudFront에서 연결만 참조하고 WebACL import는 보류 (decisions "WAF WebACL 관리 방식" 참조) |
+| 레거시 OAI 4개, ACM 검증 CNAME `back`/`cdn`/`server` | excluded | 미사용·고아 추정이라 관리 제외, OAI 2개는 2026-12-22 삭제 (decisions "관리 대상 버킷·레코드" 참조) |
 | 고객 관리형 정책 `boaz-ec2-s3-policy` | excluded | 어디에도 연결되지 않습니다(연결 수 0). iam 그룹 import 대상이 아닙니다 |
 | `rds-monitoring-role` | excluded | RDS enhanced monitoring용. database 그룹에서 RDS가 참조만 하며 iam 그룹 import 대상이 아닙니다 |
 | 서비스 연결 역할(`AWSServiceRoleFor*`) 12개 | excluded | AWS가 자동 생성·관리(SSM·RDS·ELB·SSO·Organizations 등). import·관리 대상이 아닙니다 |

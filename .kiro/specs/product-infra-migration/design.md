@@ -21,7 +21,7 @@
 
 1. `requirements.md`를 source of truth로 사용하고, 이 문서의 예시 placeholder를 실제 AWS 식별자로 오인하지 않는다.
 2. 모든 AWS 사전 조사는 `--profile boaz --region ap-northeast-2`를 사용한다(로컬은 환경 변수 `AWS_PROFILE=boaz`, CI는 GitHub OIDC 읽기 전용 역할). CloudFront 전역 API는 profile만 사용하고, CloudFront ACM은 `us-east-1` provider alias로 조회한다.
-3. Terraform은 `>= 1.11.0, < 2.0.0`으로 고정한다(S3 backend 자체 잠금 `use_lockfile`은 1.10에서 도입, 1.11에서 정식 지원). AWS provider는 `>= 6.0.0, < 7.0.0`으로 고정한다(`docs/records/decisions.md` "AWS provider 버전"). `.terraform.lock.hcl`을 커밋한다.
+3. Terraform은 root(`envs/prod`, `bootstrap`)를 `>= 1.15.0, < 2.0.0`, 모듈을 `>= 1.11.0, < 2.0.0`으로 고정한다(root의 1.15.0은 `aws login` 자격 증명으로 S3 backend를 쓰는 버전. S3 backend 자체 잠금 `use_lockfile`은 1.10에서 도입, 1.11에서 정식 지원). AWS provider는 `>= 6.0.0, < 7.0.0`으로 고정한다(`docs/records/decisions.md` "AWS provider 버전"). `.terraform.lock.hcl`을 커밋한다.
 4. 운영 리소스의 `destroy`·`replace`, Secret_Parameter 값 노출, 미확정 식별자 사용, backend/lock 실패는 apply 전에 차단한다.
 5. 기존 배포 workflow가 기대하는 이름·버킷·배포 ID·role ARN을 output과 계약 검사로 보존한다.
 
@@ -76,7 +76,7 @@ flowchart TB
 
 ```hcl
 terraform {
-  required_version = ">= 1.11.0, < 2.0.0"
+  required_version = ">= 1.15.0, < 2.0.0"
 
   required_providers {
     aws = {
@@ -466,7 +466,7 @@ frontend_www_distribution_id
 frontend_admin_distribution_id
 ```
 
-(frontend dev 배포는 `deploy-dev.yml`이 없고 dev CloudFront가 삭제돼 계약에서 뺀다. 결정 "dev 프론트 배포 워크플로".) output과 기존 workflow의 literal/secret reference 비교는 STA-10에서 구현하며 아직 대기 상태라, 현재 CI는 이 계약을 검사하지 않는다. 현재 backend workflow에서 확인된 이름은 `boaz-backend`, `codedeploy-prod`, `boaz-codedeploy-bucket`, region `ap-northeast-2`이며, role ARN은 저장소 파일의 현행 참조값으로만 기록하고 AWS 조사 전에는 확정하지 않는다. frontend secret의 실제 값은 조회·기록하지 않고 secret 이름과 실행 결과로만 계약을 검증한다.
+(frontend dev 배포는 `deploy-dev.yml`이 없고 dev CloudFront가 삭제돼 계약에서 뺀다. 결정 "dev 프론트 배포 워크플로".) backend `cd.yml`의 참조 값은 STA-10의 `deploy-contract.yml`이 PR과 주 1회 Terraform 구성과 비교한다(#211, PR #222). frontend workflow는 버킷·역할을 secret으로 참조해 문자열 비교 대상이 아니다. 현재 backend workflow에서 확인된 이름은 `boaz-backend`, `codedeploy-prod`, `boaz-codedeploy-bucket`, region `ap-northeast-2`이며, role ARN은 저장소 파일의 현행 참조값으로만 기록하고 AWS 조사 전에는 확정하지 않는다. frontend secret의 실제 값은 조회·기록하지 않고 secret 이름과 실행 결과로만 계약을 검증한다.
 
 ## Declarative Import 및 운영 절차
 

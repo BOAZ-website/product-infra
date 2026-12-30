@@ -27,7 +27,7 @@ BOAZ 공식 홈페이지(`www.bigdataboaz.com`)와 API 서버의 운영 AWS 인�
 ## Glossary
 
 - **Infra_Repository**: `BOAZ-website/product-infra` 신규 저장소.
-- **Terraform_Configuration**: Terraform ≥ 1.11과 AWS Provider(버전 범위는 `docs/records/decisions.md` "AWS provider 버전" 결정)로 작성된 `bootstrap/`, `modules/`, `envs/prod/` 구성. `envs/prod` 변수는 `expected_account_id`, `season_capacity`, `api_origin`이다.
+- **Terraform_Configuration**: Terraform(root ≥ 1.15, 모듈 ≥ 1.11)과 AWS Provider(버전 범위는 `docs/records/decisions.md` "AWS provider 버전" 결정)로 작성된 `bootstrap/`, `modules/`, `envs/prod/` 구성. `envs/prod` 변수는 `expected_account_id`, `season_capacity`, `api_origin`이다.
 - **Import_Procedure**: 운영 리소스의 실제 식별자와 설정을 조사하고 Terraform `import` 블록으로 state에 편입한 뒤 plan을 수렴시키는 절차.
 - **Protected_Resource**: EC2, RDS, CloudFront, Route53, S3 등 운영 중 삭제·교체 시 중단 또는 데이터 손실을 일으킬 수 있어 삭제와 교체를 차단해야 하는 리소스.
 - **Season_Controller**: `season_capacity`·`api_origin` 변수와 조건식·리소스 의존성으로 평시와 모집 시즌 상태를 제어하는 Terraform 구성.
@@ -58,7 +58,7 @@ BOAZ 공식 홈페이지(`www.bigdataboaz.com`)와 API 서버의 운영 AWS 인�
 3. **[Ubiquitous]** THE Terraform_Configuration SHALL 환경별 진입점을 `envs/prod/`에 두고, 동일 규칙의 `envs/<env>/` 추가로 환경 확장이 가능한 구조를 제공한다.
 4. **[Ubiquitous]** THE Terraform_Configuration SHALL 계정 ID·리전·리소스 ID를 모듈 코드에 하드코딩하지 않고 변수·provider 설정·관리 리소스 attribute 참조로만 공급한다.
 5. **[Unwanted-event]** IF 모듈 코드에 계정 ID·리전·리소스 ID의 리터럴이 존재하거나 필수 구조 검증에 실패하면, THEN THE Terraform_Configuration SHALL plan·apply를 허용하지 않고 실패 원인과 조치 결과를 CI 결과 또는 Import_Log에 기록한다.
-6. **[Ubiquitous]** THE Terraform_Configuration SHALL `required_version`으로 Terraform 버전을 `>= 1.11.0, < 2.0.0`으로 제한하고 AWS Provider 버전을 `>= 6.0.0, < 7.0.0`으로 제한한다(`docs/records/decisions.md` "AWS provider 버전").
+6. **[Ubiquitous]** THE Terraform_Configuration SHALL `required_version`으로 Terraform 버전을 root는 `>= 1.15.0, < 2.0.0`, 모듈은 `>= 1.11.0, < 2.0.0`으로 제한하고 AWS Provider 버전을 `>= 6.0.0, < 7.0.0`으로 제한한다(`docs/records/decisions.md` "AWS provider 버전").
 7. **[Ubiquitous]** THE Infra_Repository SHALL `.terraform.lock.hcl`을 버전 관리 대상으로 커밋하고 provider 무결성 검증에 사용한다.
 
 ### Requirement 2: State 저장·동시성·부트스트랩 보호

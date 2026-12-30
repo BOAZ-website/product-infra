@@ -26,7 +26,7 @@ product-infra/
 ├── bootstrap/                # Terraform state 저장 기반 (S3 state bucket 등). 최초 1회.
 ├── envs/
 │   └── prod/                 # 운영 환경 root. 공통 파일(versions·providers·backend) + 그룹별 파일(<그룹>.tf, imports_<그룹>.tf)
-├── modules/                  # 재사용 모듈 (network, compute, database, storage, cdn, deploy, iam, params)
+├── modules/                  # 재사용 모듈 (network, compute, database, storage, cdn, deploy, iam, params, obs)
 ├── docs/                     # import 근거, 시즌 전환 절차, 검증 증적
 ├── .github/                  # 워크플로우 및 협업 템플릿
 └── .kiro/specs/              # 마이그레이션 스펙(requirements/design/tasks)
