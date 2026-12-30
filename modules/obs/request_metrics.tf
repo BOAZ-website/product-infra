@@ -102,9 +102,9 @@ resource "aws_cloudwatch_metric_alarm" "ec2_a_agent_data_missing" {
   ok_actions          = local.alarm_actions
 }
 
-# 앱 로그 전달 중단: 로그 그룹 수집 건수가 6시간 합계 1건 미만, 1/1(#233, import 아닌 신규 생성)
+# 앱 로그 전달 중단: 로그 그룹 수집 건수가 1시간 합계 1건 미만인 구간이 6번 연속(#233, import 아닌 신규 생성)
 # 로그가 없으면 AWS/Logs가 지표를 보내지 않으므로 breaching
-# 누락 데이터는 CloudWatch가 평가 기간보다 넓은 범위를 조회한 뒤 적용하므로 6시간보다 늦게 울릴 수 있음
+# 누락 데이터 처리는 평가 횟수보다 넓은 범위에 실제 값이 남지 않아야 적용되어 6시간보다 늦게 울릴 수 있음. 지연을 줄이려고 6시간 1번이 아니라 1시간 6번으로 나눔
 resource "aws_cloudwatch_metric_alarm" "app_log_missing" {
   alarm_name = "${var.name_prefix}-app-log-missing"
   # 조건: 앱 로그가 6시간 동안 한 줄도 없음
@@ -119,8 +119,9 @@ resource "aws_cloudwatch_metric_alarm" "app_log_missing" {
   metric_name         = "IncomingLogEvents"
   dimensions          = { LogGroupName = aws_cloudwatch_log_group.app.name }
   statistic           = "Sum"
-  period              = 21600
-  evaluation_periods  = 1
+  period              = 3600
+  evaluation_periods  = 6
+  datapoints_to_alarm = 6
   comparison_operator = "LessThanThreshold"
   threshold           = 1
   treat_missing_data  = "breaching"
