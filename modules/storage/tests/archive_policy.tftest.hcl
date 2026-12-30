@@ -24,6 +24,9 @@ variables {
   waf_log_bucket_name    = "aws-waf-logs-fake"
   waf_log_retention_days = 1
   waf_log_bucket_tags    = {}
+  # 출결 버킷(#351) 변수. #351 머지 순서와 관계없이 테스트가 통과하도록 미리 둠
+  attendance_bucket_name = "fake-attendance"
+  attendance_bucket_tags = {}
   group_vars = {
     frontend_distribution_ids = { www = "fake-www", admin = "fake-admin" }
     archive_distribution_id   = "fake-archive"
