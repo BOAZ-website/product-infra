@@ -65,11 +65,12 @@ backend 행은 backend `main`의 `.github/workflows/cd.yml`(job `deploy`)이 기
 
 | 값 | 이 저장소 | 앱 저장소 |
 | --- | --- | --- |
-| 번들 버킷 | `envs/prod/storage.tf`, `modules/iam/policies.tf`, `scripts/season/register-ssm-params.sh`, 테스트 기대값 | backend `cd.yml` |
-| www·admin 버킷 | `envs/prod/storage.tf`, `modules/iam/policies.tf`, 테스트 기대값 | secret `S3_BUCKET_WWW`, `S3_BUCKET_ADMIN` |
-| CodeDeploy 앱·배포 그룹 | `envs/prod/deploy.tf`, `scripts/season/register-ssm-params.sh`, 테스트 기대값 | backend `cd.yml` |
+| 번들 버킷 | `envs/prod/storage.tf`, `modules/iam/policies.tf`, `bootstrap/ci_apply_write.tf`, `scripts/season/register-ssm-params.sh`, 테스트 기대값 | backend `cd.yml` |
+| www·admin 버킷 | `envs/prod/storage.tf`, `modules/iam/policies.tf`, `bootstrap/ci_apply_write.tf`, 테스트 기대값 | secret `S3_BUCKET_WWW`, `S3_BUCKET_ADMIN` |
+| CodeDeploy 앱·배포 그룹 | `envs/prod/deploy.tf`, `bootstrap/ci_apply_write.tf`, `scripts/season/register-ssm-params.sh`, 테스트 기대값 | backend `cd.yml` |
 | 배포 역할 이름 | `modules/iam/main.tf`, `envs/prod/iam.tf`, 테스트 기대값 | backend `cd.yml` 또는 secret `AWS_ROLE_ARN` |
 | CloudFront 배포 ID | 그룹 값의 `distribution_ids`(cdn·iam·obs)와 `storage.frontend_distribution_ids` | secret `CF_DIST_ID_WWW`, `CF_DIST_ID_ADMIN` |
 
 - 테스트 기대값은 `tests/static/test_deploy_contract.py`에 있습니다. CodeDeploy 이름과 번들 버킷은 `scripts/season/README.md`의 현재 값 표도 고칩니다.
+- `bootstrap/ci_apply_write.tf`는 apply workflow의 쓰기 권한입니다. 관리자가 `bootstrap`에서 따로 apply하며, 빠뜨리면 workflow가 권한 부족으로 실패할 수 있습니다.
 - 그룹 값은 SSM 파라미터에 있고 관리자만 갱신합니다. 구조는 [import-procedure.md](import-procedure.md)를 봅니다.

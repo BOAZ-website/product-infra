@@ -832,7 +832,7 @@ terraform -chdir=envs/prod plan -input=false -lock-timeout=5m
 
 ```bash
 terraform fmt -recursive
-bash scripts/check-sensitive.sh
+bash scripts/check-sensitive.sh   # Windows Git Bash에서는 몇 분 걸릴 수 있음
 
 # CI와 같은 validate·test. 이미 S3 backend로 init한 .terraform/과 섞이지 않게 데이터 디렉터리를 따로 씀
 export TF_DATA_DIR=/tmp/tf-validate

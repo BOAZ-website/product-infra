@@ -97,7 +97,7 @@ bootstrap 계정 보안 자원(#241, #286): 콘솔 비밀번호 정책, EBS 기�
 | 허용 동작 | admin 버킷 `boaz-prod-frontend-admin`에 `s3:PutObject`·`DeleteObject`·`ListBucket`, admin CloudFront 배포 `E2GM63NBDWPND0`에 `cloudfront:CreateInvalidation` |
 | 되돌리기 | `aws iam detach-role-policy`로 정책 연결을 먼저 분리한 뒤 role과 정책을 삭제해 복구합니다(연결이 남아 있으면 삭제 불가). 배포 워크플로(frontend_admin#28)가 아직 없어 삭제해도 기존 배포에 영향이 없습니다 |
 
-> frontend 배포 role 신뢰 정책의 중복된 `sub` 조건 제거는 IAM-02 plan 결과가 "No changes"로 확인된 뒤 별도 PR에서 수행합니다
+> frontend 배포 role 신뢰 정책의 중복된 `sub` 조건 제거는 완료했습니다. 지금 코드에는 조건이 하나만 있습니다(`modules/iam/main.tf`)
 
 > IAM-02 주의: 고객 관리형 정책 `boaz-ec2-s3-archiving-policy`는 import 당시 `role-prod-ec2`와 IAM 사용자 1명에게 함께 연결되어 있었습니다. 2026-12-22 사용자 정리(engineering-playbook#231) 때 사용자 쪽 연결을 떼어 지금은 `role-prod-ec2`에만 연결되어 있습니다. 독점 관리 방식(`aws_iam_policy_attachment`)은 코드에 없는 연결을 떼므로 계속 쓰지 않고 개별 `aws_iam_role_policy_attachment`만 씁니다.
 
