@@ -303,3 +303,10 @@ def test_P7_ssm_param_values_come_from_managed_resource_attributes():
     params_call = _extract_module_blocks()["params"]
     for group in ("compute", "database", "cdn", "deploy"):
         assert f"module.{group}." in params_call, f"params 값 출처에 {group} output이 없음"
+
+
+def test_api_target_group_health_check_timing():
+    """대상 그룹 헬스체크는 10초 간격, 2번 실패로 제외함(#359). timeout은 간격보다 짧아야 함."""
+    lb = _strip_hcl_comments((ROOT / "modules" / "compute" / "lb.tf").read_text(encoding="utf-8"))
+    values = {k: int(v) for k, v in re.findall(r"\b(interval|timeout|healthy_threshold|unhealthy_threshold)\s*=\s*(\d+)", lb)}
+    assert values == {"interval": 10, "timeout": 5, "healthy_threshold": 2, "unhealthy_threshold": 2}
