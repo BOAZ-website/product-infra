@@ -220,7 +220,7 @@ ap-northeast-2에는 인증서가 없습니다
 | Role frontend deploy | `arn:aws:iam::156312218841:role/role-prod-github-actions-frontend` | 신뢰: `repo:BOAZ-website/frontend:*`(중복 2건, IAM-02 plan "No changes" 확인 뒤 별도 PR에서 제거). 연결 정책 `boaz-prod-frontend-deploy`(www·dev 버킷 쓰기, CloudFront 무효화 2건) | managed |
 | Role frontend_admin deploy | `arn:aws:iam::156312218841:role/role-prod-github-actions-frontend-admin` | IAM-01에서 신규 생성(2026-10-13). 신뢰: `repo:BOAZ-website@258640138/frontend_admin@1351152812:ref:refs/heads/main`(immutable, 와일드카드 없음), `aud=sts.amazonaws.com`. 연결 정책 `boaz-prod-frontend-admin-deploy`(admin 버킷 `boaz-prod-frontend-admin` 쓰기·삭제·목록 조회, admin CloudFront `E2GM63NBDWPND0` 무효화). 최대 세션 시간(max session) 3600초 | managed |
 | Role CodeDeploy | `arn:aws:iam::156312218841:role/role-prod-codedeploy` | - | managed |
-| Role EC2 | `arn:aws:iam::156312218841:role/role-prod-ec2` | instance profile 연결. 관리형 정책 5개(`AmazonS3ReadOnlyAccess`, `AmazonSSMManagedInstanceCore`, `CloudWatchAgentServerPolicy`, `boaz-ec2-s3-archiving-policy`, `boaz-ec2-s3-recruitment-policy`), 인라인 정책 3개(`boaz-codedeploy-read`, `boaz-ssm-read`, `cloudwatch-list-metric`) | managed |
+| Role EC2 | `arn:aws:iam::156312218841:role/role-prod-ec2` | instance profile 연결. 관리형 정책 5개(`AmazonS3ReadOnlyAccess`, `AmazonSSMManagedInstanceCore`, `CloudWatchAgentServerPolicy`, `boaz-ec2-s3-archiving-policy`, `boaz-ec2-s3-recruitment-policy`), 인라인 정책 3개(`boaz-codedeploy-read`, `boaz-ssm-read`, `cloudwatch-list-metric`). `boaz-ec2-s3-attendance-policy`는 코드만 추가함(apply 전, #348) | managed |
 | GitHub OIDC provider | `arn:aws:iam::156312218841:oidc-provider/token.actions.githubusercontent.com` | - | managed |
 
 - role만 import하면 정책 연결은 관리되지 않습니다. policy attachment와 인라인 정책도 import 대상에 포함합니다
@@ -256,6 +256,7 @@ ap-northeast-2에는 인증서가 없습니다
 | String | `GOOGLE_CLIENT_ID`, `KAKAO_CLIENT_ID`, `NAVER_CLIENT_ID`, `SWAGGER_USER`, `S3_ARCHIVING_BUCKET_NAME`, `S3_RECRUITMENT_BUCKET_NAME` | 없음 |
 
 - `DB_URL`, `DB_USERNAME`은 콘솔에서 삭제한 뒤 SecureString으로 다시 만들어 버전이 1이고 이전 String 버전 기록이 없습니다. 삭제로 없어진 태그(`Project`, `Environment`)는 다시 붙였습니다
+- 출결 증빙 버킷 이름 `S3_ATTENDANCE_BUCKET_NAME`(String)은 위 조사 뒤에 추가하는 파라미터입니다. 등록 일시는 #348에 기록합니다
 
 ## 13. 스토리지 (S3)
 
@@ -287,6 +288,7 @@ ap-northeast-2에는 인증서가 없습니다
 | `boaz-terraform-state-156312218841` | 2026-09-27, `bootstrap/` apply (STA-03, #25) | Enabled | AES256 | 전체 True | TLS 강제 Deny policy, lifecycle 3개(noncurrent 90일·최근 20개 보관, multipart 7일, 삭제 마커 정리), BucketOwnerEnforced | managed (`bootstrap/`) |
 | `boaz-prod-cloudtrail-156312218841` | 2026-12-21 CLI 생성, `bootstrap/` import(#241, 2026-12-29 apply #286) | Enabled | AES256 | 전체 True | CloudTrail 쓰기 허용·TLS 강제 Deny policy, lifecycle 없음, BucketOwnerEnforced | managed (`bootstrap/`) |
 | `boaz-archive-156312218841` | 2026-12-22 CLI 생성, `bootstrap/` import(#241, 2026-12-29 apply #286) | Enabled | AES256 | 전체 True | policy·lifecycle은 없습니다. 객체 `legacy/2023-boaz-website-build.tar.gz` 1개(DEEP_ARCHIVE, 약 30MB), BucketOwnerEnforced | managed (`bootstrap/`) |
+| `boaz-prod-attendance` | 코드만 추가함(apply 전). `envs/prod` storage 그룹(STO-01-07, #350), apply 일시는 #348에 기록. 오른쪽은 코드 기준 설정 | None | AES256 | 전체 True | TLS 강제 Deny policy, lifecycle 없음, BucketOwnerEnforced | managed |
 
 - state 키: `bootstrap/terraform.tfstate`(bootstrap), `envs/prod/terraform.tfstate`(STA-04에서 연결)
 - bootstrap을 다시 실행할 때 `bootstrap/terraform.tfvars`·`bootstrap/backend.hcl`(gitignore 대상)에 이 버킷 이름과 계정 ID를 넣습니다

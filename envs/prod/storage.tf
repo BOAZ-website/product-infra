@@ -33,4 +33,8 @@ module "storage" {
   waf_log_bucket_name    = "aws-waf-logs-boaz-prod-api"
   waf_log_retention_days = 90
   waf_log_bucket_tags    = { Environment = "prod" } # www 버킷과 같은 태그
+
+  # 출결 증빙 버킷(STO-01-07, 서울). 백엔드는 SSM S3_ATTENDANCE_BUCKET_NAME(수동 등록)으로 이름을 읽음
+  attendance_bucket_name = "boaz-prod-attendance"
+  attendance_bucket_tags = { Environment = "prod" }
 }
