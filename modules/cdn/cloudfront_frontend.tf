@@ -1,4 +1,4 @@
-# www·admin CloudFront 배포(원본: 프론트 S3 버킷)
+# www·admin CloudFront 배포(원본: 프론트 S3 버킷)와 S3 원본 OAC(static 배포 것 포함)
 
 resource "aws_cloudfront_origin_access_control" "frontend" {
   for_each = var.origin_access_controls

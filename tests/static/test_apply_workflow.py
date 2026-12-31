@@ -212,7 +212,7 @@ def test_apply_write_policy_limits_sensitive_resources():
     for sid, block in st.items():
         resources = re.search(r"\bresources\s*=\s*\[(.*?)\]", block, re.S)[1]
         assert '"*"' not in resources and ":::*" not in resources and "role/*" not in resources, sid
-    assert 'if !contains(["boaz-recruitment", "aws-waf-logs-boaz-prod-api"], name)' in st["BucketPublicAccessBlock"]
+    assert 'if !contains(["boaz-recruitment", "boaz-prod-attendance", "aws-waf-logs-boaz-prod-api"], name)' in st["BucketPublicAccessBlock"]
     assert "boaz-recruitment" not in st["BucketPolicy"] + st["WafLogBucket"]
     assert "local." not in st["BucketPolicy"] + st["WafLogBucket"]
     values = [re.findall(r'"([^"]+)"', v) for v in re.findall(r"values\s*=\s*\[(.*?)\]", st["DnsRecords"])]

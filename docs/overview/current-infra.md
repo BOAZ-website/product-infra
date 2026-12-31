@@ -15,7 +15,7 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 |---|---|
 | 리전 | `ap-northeast-2`(서울). CloudFront 인증서·WAF만 `us-east-1` |
 | 운영 도메인 | `bigdataboaz.com` (`www`, `api`, `admin`) |
-| IaC | Terraform으로 이전 중. network·iam·params·storage·deploy는 import 완료, obs는 일부 적용, compute·database·cdn은 apply 전(`docs/records/import-log.md`). 시즌 전환은 셸 스크립트로 운영 |
+| IaC | Terraform. 9개 그룹 모두 import·apply 완료(2026-12-28, 전체 plan No changes, `docs/records/import-log.md`). 시즌 전환은 Terraform으로 옮기는 중(SEA-02·03)이라 아직 셸 스크립트로 운영 |
 
 ---
 
@@ -132,7 +132,8 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 |---|---|---|---|
 | api | `api.bigdataboaz.com` | EC2-A 퍼블릭 DNS, port 8080 | 캐시 끔, WAF 연결 |
 | www | `www.bigdataboaz.com` | `boaz-prod-frontend` S3 | SPA 경로는 CloudFront Function `boaz-prod-www-spa-rewrite`로 처리(2026-12-07 오류 응답 제거), WAF 연결 |
-| admin | `admin.bigdataboaz.com` | `boaz-prod-frontend-admin` S3 | SPA 오류 응답(403·404 → `/index.html`)과 보안 헤더 정책(2026-11-27 추가), WAF 연결 |
+| admin | `admin.bigdataboaz.com` | `boaz-prod-frontend-admin` S3 | SPA 경로는 CloudFront Function `boaz-prod-admin-spa-rewrite`로 처리(2026-12-29 오류 응답 제거), 보안 헤더 정책(2026-11-27 추가), WAF 연결 |
+| static (apply 전, #245) | `static.bigdataboaz.com` | `boaz-archiving` S3(OAC) | 아카이브 이미지 전용. 응답 헤더 정책 `boaz-prod-static-image-headers`, 웹 ACL 없음, 종량제 |
 
 - api 배포는 origin이 하나이며 평시 EC2-A ↔ 시즌 ALB로 교체됩니다.
 - 접근 로그는 꺼져 있습니다.
@@ -144,7 +145,7 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 | 항목 | 값 |
 |---|---|
 | Hosted Zone | `bigdataboaz.com`, 레코드 15개 |
-| 주요 레코드 | `api`·`www`·`admin` → 각 CloudFront |
+| 주요 레코드 | `api`·`www`·`admin` → 각 CloudFront. `static`은 apply 전(#245) |
 | ACM | CloudFront용 인증서는 `us-east-1` |
 
 ---
@@ -167,8 +168,8 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 |---|---|
 | 흐름 | GitHub Actions → `aws s3 sync dist/` → CloudFront 캐시 무효화 |
 | www 배포 | `main` 푸시 → `boaz-prod-frontend` |
-| dev 배포 | `dev` 푸시 → dev 버킷(연결된 CloudFront 배포가 삭제되어 동작 여부 확인 필요) |
-| admin 배포 | 배포 워크플로우 없음(frontend_admin 저장소에서 추가 예정) |
+| dev 배포 | 워크플로 없음(연결 CloudFront 배포 삭제, `docs/records/decisions.md` "dev 프론트 배포 워크플로") |
+| admin 배포 | frontend_admin에는 배포 워크플로 없음. 28기 서류 평가 앱(frontend_recruiting_admin)이 관리자 버킷에 배포(`docs/records/decisions.md` "28기 서류 평가 앱 배포 경로") |
 
 ---
 
@@ -178,6 +179,7 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 |---|---|
 | `role-prod-github-actions` | 백엔드 GitHub Actions OIDC(배포) |
 | `role-prod-github-actions-frontend` | 프론트 GitHub Actions OIDC(배포) |
+| `role-prod-github-actions-frontend-admin` | 관리자 버킷 GitHub Actions OIDC(배포). frontend_admin·frontend_recruiting_admin `production` environment 허용 |
 | `role-prod-codedeploy` | CodeDeploy 서비스 롤 |
 | `role-prod-ec2` | EC2 instance profile. 관리형 정책 5개(`AmazonS3ReadOnlyAccess`, `AmazonSSMManagedInstanceCore`, `CloudWatchAgentServerPolicy`, 아카이빙·지원서 버킷 접근 정책 2개. 출결 증빙 버킷 정책은 apply 전, #348) + 인라인 정책 3개(CodeDeploy 읽기, SSM 파라미터 읽기, CloudWatch 지표 조회) |
 | GitHub OIDC Provider | `token.actions.githubusercontent.com` |
@@ -218,7 +220,6 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 - RDS Multi-AZ를 시즌마다 켜고 끄는 구조입니다(가용성 설정을 트래픽 이벤트에 연동).
 - RDS 여유 메모리가 월평균 107~140MB, 최저 약 25MB로 빠듯합니다(이슈 #13 실측).
 - private subnet에 NAT가 없어 private subnet 자원은 아웃바운드 인터넷이 불가능합니다.
-- GitHub OIDC trust에 같은 저장소 조건이 중복으로 기재되어 있습니다(동작에는 문제없습니다).
 
 ---
 

@@ -165,13 +165,15 @@
 
 **목적:** 기존 배포 workflow가 참조하는 값과 Terraform output의 대응 규칙을 문서로 남깁니다.
 
+**문서:** [docs/guides/deploy-contract.md](../guides/deploy-contract.md)
+
 | 규모 | 선행 | 차단 결정 | Phase | tasks.md | GitHub 이슈 |
 | --- | --- | --- | --- | --- | --- |
-| 하루이틀 | STA-10 | 없음 | Phase 5 | 9.4 | 없음 |
+| 하루이틀 | STA-10 | 없음 | Phase 5 | 9.4 | #368 |
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
-| DOC-11-01 | backend·frontend workflow 참조 값과 output 비교 규칙 정리 | 문서의 표와 실제 output 이름이 1:1 대응 |
+| DOC-11-01 | backend·frontend workflow 참조 값과 output 비교 규칙 정리 | 대응 output이 있는 행은 실제 output 이름과 일치, 없는 행은 없음으로 표시 |
 
 ## DOC-12 결정 결과 문서화
 

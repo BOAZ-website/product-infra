@@ -64,7 +64,7 @@
 | STO | 스토리지 | S3 버킷 | Phase 2 1차 | 23-sto.md |
 | CMP | 서버 | EC2-A/B, Elastic IP, Target Group, ALB | Phase 2 2차 | 24-cmp.md |
 | RDB | 데이터베이스 | RDS 인스턴스, 서브넷 그룹, 파라미터 그룹 | Phase 2 2차 | 25-rdb.md |
-| CDN | CloudFront·Route53·ACM·WAF | CloudFront 배포 3개(api·www·admin), DNS, 인증서, WAF 연결 | Phase 2 2차 | 26-cdn.md |
+| CDN | CloudFront·Route53·ACM·WAF | CloudFront 배포 3개(api·www·admin)와 static 배포(apply 전, #245), DNS, 인증서, WAF 연결 | Phase 2 2차 | 26-cdn.md |
 | DEP | CodeDeploy | 배포 앱·배포 그룹·서비스 롤, 기존 배포 설정 보존 | Phase 2 2차 | 27-dep.md |
 | SEA | 시즌 전환 | 시즌 on/off 변수 모델, 시즌 시작·종료 순서 제어 | Phase 2 2차, 4 | 40-sea.md |
 | OPS | 운영 절차 | 12월 동결, 시즌 직후 검증, 2027-01 동결, 리허설, 최종 인수, 구 스크립트 정리 | 운영, Phase 5 | 50-ops.md |
@@ -85,7 +85,9 @@
 
 ---
 
-## 진행 현황 (2026-09-27 기준)
+## 초기 작업 기록 (2026-09-27 기준)
+
+Terraform 이전을 시작하기 전에 끝낸 작업입니다. 2026-12-28에 9개 그룹의 import와 apply를 모두 마쳤습니다. 현재 상태는 아래 티켓 표의 "상태" 칸에서 확인합니다.
 
 | 구분 | 내용 | 근거 | 상태 |
 | --- | --- | --- | --- |
@@ -179,7 +181,7 @@ Phase별 일정(기간·담당·목표·완료 기준)과 Phase별 티켓 순서
 | STA-09 | 최종 일치 확인 + P2 | STA | 한 주 | STA-08 | 없음 | Phase 2 마무리 | 예 | 완료(#210, 2026-12-28 전체 plan으로 9개 그룹 No changes 확인) |
 | STA-10 | 배포 workflow 계약 검사 + P8 | STA | 하루이틀 | STA-08, DEP-02 | 없음 | Phase 3 | 아니오 | 완료(#211) |
 | STA-11 | 승인 후 apply | STA | 한 주 | STA-10 | apply 승인자 | Phase 3 | 아니오 | 대기 |
-| STA-12 | drift 감지 CI + P9 | STA | 하루이틀 | STA-11 | 없음 | Phase 3 | 아니오 | 대기 |
+| STA-12 | drift 감지 CI + P9 | STA | 하루이틀 | STA-11 | 없음 | Phase 3 | 아니오 | 완료(#215) |
 | STA-13 | 정적·통합 검증 구성 | STA | 한 주 | SEA-02, SEA-03, STA-12 | 없음 | Phase 4 | 아니오 | 완료(#218) |
 | OBS-01 | 경보 자원 신규 생성 | OBS | 한 주 | STA-01 | 없음 | Phase 2 1차 | 예 | 완료(#48·#95·#112·#115·#118, 2026-12-28 apply까지 마침. 후속 조정은 #232·#233) |
 | OBS-02 | 접근 로그·대시보드 | OBS | 하루이틀 | OBS-01, CDN-02 | 없음 | Phase 3 | 아니오 | 종료(#217, 배포 3개가 Free 플랜이라 접근 로그 대상 없음. 대시보드는 obs 그룹에 반영) |
@@ -196,7 +198,7 @@ Phase별 일정(기간·담당·목표·완료 기준)과 Phase별 티켓 순서
 | RDB-01 | RDS 그룹 import | RDB | 2~3주 | SEA-01, NET-01 | 없음 | Phase 2 2차 | 예 | 완료(#59·#312, 2026-12-28 apply) |
 | CDN-01 | cdn 모듈 작성 | CDN | 한 주 | STO-01 | 없음(admin 포함 여부 해소) | Phase 2 2차 | 예 | 완료(#60) |
 | CDN-02 | CloudFront·Route53·ACM import | CDN | 2~3주 | CDN-01, STO-01(1단계), CMP-02(2단계) | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 완료(#61, 2026-12-28 apply) |
-| CDN-03 | 관리자 CloudFront 보안·SPA 설정 | CDN | 한 주 | CDN-02 1단계 | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 진행 중(#62, 2026-12-28 apply 완료. 남은 일: 관리자 SPA 함수 전환 apply #160, 원본 보안 보완 #316) |
+| CDN-03 | 관리자 CloudFront 보안·SPA 설정 | CDN | 한 주 | CDN-02 1단계 | WAF WebACL 관리 방식 | Phase 2 2차 | 예 | 진행 중(#62, 2026-12-28 apply 완료. 관리자 SPA 함수 전환은 2026-12-29 apply 완료(#160). 남은 일: 원본 보안 보완 #316) |
 | DEP-01 | deploy 모듈 작성 | DEP | 하루이틀 | IAM-02(번들 버킷 output만 STO-01) | CodeDeploy 태그 방식(거의 해소) | Phase 2 2차 | 예 | 완료(#63·#81, 모듈 작성) |
 | DEP-02 | CodeDeploy import | DEP | 한 주 | DEP-01 | CodeDeploy 태그 방식(거의 해소) | Phase 2 2차 | 예 | 완료(#64·#82, 2026-10-23 apply. import 2건, 다시 plan No changes) |
 | SEA-01 | 시즌 변수 모델 최소 구현 | SEA | 한 주 | STA-04 | 없음 | Phase 2 준비 | 예 | 완료(#34) |

@@ -398,11 +398,12 @@ aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
 ```bash
 cat /var/run/reboot-required
 sudo needrestart -r l
-grep -E '^(Start-Date|Upgrade):' /var/log/apt/history.log
+sudo zgrep -hE '^(Start-Date|Upgrade):' /var/log/apt/history.log*
 systemctl show boaz.service -p ActiveEnterTimestamp
 ```
 
 - `reboot-required` 파일이 있으면 재부팅이 필요합니다
+- APT 기록은 매달 새 파일로 바뀌므로 지난 파일(`history.log.*.gz`)까지 함께 봅니다
 - 앱이 쓰는 라이브러리(OpenJDK, glibc 등)가 `boaz.service` 기동 뒤에 업데이트됐으면 앱 재시작이 필요합니다. `needrestart` 출력에 앱 서비스가 없다는 것만으로 반영됐다고 판단하지 않습니다
 
 ### 10-2. 지켜보는 수동 재부팅(평시)
@@ -429,14 +430,7 @@ curl -s localhost:8080/actuator/health
 journalctl -u boaz.service -n 50
 ```
 
-접속되지 않거나 `UP`이 오지 않으면 PM에게 알린 뒤 로컬 셸에서 인스턴스를 중지하고 시작합니다. 그래도 복구되지 않으면 9절을 확인합니다
-
-```bash
-aws ec2 stop-instances --instance-ids "$EC2_A_ID" > /dev/null
-aws ec2 wait instance-stopped --instance-ids "$EC2_A_ID"
-aws ec2 start-instances --instance-ids "$EC2_A_ID" > /dev/null
-aws ec2 wait instance-running --instance-ids "$EC2_A_ID"
-```
+접속되지 않거나 `UP`이 오지 않으면 PM에게 알린 뒤 로컬 셸에서 인스턴스를 중지하고 시작합니다. 명령과 중지가 끝나지 않을 때의 조치는 [season-runbook.md](season-runbook.md#평시-상태-검사-실패-복구) "중지 후 시작"을 따릅니다. 그래도 복구되지 않으면 9절을 확인합니다
 
 ### 10-4. 긴급 보안 업데이트
 
