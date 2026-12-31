@@ -127,12 +127,12 @@ python3 scripts/check_ec2b_redeploy.py
 - `envs/prod/season.auto.tfvars`의 `season_capacity`를 `on`으로 바꾸는 PR을 머지한 뒤 관리자가 `compute` → `database` → `obs` 순서로 apply합니다
 - apply 전에 아래 두 가지를 확인합니다
   - 같은 이름의 콘솔 경보: 결과가 `[]`이면 없는 것입니다. 남아 있으면 obs apply가 덮어쓰므로 설정을 기록하고 진행 여부를 정합니다
-  - RDS에 대기 중인 변경: 결과가 `{}`가 아니면 apply하지 않습니다. 대기 중인 변경은 plan에 나오지 않지만 database apply 때 함께 적용되어 DB가 재시작될 수 있습니다. 시즌 전환이 아닌 database apply 전에도 확인합니다
+  - RDS에 대기 중인 변경: 조회된 DB마다 `{}`여야 합니다(DB가 1대면 결과는 `[{}]`). 하나라도 다르면 apply하지 않습니다. 대기 중인 변경은 plan에 나오지 않지만 database apply 때 함께 적용되어 DB가 재시작될 수 있습니다. 시즌 전환이 아닌 database apply 전에도 확인합니다
 
 ```bash
 aws cloudwatch describe-alarms --query 'MetricAlarms[].AlarmName' \
   --alarm-names boaz-prod-alb-healthy-hosts-low boaz-prod-alb-5xx-count boaz-prod-ec2-b-agent-data-missing
-aws rds describe-db-instances --query 'DBInstances[].PendingModifiedValues'
+aws rds describe-db-instances --query 'DBInstances[].PendingModifiedValues' --output json
 ```
 
 - 확인이 끝나면 아래 명령을 한 번에 실행합니다. 앞 그룹이 실패하거나 취소되면 다음 그룹은 실행되지 않습니다. 이때는 원인을 해결하고 멈춘 그룹부터 다시 실행하며, 세 그룹이 모두 끝나기 전에는 5단계로 넘어가지 않습니다
