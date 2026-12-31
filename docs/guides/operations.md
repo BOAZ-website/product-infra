@@ -9,6 +9,7 @@
   - `import-procedure.md` "2. apply 순서 규칙": import 그룹 작업 중 머지·apply 순서와 잠금 요약. 잠금 해제·state 복구는 이 문서 5·6절이 기준입니다
   - `season-runbook.md`: 시즌 전환(season-up/down) 실행 단계. 동결의 정의와 기간은 engineering-playbook `products/infra.md` "동결", 동결 중 예외 처리는 이 문서 3절이 기준입니다
 - 9절은 평시(시즌 밖)에 EC2-A를 쓸 수 없을 때 예비 서버(EC2-B)를 투입하는 절차입니다(검증 전 초안)
+- 10절은 서버 보안 업데이트를 앱과 커널에 반영하는 절차입니다(검증 전 초안)
 - 실행 주체: apply 권한자(Admin 그룹 운영진 중 apply를 맡은 사람). apply 권한자는 2명이며 실행과 확인은 서로 다른 사람이 맡습니다
 - 계정 ID·자원 ID·ARN·IP는 `docs/records/` 밖에 적지 않습니다
 
@@ -385,3 +386,84 @@ aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
 - 정리가 끝날 때까지 9-0의 배포·apply 금지를 유지합니다
 - 대안(미검증): 9-3은 통과했지만 고정 IP 이동이 실패하면 CloudFront api 원본을 EC2-B의 퍼블릭 DNS(포트 8080)로 바꿀 수 있습니다(`scripts/season/cf_set_origin.py`). 보호 자원 변경이라 PM 승인을 먼저 받습니다. 고정 IP 이동보다 전파에 시간이 더 걸리지만 EC2-A의 공인 IP는 유지됩니다
   - 원본이 EC2-B인 동안에는 고정 IP가 EC2-A에 있어도 9-6의 4번을 실행하지 않습니다. 실행하면 사용 중인 EC2-B가 중지됩니다. 원본을 EC2-A로 되돌리고 9-5를 통과한 뒤 실행합니다
+
+## 10. 서버 보안 업데이트 반영
+
+보안 업데이트는 매일 자동 설치되지만 앱은 자동 재시작되지 않습니다(`docs/records/decisions.md` "앱 서버 needrestart 앱 자동 재시작 예외"). 정기 재부팅 자동화는 아직 없어 아래 절차를 손으로 합니다. 결정은 `docs/records/decisions.md`의 #189 행을 따릅니다
+
+로컬 셸에서 9절의 값 불러오기 블록을 실행한 뒤 `aws ssm start-session --target "$EC2_A_ID"`로 접속합니다(서버 B는 `$EC2_B_ID`)
+
+### 10-1. 재시작 필요 여부 확인(읽기 전용)
+
+```bash
+cat /var/run/reboot-required
+sudo needrestart -r l
+grep -E '^(Start-Date|Upgrade):' /var/log/apt/history.log
+systemctl show boaz.service -p ActiveEnterTimestamp
+```
+
+- `reboot-required` 파일이 있으면 재부팅이 필요합니다
+- 앱이 쓰는 라이브러리(OpenJDK, glibc 등)가 `boaz.service` 기동 뒤에 업데이트됐으면 앱 재시작이 필요합니다. `needrestart` 출력에 앱 서비스가 없다는 것만으로 반영됐다고 판단하지 않습니다
+
+### 10-2. 지켜보는 수동 재부팅(평시)
+
+시작 전에 engineering-playbook `process/incident.md` "계획된 운영 시험"의 등급·승인·공지를 정합니다. 장애 복구를 위한 재시작은 같은 문서 "평시 복구 순서"를 따릅니다
+
+1. 진행 중인 배포가 없는지 로컬 셸에서 확인합니다. 9-6의 4번 `list-deployments` 명령의 출력이 비어 있어야 합니다
+2. 서버 B가 중지 상태인지 확인합니다(시즌에는 10-4를 따릅니다)
+3. 서버 A에서 패키지 설치가 없는지 확인합니다. `systemctl is-active apt-daily.service apt-daily-upgrade.service`가 둘 다 `inactive`여야 합니다
+4. `systemctl is-enabled boaz.service`가 `enabled`인지 확인합니다
+5. 알림 채널에 재부팅 시각을 미리 알립니다. 경보는 끄지 않습니다
+6. 서버 A에서 `sudo systemctl reboot`를 실행합니다
+7. 9-5의 방법으로 헬스체크 `UP`과 로그를 확인합니다. 앱이 안 뜨면 10-3을 따릅니다
+8. 재부팅 시각, 복구까지 걸린 시간, 울린 경보를 #189에 남깁니다
+
+### 10-3. 앱이 안 뜰 때
+
+서버에 접속되면 아래를 실행합니다
+
+```bash
+sudo systemctl reset-failed boaz.service
+sudo systemctl restart boaz.service
+curl -s localhost:8080/actuator/health
+journalctl -u boaz.service -n 50
+```
+
+접속되지 않거나 `UP`이 오지 않으면 PM에게 알린 뒤 로컬 셸에서 인스턴스를 중지하고 시작합니다. 그래도 복구되지 않으면 9절을 확인합니다
+
+```bash
+aws ec2 stop-instances --instance-ids "$EC2_A_ID" > /dev/null
+aws ec2 wait instance-stopped --instance-ids "$EC2_A_ID"
+aws ec2 start-instances --instance-ids "$EC2_A_ID" > /dev/null
+aws ec2 wait instance-running --instance-ids "$EC2_A_ID"
+```
+
+### 10-4. 긴급 보안 업데이트
+
+기준, 기한, 담당은 `docs/records/decisions.md` "긴급 보안 업데이트 기준·담당" 행을 따릅니다. 시즌 배포 금지와 부딪칠 때의 우선순위는 미정이므로 PM과 인프라 담당이 정합니다
+
+1. 10-1의 APT 기록으로 해당 업데이트가 설치됐는지 확인합니다. 설치 전이면 반영된 것으로 보지 않고 인프라 담당에게 알립니다
+2. 평시(1대): 앱 라이브러리는 `sudo systemctl restart boaz.service`, 커널은 10-2로 반영합니다
+3. 시즌(2대): 두 대가 `healthy`인지 확인하고 한 대를 대상 그룹에서 뺀 뒤 재시작(커널은 재부팅)합니다. 다시 등록해 `healthy`를 확인한 뒤 다음 서버로 넘어갑니다. 아래는 로컬 셸에서 실행하며 `ID`에 대상 서버를 넣습니다
+
+```bash
+TARGET_GROUP_ARN=$(ssm_get "TARGET_GROUP_ARN"); EC2_A_PORT=$(ssm_get "EC2_A_PORT"); ID="$EC2_A_ID"
+aws elbv2 describe-target-health --target-group-arn "$TARGET_GROUP_ARN" --query 'TargetHealthDescriptions[].TargetHealth.State'
+aws elbv2 deregister-targets --target-group-arn "$TARGET_GROUP_ARN" --targets "Id=$ID,Port=$EC2_A_PORT"
+aws elbv2 wait target-deregistered --target-group-arn "$TARGET_GROUP_ARN" --targets "Id=$ID,Port=$EC2_A_PORT"
+# 여기서 서버를 재시작하고 localhost 헬스체크 UP을 확인한 뒤 다시 등록
+aws elbv2 register-targets --target-group-arn "$TARGET_GROUP_ARN" --targets "Id=$ID,Port=$EC2_A_PORT"
+aws elbv2 wait target-in-service --target-group-arn "$TARGET_GROUP_ARN" --targets "Id=$ID,Port=$EC2_A_PORT"
+```
+
+### 10-5. 서버를 교체할 때
+
+`user_data`에는 needrestart 예외가 없습니다. 새 서버는 대상 그룹에 넣거나 고정 IP를 옮기기 전에 확인합니다
+
+```bash
+cat /etc/needrestart/conf.d/50-boaz.conf
+sudo needrestart -r l -v 2>&1 | grep 50-boaz
+```
+
+- 첫 명령은 `$nrconf{override_rc}{qr(^boaz\.service$)} = 0;` 한 줄, 둘째 명령은 `eval /etc/needrestart/conf.d/50-boaz.conf`가 나와야 합니다
+- 파일이 없으면 위 한 줄로 만든 뒤 다시 확인합니다
