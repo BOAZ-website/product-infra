@@ -163,8 +163,10 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 |---|---|---|---|
 | CloudFront api | `E2SER81QYNPRO9` | alias `api.bigdataboaz.com`, origin 1개 → EC2-A DNS:8080, http-only, viewer redirect-to-https, cache policy CachingDisabled `4135ea2d-6df8-44a3-9df3-4b5a84be39ad`, origin request policy AllViewerAndCloudFrontHeaders-2022-06 `33f36d7e-f396-46d9-90e0-52428a34d9dc`, response headers policy SecurityHeadersPolicy `67f7725c-6f97-4210-82d7-5512b31e9d03`, custom error 6개(403/404/500/502/503/504, 응답 페이지 없이 오류 캐싱 설정만) | managed |
 | CloudFront www | `EAK2LBIAYWPBV` | alias `www.bigdataboaz.com`, origin → `boaz-prod-frontend` S3, OAC `E1FNQ7TE1SQXLA`, default root `index.html`, cache policy CachingOptimized `658327ea-f89d-4fab-a63d-7e88639e58f6`, custom error 없음, SPA 라우팅은 viewer-request 함수 `boaz-prod-www-spa-rewrite` | managed |
-| CloudFront admin | `E2GM63NBDWPND0` | alias `admin.bigdataboaz.com`, origin → `boaz-prod-frontend-admin` S3, OAC `E12ZM8KVUOM9GD`, default root `index.html`, cache policy CachingOptimized, response headers policy SecurityHeadersPolicy, custom error 403/404 → 200 `/index.html` | managed |
-| CloudFront Function | `boaz-prod-www-spa-rewrite` | 런타임 `cloudfront-js-2.0`, www 배포 기본 동작에 연결. 점 있는 경로의 uri·User-Agent 로그(#191)를 정식 설정으로 유지합니다(로그 그룹 `/aws/cloudfront/function/boaz-prod-www-spa-rewrite`, us-east-1, 보관 7일). 2026-12-25 기준 DEVELOPMENT·LIVE 코드가 같고, 가용성 점검 요청 제외는 아직 운영에 반영하지 않았습니다 | managed |
+| CloudFront admin | `E2GM63NBDWPND0` | alias `admin.bigdataboaz.com`, origin → `boaz-prod-frontend-admin` S3, OAC `E12ZM8KVUOM9GD`, default root `index.html`, cache policy CachingOptimized, response headers policy SecurityHeadersPolicy, custom error 없음(2026-12-29 제거, #160), SPA 라우팅은 viewer-request 함수 `boaz-prod-admin-spa-rewrite` | managed |
+| CloudFront static (apply 전, #245) | - | alias `static.bigdataboaz.com`, origin → `boaz-archiving` S3, OAC `oac-boaz-archiving`, cache policy CachingOptimized, response headers policy `boaz-prod-static-image-headers`, 웹 ACL 없음 | managed (apply 전) |
+| CloudFront Function | `boaz-prod-www-spa-rewrite` | 런타임 `cloudfront-js-2.0`, www 배포 기본 동작에 연결. 점 있는 경로의 uri·User-Agent 로그(#191)를 정식 설정으로 유지합니다(로그 그룹 `/aws/cloudfront/function/boaz-prod-www-spa-rewrite`, us-east-1, 보관 7일). 가용성 점검 요청은 로그에서 뺍니다(2026-12-28 cdn apply로 반영). 2026-12-30 기준 DEVELOPMENT·LIVE·저장소 코드가 같습니다 | managed |
+| CloudFront Function | `boaz-prod-admin-spa-rewrite` | admin 배포 기본 동작에 연결(viewer-request). 마지막 경로 조각에 점이 없으면 `/index.html`로 바꿉니다. 2026-12-29 cdn apply로 생성(#160) | managed |
 | WAF WebACL (api) | `CreatedByCloudFront-930c5257` (`f0d71842-100a-4ab8-83cf-9f2dfce907b9`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
 | WAF WebACL (www) | `CreatedByCloudFront-5c92f680` (`9cd516fe-bcbd-4aae-ba62-b72814b0d3bc`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
 | WAF WebACL (admin) | `CreatedByCloudFront-7ae4f702` (`d6dbf300-fce0-4da7-b428-10e20148cd41`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
@@ -183,8 +185,9 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 | A(alias) `api` | - | `api.bigdataboaz.com` → `dsa1wlpkbaoop.cloudfront.net` | managed |
 | A(alias) `www` | - | `www.bigdataboaz.com` → `d3dli2v91bzf4q.cloudfront.net` | managed |
 | A(alias) `admin` | - | `admin.bigdataboaz.com` → `d1twazwh9pa6be.cloudfront.net` | managed |
+| A(alias) `static` (apply 전, #245) | - | `static.bigdataboaz.com` → static 배포 | managed (apply 전) |
 | A `dev` | - | `dev.bigdataboaz.com` → 외부 IP 직결 (값 비기재) | unconfirmed (대상 여부) |
-| A `dev-back` | - | `dev-back.bigdataboaz.com` → 외부 IP 직결 (값 비기재) | unconfirmed (대상 여부) |
+| A `dev-back` | - | 2026-12-30 삭제. 가리키던 외부 IP가 서울·us-east-1의 계정 자원이 아니고 HTTP·HTTPS 응답이 없었습니다 | 없음 (삭제) |
 | ACM 검증 CNAME (`www`, apex, `dev`, `dev-back`) | - | 인증서 발급·갱신용 | data_source |
 | ACM 검증 CNAME (`back`, `cdn`, `server`) | - | 대응하는 A 레코드·인증서 없음 | excluded (고아 레코드 추정) |
 | NS/SOA/TXT | - | 위임·도메인 검증용 | data_source |
@@ -217,7 +220,7 @@ ap-northeast-2에는 인증서가 없습니다
 | Role frontend deploy | `arn:aws:iam::156312218841:role/role-prod-github-actions-frontend` | 신뢰: `repo:BOAZ-website/frontend:environment:production`(`StringEquals`, `aud=sts.amazonaws.com`). 연결 정책 `boaz-prod-frontend-deploy`(www·dev 버킷 쓰기, CloudFront 무효화 2건) | managed |
 | Role frontend_admin deploy | `arn:aws:iam::156312218841:role/role-prod-github-actions-frontend-admin` | IAM-01에서 신규 생성(2026-10-13). 신뢰: `repo:BOAZ-website@258640138/frontend_admin@1351152812:environment:production`, `repo:BOAZ-website@258640138/frontend_recruiting_admin@1473617601:environment:production`(immutable, 와일드카드 없음, #134), `aud=sts.amazonaws.com`. 연결 정책 `boaz-prod-frontend-admin-deploy`(admin 버킷 `boaz-prod-frontend-admin` 쓰기·삭제·목록 조회, admin CloudFront `E2GM63NBDWPND0` 무효화). 최대 세션 시간(max session) 3600초 | managed |
 | Role CodeDeploy | `arn:aws:iam::156312218841:role/role-prod-codedeploy` | - | managed |
-| Role EC2 | `arn:aws:iam::156312218841:role/role-prod-ec2` | instance profile 연결. 관리형 정책 5개(`AmazonS3ReadOnlyAccess`, `AmazonSSMManagedInstanceCore`, `CloudWatchAgentServerPolicy`, `boaz-ec2-s3-archiving-policy`, `boaz-ec2-s3-recruitment-policy`), 인라인 정책 3개(`boaz-codedeploy-read`, `boaz-ssm-read`, `cloudwatch-list-metric`) | managed |
+| Role EC2 | `arn:aws:iam::156312218841:role/role-prod-ec2` | instance profile 연결. 관리형 정책 5개(`AmazonS3ReadOnlyAccess`, `AmazonSSMManagedInstanceCore`, `CloudWatchAgentServerPolicy`, `boaz-ec2-s3-archiving-policy`, `boaz-ec2-s3-recruitment-policy`), 인라인 정책 3개(`boaz-codedeploy-read`, `boaz-ssm-read`, `cloudwatch-list-metric`). `boaz-ec2-s3-attendance-policy`는 코드만 추가함(apply 전, #348) | managed |
 | GitHub OIDC provider | `arn:aws:iam::156312218841:oidc-provider/token.actions.githubusercontent.com` | - | managed |
 
 - role만 import하면 정책 연결은 관리되지 않습니다. policy attachment와 인라인 정책도 import 대상에 포함합니다
@@ -253,6 +256,7 @@ ap-northeast-2에는 인증서가 없습니다
 | String | `GOOGLE_CLIENT_ID`, `KAKAO_CLIENT_ID`, `NAVER_CLIENT_ID`, `SWAGGER_USER`, `S3_ARCHIVING_BUCKET_NAME`, `S3_RECRUITMENT_BUCKET_NAME` | 없음 |
 
 - `DB_URL`, `DB_USERNAME`은 콘솔에서 삭제한 뒤 SecureString으로 다시 만들어 버전이 1이고 이전 String 버전 기록이 없습니다. 삭제로 없어진 태그(`Project`, `Environment`)는 다시 붙였습니다
+- 출결 증빙 버킷 이름 `S3_ATTENDANCE_BUCKET_NAME`(String)은 위 조사 뒤에 추가하는 파라미터입니다. 등록 일시는 #348에 기록합니다
 
 ## 13. 스토리지 (S3)
 
@@ -285,6 +289,7 @@ ap-northeast-2에는 인증서가 없습니다
 | `aws-waf-logs-boaz-prod-api` | 2026-11-26, `envs/prod` storage 그룹 apply(STO-01-06, #120) | None | AES256 | 전체 True | 로그 전달 서비스 쓰기 허용 policy, lifecycle `expire-after-90days`, BucketOwnerEnforced | managed (`envs/prod`) |
 | `boaz-prod-cloudtrail-156312218841` | 2026-12-21 CLI 생성, `bootstrap/` import(#241, 2026-12-29 apply #286) | Enabled | AES256 | 전체 True | CloudTrail 쓰기 허용·TLS 강제 Deny policy, lifecycle 없음, BucketOwnerEnforced | managed (`bootstrap/`) |
 | `boaz-archive-156312218841` | 2026-12-22 CLI 생성, `bootstrap/` import(#241, 2026-12-29 apply #286) | Enabled | AES256 | 전체 True | policy·lifecycle은 없습니다. 객체 `legacy/2023-boaz-website-build.tar.gz` 1개(DEEP_ARCHIVE, 약 30MB), BucketOwnerEnforced | managed (`bootstrap/`) |
+| `boaz-prod-attendance` | 코드만 추가함(apply 전). `envs/prod` storage 그룹(STO-01-07, #350), apply 일시는 #348에 기록. 오른쪽은 코드 기준 설정 | None | AES256 | 전체 True | TLS 강제 Deny policy, lifecycle 없음, BucketOwnerEnforced | managed |
 
 - state 키: `bootstrap/terraform.tfstate`(bootstrap), `envs/prod/terraform.tfstate`(STA-04에서 연결)
 - bootstrap을 다시 실행할 때 `bootstrap/terraform.tfvars`·`bootstrap/backend.hcl`(gitignore 대상)에 이 버킷 이름과 계정 ID를 넣습니다
@@ -331,6 +336,7 @@ ap-northeast-2에는 인증서가 없습니다
 | 경보 | `boaz-prod-api-5xx-count`: `BOAZ/Api` Api5xx 합계 ≥ 1, 300초 1회, 데이터 없음은 정상, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
 | 경보 | `boaz-prod-ec2-a-agent-data-missing`: `BOAZ/Backend` mem_used_percent(EC2-A) 표본 수 < 1, 300초 2회 중 2회, 데이터 없음은 경보, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
 | 경보 | `boaz-prod-api-latency-p95-high`(2026-12-11 생성): `BOAZ/Api` ApiLatencyMs 수식 `IF(cnt >= 10, p95, 0)` > 1000, 300초 3회 중 2회, 데이터 없음은 정상, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
+| 경보 | `boaz-prod-app-log-missing`: `AWS/Logs` IncomingLogEvents(`/boaz/api/application`) 합계 < 1, 3600초 6회 중 6회, 데이터 없음은 경보, 경보·회복 모두 `boaz-alerts` | #233에서 추가. obs apply 때 생성 |
 | 대시보드 | `boaz-prod-ops`, 위젯 39개(서비스 상태·가용성 SLI·API·EC2·ALB·RDS), 마지막 수정 2026-12-11 | managed (#174에서 import). `season_capacity`가 `on`이면 시즌 모양(위젯 39개), `off`면 ALB 구역 위젯 3개와 경보 상태 위젯의 시즌 경보 참조 2개를 뺀 모양(위젯 36개)으로 렌더합니다 |
 
 ## 계획서와의 차이 (요약)

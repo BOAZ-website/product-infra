@@ -264,7 +264,7 @@ AMI와 `user_data`는 항상 `lifecycle.ignore_changes`에 넣는다(CMP-01-03).
 
 출력: 배포 번들 버킷 이름(`bundle_bucket_name`)과 버킷 regional domain name 등. 다른 그룹이 쓰는 버킷 값은 그룹 값 계약을 따른다.
 
-관리 대상은 서비스 버킷 5개(운영 프론트·관리자 프론트·지원서·배포 번들·아카이빙)이고, 나머지 6개는 관리 제외(삭제·설정 변경 없음)로 기록한다(결정 "관리 대상 버킷·레코드"). WAF 로그 버킷은 `waf_logs.tf`에서 만들지만 api 웹 ACL 로깅은 켜지 않는다(결정 "api WAF 로그 S3 전송 보류"). 공개 읽기 정책과 프론트 버킷 퍼블릭 차단 해제는 현행 그대로 import하고 변경은 별도 PR로 한다. 기존 이름은 변경하지 않는다. `deploy-bundle-<sha>.zip` lifecycle은 보존 기간과 삭제 승인자가 `decisions.md`에 확정된 뒤에만 적용한다. 모든 bucket은 protected resource로 `prevent_destroy=true`를 적용한다.
+관리 대상은 서비스 버킷 5개(운영 프론트·관리자 프론트·지원서·배포 번들·아카이빙)이고, 나머지 6개는 관리 제외(삭제·설정 변경 없음)로 기록한다(결정 "관리 대상 버킷·레코드"). WAF 로그 버킷은 `waf_logs.tf`에서 만들지만 api 웹 ACL 로깅은 켜지 않는다(결정 "api WAF 로그 S3 전송 보류"). 출결 증빙 버킷은 `attendance.tf`에서 만든다(결정 "출결 증빙 버킷과 버킷 이름 파라미터(#348)"). 공개 읽기 정책과 프론트 버킷 퍼블릭 차단 해제는 현행 그대로 import하고 변경은 별도 PR로 한다. 기존 이름은 변경하지 않는다. `deploy-bundle-<sha>.zip` lifecycle은 보존 기간과 삭제 승인자가 `decisions.md`에 확정된 뒤에만 적용한다. 모든 bucket은 protected resource로 `prevent_destroy=true`를 적용한다.
 
 #### `modules/cdn`
 

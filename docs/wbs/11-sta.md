@@ -180,17 +180,34 @@
 
 ## STA-11 승인 후 apply
 
-**목적:** main 머지 뒤 승인자가 승인해야 apply가 실행되도록 합니다.
+**목적:** `dev` 머지 뒤 승인자가 승인해야 apply가 실행되도록 합니다.
 
 | 규모 | 선행 | 차단 결정 | Phase | tasks.md | GitHub 이슈 |
 | --- | --- | --- | --- | --- | --- |
-| 한 주 | STA-10 | apply 승인자 | Phase 3 | 7.5 | 없음 |
+| 한 주 | STA-10 | 없음(2026-12-29 확정) | Phase 3 | 7.5 | #213 |
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
-| STA-11-01 | GitHub Environment 승인 전에는 apply를 실행하지 않습니다 | 승인 없이 머지하면 apply 작업이 대기 상태로 멈춥니다 |
+| STA-11-01 | GitHub Environment 승인 전에는 apply를 실행하지 않습니다 | 승인 없이 workflow를 실행하면 apply 작업이 대기 상태로 멈춥니다 |
 | STA-11-02 | plan용 읽기 롤과 apply용 쓰기 롤 분리 | 두 workflow가 서로 다른 롤을 사용(실제 ARN은 비공개 변수) |
 | STA-11-03 | 롤 신뢰 조건(OIDC `sub`)을 이 저장소의 `production` environment 하나로 정확히 고정(와일드카드 금지, decisions.md "배포 롤 신뢰 조건 공통 규칙"). apply 기준 브랜치는 `dev`(`scripts/apply-group.sh`) | 다른 브랜치·PR에서 apply 롤을 요청하면 거부됩니다 |
+
+- 실행: Actions의 `Terraform Apply (Approved)`를 `dev`에서 실행하고 그룹과 사유를 넣습니다. `2nd-PMO` 팀원이 실행 요약의 plan을 보고 승인합니다.
+  - 실행하는 사람은 사유에 PR 번호를 적습니다.
+  - 승인자는 사유에 적힌 PR의 코드 변경과 실행 요약의 자원·속성을 대조하고 PR에 없는 변경이 있으면 거부합니다. 요약에는 속성 이름만 나오고 값은 나오지 않기 때문입니다. 예를 들어 CloudFront 원본 주소가 바뀌어도 `origin`으로만 표시되며 `plan_gate.py`도 이를 막지 못합니다.
+- 대상 그룹: `network`, `params`, `storage`, `compute`, `cdn`, `deploy`입니다. `iam`, `obs`, `database` 그룹과 일부 변경(인스턴스 타입, 보안 그룹 연결, 지원서 버킷 설정, WAF 로그 버킷의 공개 차단, #351의 출결 버킷 같은 새 버킷 생성, #352의 이미지 배포 같은 새 CloudFront 배포 생성 등)은 관리자가 `scripts/apply-group.sh`로 apply합니다(이유: decisions.md "Terraform 실행 세션의 SSM 복호화 거부"). state 맞추기(`plan -refresh-only` 결과 apply)도 관리자가 로컬에서 합니다(`operations.md` 4절).
+- 쓰기 권한: `bootstrap/ci_apply_write.tf`에 적은 자원의 수정만 허용하고 삭제는 허용하지 않습니다. 새 자원을 추가하는 PR은 이 파일도 함께 고칩니다.
+- 처음 켤 때(관리자): `bootstrap` apply → environment secret `AWS_APPLY_ROLE_ARN` 등록 → 저장소 변수 `APPLY_FREEZE_PERIOD` 설정(동결 기간이 없으면 `none`) → `production` environment 배포 브랜치를 `dev`로 변경 순서로 진행합니다.
+- 동결 변수: `APPLY_FREEZE_PERIOD`는 평시에 `none`입니다. 동결 시작 전에 `YYYY-MM-DD..YYYY-MM-DD`(KST, 양 끝 포함)로 바꾸고 기간이 바뀌거나 동결이 끝나면 다시 갱신합니다. 갱신하지 않으면 검사가 그대로 통과합니다.
+  - 바꾸는 사람은 저장소 관리자이고 명령은 `gh variable set APPLY_FREEZE_PERIOD --body <값>`입니다.
+  - 값을 바꾸면 승인 대기 중인 실행은 거부하고 새로 실행합니다. 이미 시작한 실행에는 바뀐 값이 반영되지 않을 수 있습니다.
+- 실패 처리: apply 실행 중에는 workflow를 취소하지 않습니다.
+  - 실패하면 새로 실행하기 전에 state 잠금과 실제 자원 상태를 확인하고 `operations.md` 5절(잠금 해제)·6절(state 복구)을 따릅니다.
+  - state 저장에 실패하면 Terraform이 만드는 `errored.tfstate`는 러너와 함께 사라지므로 state와 실제 자원이 다를 수 있습니다.
+- 거부 확인: 설정을 마친 뒤 `dev`가 아닌 브랜치에서 workflow를 실행해 `precheck`가 실패하는지 봅니다. 롤의 `sub`는 정적 테스트(`tests/static/test_apply_workflow.py`)가 검사합니다.
+  - `precheck` 실패만으로는 environment 제한이 확인되지 않습니다. 아래 두 가지를 추가로 확인합니다.
+    1. `gh api repos/BOAZ-website/product-infra/environments/production/deployment-branch-policies` 결과에 `dev`만 있는지 봅니다.
+    2. 시험용 브랜치와 PR에서 `environment: production`만 지정하고 AWS를 호출하지 않는 시험용 job을 실행해 승인 대기로 가지 않고 배포가 거부되는지 봅니다. 확인 뒤 시험용 PR을 닫고 브랜치를 지웁니다.
 
 ## STA-12 drift 감지 CI + P9
 

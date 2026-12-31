@@ -194,5 +194,75 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
 
 | 경보 | 먼저 볼 곳 |
 | --- | --- |
+| 앱 로그 전달 중단 `boaz-prod-app-log-missing` | API 헬스체크 경보가 함께 울렸으면 그 경보를 먼저 처리합니다. 아니면 에이전트 데이터 누락 경보, 서버의 `/var/log/boaz/application.log` 갱신, `amazon-cloudwatch-agent` 로그 순으로 확인합니다 |
 | 앱 5xx `boaz-prod-api-5xx-count` | 대시보드 `boaz-prod-ops` "4. 앱" 구역의 "5xx·예외 경로" 표에서 경로와 건수를 봅니다. 경로가 비어 있으면 컨트롤러 전에 끝난 요청(보안 필터 단계 오류)입니다. 원문은 로그 그룹 `/boaz/api/application`에서 `status`가 500 이상이거나 `failed`가 true인 줄의 `requestId`로 찾습니다 |
-| 에이전트 데이터 누락 `boaz-prod-ec2-a-agent-data-missing`, `boaz-prod-ec2-b-agent-data-missing` | 대시보드 "5. EC2" 구역에서 메모리·디스크 선만 끊겼는지, CPU(에이전트와 상관없는 AWS 기본 지표)와 상태 검사도 끊겼는지 봅니다. 메모리만 끊겼으면 에이전트 문제이므로 SSM으로 `amazon-cloudwatch-agent` 상태를 확인합니다. 모두 끊겼거나 상태 검사가 실패하면 서버 자체 문제로 보고 6-2를 따릅니다 |
+| 에이전트 데이터 누락 `boaz-prod-ec2-a-agent-data-missing`, `boaz-prod-ec2-b-agent-data-missing` | 대시보드 "5. EC2" 구역에서 메모리·디스크 선만 끊겼는지, CPU(에이전트와 상관없는 AWS 기본 지표)와 상태 검사도 끊겼는지 봅니다. 메모리만 끊겼으면 에이전트 문제이므로 SSM으로 `amazon-cloudwatch-agent` 상태를 확인합니다. 모두 끊겼거나 상태 검사가 실패하면 서버 자체 문제로 봅니다. ALB가 있으면 6-2를 따르고 ALB가 없는 평시의 EC2-A는 아래 "평시 EC2-A 확인과 복구"를 따릅니다 |
+| 상태 검사 `EC2-A-StatusCheckFailed` | ALB가 있으면 6-2를 따르고 ALB가 없는 평시에는 아래 "평시 EC2-A 확인과 복구"를 따릅니다 |
+
+#### 평시 EC2-A 확인과 복구
+
+ALB가 없고 EC2-A 1대로 서비스하는 평시에 씁니다. EC2-A가 멈추면 api 전체가 중단됩니다. 복구 순서, 승인, 재판단 시점은 engineering-playbook `process/incident.md`의 "평시 복구 순서"를 따릅니다
+
+먼저 로컬 셸에서 API 헬스 체크와 EC2 상태 검사를 확인합니다. 출력의 자원 ID는 공개 이슈에 붙이지 않습니다
+
+```bash
+curl -i https://api.bigdataboaz.com/actuator/health
+
+export AWS_PROFILE='<관리자 프로필>' AWS_REGION=ap-northeast-2
+EC2_A_ID=$(aws ec2 describe-instances \
+  --filters "Name=tag:Name,Values=boaz-api-prod-A" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+  --query 'Reservations[].Instances[].InstanceId' --output text)
+
+# 순서대로 인스턴스 상태, 시스템 검사, 인스턴스 검사, EBS 검사
+aws ec2 describe-instance-status --instance-ids "$EC2_A_ID" --include-all-instances \
+  --query 'InstanceStatuses[0].[InstanceState.Name,SystemStatus.Status,InstanceStatus.Status,AttachedEbsStatus.Status]' \
+  --output text
+```
+
+- 헬스 체크 정상 기준은 응답 코드 200과 본문의 `"status":"UP"`입니다. 경보는 `boaz-prod-api-health-check-failed`입니다
+- 상태 검사 정상 기준은 `running`과 `ok` 3개입니다
+- 상태 검사는 정상인데 헬스 체크가 실패하면 playbook의 순서(직전 배포 되돌리기, 앱 재시작, 서버 재시작)를 따릅니다. `aws ssm start-session --target "$EC2_A_ID"`로 접속해 `systemctl is-active boaz.service`와 `curl -s localhost:8080/actuator/health`를 확인할 수 있습니다
+
+#### 평시 상태 검사 실패 복구
+
+상태 검사 실패는 playbook의 "서버 재시작" 적용 조건입니다. 대응 담당이 판단하고 시작 전에 PM에게 알립니다. 실패한 검사에 따라 방법이 다릅니다
+
+| 실패한 검사 | 뜻 | 복구 |
+| --- | --- | --- |
+| 시스템(`SystemStatus`) | EC2-A가 올라간 AWS 장비나 네트워크의 문제. 인스턴스 검사도 함께 실패할 수 있습니다 | AWS 자동 복구나 조치를 기다리거나 중지 후 시작합니다. 재부팅은 같은 장비에 남으므로 쓰지 않습니다 |
+| 인스턴스(`InstanceStatus`)만 | 운영체제, 네트워크 설정, 메모리 고갈, 파일 시스템 등 서버 안의 문제 | 재부팅합니다. 계속 실패하면 시스템 로그를 확인하고 중지 후 시작합니다 |
+| EBS(`AttachedEbsStatus`) | 볼륨이 입출력을 처리하지 못함 | AWS 조치를 기다리거나 중지 후 시작합니다 |
+
+재부팅:
+
+```bash
+aws ec2 reboot-instances --instance-ids "$EC2_A_ID"
+```
+
+시스템 로그(개인정보나 내부 값이 있을 수 있어 공개 이슈에 붙이지 않습니다):
+
+```bash
+aws ec2 get-console-output --instance-id "$EC2_A_ID" --latest --output text
+```
+
+중지 후 시작:
+
+```bash
+aws ec2 stop-instances --instance-ids "$EC2_A_ID" > /dev/null &&
+  aws ec2 wait instance-stopped --instance-ids "$EC2_A_ID" &&
+  aws ec2 start-instances --instance-ids "$EC2_A_ID" > /dev/null &&
+  aws ec2 wait instance-running --instance-ids "$EC2_A_ID"
+```
+
+- 중지 후 시작하면 보통 다른 AWS 장비에서 켜집니다. 메모리 내용은 사라지고 EBS 루트 볼륨은 남습니다
+- EC2-A의 고정 IP(Elastic IP, `modules/compute/eip.tf`)는 중지 후 시작해도 연결이 유지돼 CloudFront api 원본 주소가 바뀌지 않습니다
+- `boaz.service`는 부팅 때 자동으로 시작합니다(decisions.md "EC2-B 기동·재배포 연동")
+- 실행한 뒤 위의 상태 검사와 헬스 체크를 다시 확인합니다. playbook의 재판단 시점은 기동 뒤 10분입니다
+
+교체(EC2-B 투입):
+
+- 재부팅이나 중지 후 시작으로 복구되지 않으면 [operations.md](operations.md) 9절 "평시 예비 서버(EC2-B) 투입"의 투입 조건을 확인합니다. 투입 전에 PM에게 알립니다
+- 9절은 검증 전 초안이므로 인프라 담당과 PM이 함께 판단합니다
+- EC2-A를 새 인스턴스로 바꾸는 절차는 이 런북에 없습니다
+
+AWS 문서: [상태 검사 종류](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/monitoring-system-instance-status-check.html), [재부팅](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-reboot.html), [중지 후 시작](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/Stop_Start.html), [자동 복구](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-recover.html)
