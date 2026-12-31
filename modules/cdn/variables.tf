@@ -36,12 +36,12 @@ variable "domain_name" {
 }
 
 variable "bucket_regional_domain_names" {
-  description = "프론트 버킷 리전 도메인. 역할 키(www, admin) → 도메인(module.storage.bucket_regional_domain_names)"
+  description = "S3 원본 버킷 리전 도메인. 역할 키(www, admin, archiving) → 도메인(module.storage.bucket_regional_domain_names)"
   type        = map(string)
 
   validation {
-    condition     = alltrue([for k in ["www", "admin"] : try(trimspace(var.bucket_regional_domain_names[k]) != "", false)])
-    error_message = "bucket_regional_domain_names에 www, admin 버킷 도메인이 모두 있어야 합니다."
+    condition     = alltrue([for k in ["www", "admin", "archiving"] : try(trimspace(var.bucket_regional_domain_names[k]) != "", false)])
+    error_message = "bucket_regional_domain_names에 www, admin, archiving 버킷 도메인이 모두 있어야 합니다."
   }
 }
 
@@ -73,26 +73,31 @@ variable "origin_id_suffixes" {
 }
 
 variable "distribution_tags" {
-  description = "배포 태그. 역할 키(api, www, admin) → 태그"
+  description = "배포 태그. 역할 키(api, www, admin, static) → 태그"
   type        = map(map(string))
 
   validation {
-    condition     = alltrue([for k in ["api", "www", "admin"] : try(var.distribution_tags[k] != null, false)])
-    error_message = "distribution_tags에 api, www, admin 키가 모두 있어야 합니다."
+    condition     = alltrue([for k in ["api", "www", "admin", "static"] : try(var.distribution_tags[k] != null, false)])
+    error_message = "distribution_tags에 api, www, admin, static 키가 모두 있어야 합니다."
   }
 }
 
 variable "origin_access_controls" {
-  description = "S3 원본 접근 제어(OAC). 역할 키(www, admin) → 이름·설명"
+  description = "S3 원본 접근 제어(OAC). 역할 키(www, admin, static) → 이름·설명"
   type = map(object({
     name        = string
     description = string
   }))
 
   validation {
-    condition     = alltrue([for k in ["www", "admin"] : try(trimspace(var.origin_access_controls[k].name) != "", false)])
-    error_message = "origin_access_controls에 www, admin 키와 이름이 모두 있어야 합니다."
+    condition     = alltrue([for k in ["www", "admin", "static"] : try(trimspace(var.origin_access_controls[k].name) != "", false)])
+    error_message = "origin_access_controls에 www, admin, static 키와 이름이 모두 있어야 합니다."
   }
+}
+
+variable "static_response_headers_policy_name" {
+  description = "static 배포 응답 헤더 정책 이름"
+  type        = string
 }
 
 variable "www_spa_rewrite_function" {

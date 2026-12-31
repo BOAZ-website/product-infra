@@ -50,6 +50,8 @@
 | CDN-02-03 | 각 배포의 캐시 정책을 그대로 유지. www는 2026-12-07에 403/404 → `/index.html` 오류 응답 대체를 지웠으므로 오류 응답 없이 import하고, SPA 경로는 기본 동작에 연결한 CloudFront Function `boaz-prod-www-spa-rewrite`로 처리합니다(decisions.md "시즌 중 홈페이지 CDN 오류 응답 대체 제거(#160)"). admin은 조사 당시 오류 응답 설정이 없었으나, 2026-11-27에 콘솔로 SPA 오류 응답(403·404 → `/index.html`, 응답 코드 200, CDN-03-03)과 보안 헤더 정책(CDN-03-02)을 적용했습니다. import 직전 실제 설정을 다시 조회해 그 값 그대로 import합니다("시즌 전 콘솔 변경") | plan에 캐시 정책·오류 응답 변경 없음 |
 | CDN-02-04 | 레거시 OAI 4개와 대응 자원 없는 인증서 검증 CNAME의 처리 방침 기록(이번엔 관리 제외) | decisions.md에 방침·사유 존재 |
 
+> 별도 작업(#245, apply 전): 아카이브 이미지 전용 배포 `static.bigdataboaz.com`은 CDN-02에 포함하지 않습니다. 원본은 `boaz-archiving`(OAC)이고 응답 헤더 정책 `boaz-prod-static-image-headers`를 연결하며 웹 ACL은 두지 않습니다. 순서와 완료 확인 방법은 `docs/records/archive-public-block.md` 3절을 따릅니다.
+
 ## CDN-03 관리자 CloudFront 보안·SPA 설정
 
 **목적:** 12월 관리자 페이지 오픈에 필요한 CloudFront 쪽 보안·라우팅 설정을 코드로 추가합니다. CDN-02 1단계(admin 배포 포함) plan "No changes" 확인 직후 별도 PR로 진행합니다. 원래는 2026-11-23까지 apply할 계획이었으나, 2026-11-24 PO 결정으로 CDN import·apply를 시즌 뒤로 옮기고 CDN-03-02·03은 2026-11-27에 콘솔로 먼저 적용했습니다(decisions.md "RDB·CDN import 시즌 뒤 연기"). #13 R5·R9·R10.
@@ -64,7 +66,7 @@
 | CDN-03-02 | 관리자 CloudFront에 관리형 보안 헤더 정책 연결 | 배포 설정 조회 결과에 정책 연결 |
 | CDN-03-03 | 관리자 CloudFront의 SPA 경로를 CloudFront Function `boaz-prod-admin-spa-rewrite`로 처리합니다. 2026-11-27에 콘솔로 넣은 오류 응답(403·404 → 200 `/index.html`)은 없는 정적 파일에도 HTML을 주므로 지웁니다(#160) | 점 없는 경로는 200과 index.html 응답, 없는 정적 파일은 403 응답, 기존 화면 정상 |
 | CDN-03-04 | 인프라 보안 보완 항목(오리진 보호, 클라이언트 IP 전달, origin 구간 설정) 반영. 세부 내용은 팀 비공개 문서 참조. api 배포 대상 항목은 CDN-02 2단계(CMP-02 이후) 뒤에 진행합니다 | 시즌 뒤(원본 보안 별도 티켓): 비공개 문서의 확인 항목 중 관리자 배포 대상 항목 전부 통과. CDN-02 2단계 뒤: api 배포 대상 항목 전부 통과 |
-| CDN-03-05 | cdn 그룹은 시즌 전에 apply하지 않았습니다(2026-11-24 PO 결정, decisions.md "RDB·CDN import 시즌 뒤 연기". `scripts/apply-group.sh`가 cdn 실행을 막습니다). CDN-03-02·03은 2026-11-27에 콘솔로 적용했고, 서류평가 화면 수동 배포(2026-11-27) 뒤 관리자 페이지 접속·로그인·평가 화면 새로고침을 확인했습니다. 코드 반영과 apply는 동결 종료 뒤 | 콘솔 변경 전후 값과 확인 결과를 2026-11-29까지 decisions.md에 기록 |
+| CDN-03-05 | cdn 그룹은 시즌 전에 apply하지 않았습니다(2026-11-24 PO 결정, decisions.md "RDB·CDN import 시즌 뒤 연기". `scripts/apply-group.sh`가 cdn 실행을 막습니다). CDN-03-02·03은 2026-11-27에 콘솔로 적용했고, 서류평가 화면 수동 배포(2026-11-27) 뒤 관리자 페이지 접속·로그인·평가 화면 새로고침을 확인했습니다. 코드 반영은 2026-12-28 cdn apply(#62), 관리자 SPA 함수는 2026-12-29 apply(#160)로 마쳤습니다 | 콘솔 변경 전후 값과 확인 결과를 2026-11-29까지 decisions.md에 기록 |
 
 ---
 

@@ -12,7 +12,7 @@ locals {
   # 기존 SNS 주제 이름(import id 조립에도 씀)
   obs_alert_topic_name = "boaz-alerts"
 
-  # 경보 설명 21개 중 기존 경보 12개분(형식 검사는 tests/static/test_alarm_descriptions.py)
+  # 경보 설명 22개 중 기존 경보 12개분(형식 검사는 tests/static/test_alarm_descriptions.py)
   # - 첫 줄: <구분> · <신호> (<사용자 영향>, 심각도 <높음|중간|낮음>). 심각도는 engineering-playbook process/incident.md "경보별 기본 심각도" 표 그대로
   # - 둘째 줄부터 "먼저 볼 것": 누구나 할 확인을 앞에, 인프라 담당 확인을 뒤에
   # - EC2-B 경보도 표대로(상태 검사 높음, 자원 낮음). 평시 정지 상태라 울려도 무시하고, 예비 서버 투입 중이면 장애로 취급

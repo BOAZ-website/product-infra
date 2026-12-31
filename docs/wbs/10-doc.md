@@ -128,12 +128,14 @@
 
 | 규모 | 선행 | 차단 결정 | Phase | tasks.md | GitHub 이슈 |
 | --- | --- | --- | --- | --- | --- |
-| 한 주 | STA-04, STA-09, STA-12 | 없음 | Phase 5 | 9.1 | 없음 |
+| 한 주 | STA-04, STA-09, STA-12 | 없음 | Phase 5 | 9.1 | #367 |
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
 | DOC-08-01 | 저장소 구조, AWS 프로필, 확정 버전 기재 | 새로 clone한 환경에서 README만 보고 `terraform init` 성공 |
 | DOC-08-02 | plan·apply 실패 시 중지 기준 기재 | 실패 유형별 대응 표 존재 |
+
+> 진행: DOC-08-02는 README에 반영했습니다. DOC-08-01은 팀원이 새로 받은 저장소에서 README만 보고 실제 state에 `terraform init`까지 해 본 뒤 완료로 표시합니다.
 
 ## DOC-09 시즌 전환 런북 작성
 
@@ -163,13 +165,15 @@
 
 **목적:** 기존 배포 workflow가 참조하는 값과 Terraform output의 대응 규칙을 문서로 남깁니다.
 
+**문서:** [docs/guides/deploy-contract.md](../guides/deploy-contract.md)
+
 | 규모 | 선행 | 차단 결정 | Phase | tasks.md | GitHub 이슈 |
 | --- | --- | --- | --- | --- | --- |
-| 하루이틀 | STA-10 | 없음 | Phase 5 | 9.4 | 없음 |
+| 하루이틀 | STA-10 | 없음 | Phase 5 | 9.4 | #368 |
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
-| DOC-11-01 | backend·frontend workflow 참조 값과 output 비교 규칙 정리 | 문서의 표와 실제 output 이름이 1:1 대응 |
+| DOC-11-01 | backend·frontend workflow 참조 값과 output 비교 규칙 정리 | 대응 output이 있는 행은 실제 output 이름과 일치, 없는 행은 없음으로 표시 |
 
 ## DOC-12 결정 결과 문서화
 

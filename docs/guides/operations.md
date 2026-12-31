@@ -9,6 +9,7 @@
   - `import-procedure.md` "2. apply 순서 규칙": import 그룹 작업 중 머지·apply 순서와 잠금 요약. 잠금 해제·state 복구는 이 문서 5·6절이 기준입니다
   - `season-runbook.md`: 시즌 전환(season-up/down) 실행 단계. 동결의 정의와 기간은 engineering-playbook `products/infra.md` "동결", 동결 중 예외 처리는 이 문서 3절이 기준입니다
 - 9절은 평시(시즌 밖)에 EC2-A를 쓸 수 없을 때 예비 서버(EC2-B)를 투입하는 절차입니다(검증 전 초안)
+- 10절은 서버 보안 업데이트를 앱과 커널에 반영하는 절차입니다(검증 전 초안)
 - 실행 주체: apply 권한자(Admin 그룹 운영진 중 apply를 맡은 사람). apply 권한자는 2명이며 실행과 확인은 서로 다른 사람이 맡습니다
 - 계정 ID·자원 ID·ARN·IP는 `docs/records/` 밖에 적지 않습니다
 
@@ -47,6 +48,7 @@
 | CI가 돌 수 없는 장애 | 우회하지 않습니다. CI를 고치거나 재실행합니다. 재실행은 PR의 실패한 실행을 Actions 화면에서 전체 다시 실행(Re-run all jobs)하거나 PR 이벤트를 다시 일으킵니다(빈 커밋 push 또는 PR 닫았다 다시 열기). `workflow_dispatch`는 `pull_request` 조건이 아니라 PR의 `Apply Ready`를 다시 만들지 못하며, 실패한 잡만 재실행하는 방식은 쓰지 않습니다. 복구 완료 기준은 대상 PR의 필수 검사 통과입니다. 급한 복구는 콘솔·런북으로 먼저 합니다. 이 경우 동결 기간에도 사후 PR 기한은 CI 복구 뒤 24시간입니다. 장애 이슈에 콘솔 변경 목록(자원, 변경 내용, 담당, 시각)을 바로 기록하고, 사후 PR이 머지되기 전에는 이슈를 닫지 않습니다. 이 예외는 이 행에만 정의하고 다른 문서는 여기를 참조합니다 |
 
 - apply 기준 브랜치는 dev(`scripts/apply-group.sh`). 머지 뒤 관리자가 dev에서 apply합니다
+- 승인 후 apply workflow를 켠 뒤에는 `iam`·`obs`·`database`를 뺀 그룹을 workflow로 apply합니다. 실행 방법과 관리자가 직접 apply하는 예외는 `docs/wbs/11-sta.md` STA-11을 따릅니다
 - apply 직전 재plan과 `plan_gate.py`가 필수이며 저장한 plan만 적용합니다
 - 보호 자원 delete·replace가 plan에 나오면 승인 없이 apply하지 않습니다
 
@@ -57,9 +59,15 @@
 - 대상: 심각도 높음, 지원·접수 기능 중단, 또는 모집 기간에 지원서 제출·임시저장을 눈에 띄게 느리게 만드는 성능 저하(제출이 완료되더라도 포함합니다. 해당 여부는 PM이 판단하고, 응답 시간 수치 기준은 응답 시간 경보(#131)를 만든 뒤 시즌 뒤에 정합니다). 불명확하면 한 단계 높게 봅니다
 - 승인: PM 1명 + apply 권한자 1명(실행자와 다른 사람). 콘솔 선조치는 PM에게 알린 뒤 진행하고 승인은 사후 기록합니다. 미충족이면 동결 해제 뒤로 미루고 PR만 준비합니다
 - 경로 선택: 복구가 분 단위로 급하고 되돌릴 수 있으면 콘솔·런북 선조치, 아니면 코드 경로
-- 코드 경로: `hotfix/*` → main `[Hotfix]` PR → `Apply Ready` 통과 후 머지 → main을 dev로 역머지 → dev·origin/dev 일치 상태에서 `apply-group.sh` → 재plan·게이트 → 저장 plan 적용
+- 코드 경로: `hotfix/*` → main `[Hotfix]` PR → `Apply Ready` 통과 후 머지 → main을 dev로 역머지 → dev에서 apply(재plan·게이트 → 저장 plan 적용). apply 방법은 2절과 같습니다
+  - `iam`·`obs`·`database`를 뺀 그룹은 workflow를 `freeze_approval`(승인 기록 이슈·PR 번호)과 함께 실행합니다
+  - 나머지 그룹, STA-11에 적힌 관리자 apply 예외 변경(인스턴스 타입, 보안 그룹 연결 등), workflow를 켜기 전에는 dev·origin/dev 일치 상태에서 `apply-group.sh`를 씁니다
+  - `compute`, `cdn`, `database`는 동결 그룹이라 위 승인을 받은 hotfix에 한해 `allow_frozen_group`(로컬은 `ALLOW_FROZEN_GROUP=1`)도 켭니다
+- workflow의 `freeze_approval`은 숫자인지만 자동으로 검사합니다. environment 승인자는 승인하기 전에 그 이슈·PR을 열어 PM 1명과 실행자가 아닌 apply 권한자 1명의 승인이 있는지 확인하고 없으면 거부합니다
 - dev에 대기 중인 다른 변경: 재plan에서 hotfix 외 diff가 0인지 확인합니다. 0이 아니면 대기 변경을 dev에서 분리해 되돌립니다(PM 상의)
-- `-target`: 원칙 금지. 예외 시 대상·사유·승인자를 기록하고 직후 전체 plan이 "No changes"인지 확인합니다
+- `-target`: 자원 하나만 고르는 `-target`은 원칙 금지입니다. workflow와 `apply-group.sh`가 항상 쓰는 그룹 단위 `-target=module.<그룹>`은 허용하는 예외입니다
+  - 어느 경우든 대상·사유·승인자를 기록합니다
+  - 사후 plan은 그 그룹만 보므로 직후 관리자가 `-target` 없는 전체 plan이 "No changes"인지 확인합니다
 - 보호 자원 delete·replace가 보이면 승인 없이 apply하지 않습니다
 - 사후
   - 콘솔 선조치는 24시간 안 사후 PR로 drift를 해소합니다(기존 문서의 "동결 종료 후 3일"을 24시간으로 맞춥니다). CI 장애로 `Apply Ready`가 돌 수 없으면 기한과 기록은 2절 CI 장애 행을 따릅니다
@@ -378,3 +386,78 @@ aws ec2 describe-addresses --allocation-ids "$EIP_ALLOC_ID" \
 - 정리가 끝날 때까지 9-0의 배포·apply 금지를 유지합니다
 - 대안(미검증): 9-3은 통과했지만 고정 IP 이동이 실패하면 CloudFront api 원본을 EC2-B의 퍼블릭 DNS(포트 8080)로 바꿀 수 있습니다(`scripts/season/cf_set_origin.py`). 보호 자원 변경이라 PM 승인을 먼저 받습니다. 고정 IP 이동보다 전파에 시간이 더 걸리지만 EC2-A의 공인 IP는 유지됩니다
   - 원본이 EC2-B인 동안에는 고정 IP가 EC2-A에 있어도 9-6의 4번을 실행하지 않습니다. 실행하면 사용 중인 EC2-B가 중지됩니다. 원본을 EC2-A로 되돌리고 9-5를 통과한 뒤 실행합니다
+
+## 10. 서버 보안 업데이트 반영
+
+보안 업데이트는 매일 자동 설치되지만 앱은 자동 재시작되지 않습니다(`docs/records/decisions.md` "앱 서버 needrestart 앱 자동 재시작 예외"). 정기 재부팅 자동화는 아직 없어 아래 절차를 손으로 합니다. 결정은 `docs/records/decisions.md`의 #189 행을 따릅니다
+
+로컬 셸에서 9절의 값 불러오기 블록을 실행한 뒤 `aws ssm start-session --target "$EC2_A_ID"`로 접속합니다(서버 B는 `$EC2_B_ID`)
+
+### 10-1. 재시작 필요 여부 확인(읽기 전용)
+
+```bash
+cat /var/run/reboot-required
+sudo needrestart -r l
+sudo zgrep -hE '^(Start-Date|Upgrade):' /var/log/apt/history.log*
+systemctl show boaz.service -p ActiveEnterTimestamp
+```
+
+- `reboot-required` 파일이 있으면 재부팅이 필요합니다
+- APT 기록은 매달 새 파일로 바뀌므로 지난 파일(`history.log.*.gz`)까지 함께 봅니다
+- 앱이 쓰는 라이브러리(OpenJDK, glibc 등)가 `boaz.service` 기동 뒤에 업데이트됐으면 앱 재시작이 필요합니다. `needrestart` 출력에 앱 서비스가 없다는 것만으로 반영됐다고 판단하지 않습니다
+
+### 10-2. 지켜보는 수동 재부팅(평시)
+
+시작 전에 engineering-playbook `process/incident.md` "계획된 운영 시험"의 등급·승인·공지를 정합니다. 장애 복구를 위한 재시작은 같은 문서 "평시 복구 순서"를 따릅니다
+
+1. 진행 중인 배포가 없는지 로컬 셸에서 확인합니다. 9-6의 4번 `list-deployments` 명령의 출력이 비어 있어야 합니다
+2. 서버 B가 중지 상태인지 확인합니다(시즌에는 10-4를 따릅니다)
+3. 서버 A에서 패키지 설치가 없는지 확인합니다. `systemctl is-active apt-daily.service apt-daily-upgrade.service`가 둘 다 `inactive`여야 합니다
+4. `systemctl is-enabled boaz.service`가 `enabled`인지 확인합니다
+5. 알림 채널에 재부팅 시각을 미리 알립니다. 경보는 끄지 않습니다
+6. 서버 A에서 `sudo systemctl reboot`를 실행합니다
+7. 9-5의 방법으로 헬스체크 `UP`과 로그를 확인합니다. 앱이 안 뜨면 10-3을 따릅니다
+8. 재부팅 시각, 복구까지 걸린 시간, 울린 경보를 #189에 남깁니다
+
+### 10-3. 앱이 안 뜰 때
+
+서버에 접속되면 아래를 실행합니다
+
+```bash
+sudo systemctl reset-failed boaz.service
+sudo systemctl restart boaz.service
+curl -s localhost:8080/actuator/health
+journalctl -u boaz.service -n 50
+```
+
+접속되지 않거나 `UP`이 오지 않으면 PM에게 알린 뒤 로컬 셸에서 인스턴스를 중지하고 시작합니다. 명령과 중지가 끝나지 않을 때의 조치는 [season-runbook.md](season-runbook.md#평시-상태-검사-실패-복구) "중지 후 시작"을 따릅니다. 그래도 복구되지 않으면 9절을 확인합니다
+
+### 10-4. 긴급 보안 업데이트
+
+기준, 기한, 담당은 `docs/records/decisions.md` "긴급 보안 업데이트 기준·담당" 행을 따릅니다. 시즌 배포 금지와 부딪칠 때의 우선순위는 미정이므로 PM과 인프라 담당이 정합니다
+
+1. 10-1의 APT 기록으로 해당 업데이트가 설치됐는지 확인합니다. 설치 전이면 반영된 것으로 보지 않고 인프라 담당에게 알립니다
+2. 평시(1대): 앱 라이브러리는 `sudo systemctl restart boaz.service`, 커널은 10-2로 반영합니다
+3. 시즌(2대): 두 대가 `healthy`인지 확인하고 한 대를 대상 그룹에서 뺀 뒤 재시작(커널은 재부팅)합니다. 다시 등록해 `healthy`를 확인한 뒤 다음 서버로 넘어갑니다. 아래는 로컬 셸에서 실행하며 `ID`에 대상 서버를 넣습니다
+
+```bash
+TARGET_GROUP_ARN=$(ssm_get "TARGET_GROUP_ARN"); EC2_A_PORT=$(ssm_get "EC2_A_PORT"); ID="$EC2_A_ID"
+aws elbv2 describe-target-health --target-group-arn "$TARGET_GROUP_ARN" --query 'TargetHealthDescriptions[].TargetHealth.State'
+aws elbv2 deregister-targets --target-group-arn "$TARGET_GROUP_ARN" --targets "Id=$ID,Port=$EC2_A_PORT"
+aws elbv2 wait target-deregistered --target-group-arn "$TARGET_GROUP_ARN" --targets "Id=$ID,Port=$EC2_A_PORT"
+# 여기서 서버를 재시작하고 localhost 헬스체크 UP을 확인한 뒤 다시 등록
+aws elbv2 register-targets --target-group-arn "$TARGET_GROUP_ARN" --targets "Id=$ID,Port=$EC2_A_PORT"
+aws elbv2 wait target-in-service --target-group-arn "$TARGET_GROUP_ARN" --targets "Id=$ID,Port=$EC2_A_PORT"
+```
+
+### 10-5. 서버를 교체할 때
+
+`user_data`에는 needrestart 예외가 없습니다. 새 서버는 대상 그룹에 넣거나 고정 IP를 옮기기 전에 확인합니다
+
+```bash
+cat /etc/needrestart/conf.d/50-boaz.conf
+sudo needrestart -r l -v 2>&1 | grep 50-boaz
+```
+
+- 첫 명령은 `$nrconf{override_rc}{qr(^boaz\.service$)} = 0;` 한 줄, 둘째 명령은 `eval /etc/needrestart/conf.d/50-boaz.conf`가 나와야 합니다
+- 파일이 없으면 위 한 줄로 만든 뒤 다시 확인합니다
