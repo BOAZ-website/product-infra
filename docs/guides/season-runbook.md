@@ -194,6 +194,7 @@ python3 scripts/check_ec2b_redeploy.py --wait-target-health
 
 | 경보 | 먼저 볼 곳 |
 | --- | --- |
+| 앱 로그 전달 중단 `boaz-prod-app-log-missing` | API 헬스체크 경보가 함께 울렸으면 그 경보를 먼저 처리합니다. 아니면 에이전트 데이터 누락 경보, 서버의 `/var/log/boaz/application.log` 갱신, `amazon-cloudwatch-agent` 로그 순으로 확인합니다 |
 | 앱 5xx `boaz-prod-api-5xx-count` | 대시보드 `boaz-prod-ops` "4. 앱" 구역의 "5xx·예외 경로" 표에서 경로와 건수를 봅니다. 경로가 비어 있으면 컨트롤러 전에 끝난 요청(보안 필터 단계 오류)입니다. 원문은 로그 그룹 `/boaz/api/application`에서 `status`가 500 이상이거나 `failed`가 true인 줄의 `requestId`로 찾습니다 |
 | 에이전트 데이터 누락 `boaz-prod-ec2-a-agent-data-missing`, `boaz-prod-ec2-b-agent-data-missing` | 대시보드 "5. EC2" 구역에서 메모리·디스크 선만 끊겼는지, CPU(에이전트와 상관없는 AWS 기본 지표)와 상태 검사도 끊겼는지 봅니다. 메모리만 끊겼으면 에이전트 문제이므로 SSM으로 `amazon-cloudwatch-agent` 상태를 확인합니다. 모두 끊겼거나 상태 검사가 실패하면 서버 자체 문제로 봅니다. ALB가 있으면 6-2를 따르고 ALB가 없는 평시의 EC2-A는 아래 "평시 EC2-A 확인과 복구"를 따릅니다 |
 | 상태 검사 `EC2-A-StatusCheckFailed` | ALB가 있으면 6-2를 따르고 ALB가 없는 평시에는 아래 "평시 EC2-A 확인과 복구"를 따릅니다 |
