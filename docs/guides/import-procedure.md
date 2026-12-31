@@ -562,7 +562,7 @@ module "cdn" {
 | network | `security_group_ids` | map(string), 키 `alb`·`alb_to_ec2`·`cf_to_ec2`·`rds`·`ec2_to_rds`·`ssh` | database(`rds`), compute(EC2·ALB용 키) |
 | iam | `ec2_instance_profile_name` | string | compute(EC2) |
 | iam | `codedeploy_service_role_arn` | string | deploy |
-| storage | `bucket_regional_domain_names` | map(string), 키 `www`·`admin` | cdn(S3 origin) |
+| storage | `bucket_regional_domain_names` | map(string), 키 `www`·`admin`·`archiving` | cdn(S3 origin) |
 | storage | `bundle_bucket_name` | string | deploy(배포 번들 output 전달, STA-10 계약 검사용). CodeDeploy 리소스는 참조하지 않으며 STO-01 머지 뒤 별도 PR에서 연결 |
 | compute | `ec2_a_id`, `ec2_b_id` | string | obs(상태 검사 경보) |
 | compute | `ec2_names` | map(string), 키 `ec2_a`·`ec2_b`(Name 태그 값) | obs(경보 대상 조회) |
