@@ -332,6 +332,7 @@ ap-northeast-2에는 인증서가 없습니다
 | 경보 | `boaz-prod-api-5xx-count`: `BOAZ/Api` Api5xx 합계 ≥ 1, 300초 1회, 데이터 없음은 정상, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
 | 경보 | `boaz-prod-ec2-a-agent-data-missing`: `BOAZ/Backend` mem_used_percent(EC2-A) 표본 수 < 1, 300초 2회 중 2회, 데이터 없음은 경보, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
 | 경보 | `boaz-prod-api-latency-p95-high`(2026-12-11 생성): `BOAZ/Api` ApiLatencyMs 수식 `IF(cnt >= 10, p95, 0)` > 1000, 300초 3회 중 2회, 데이터 없음은 정상, 경보·회복 모두 `boaz-alerts` | managed (#174에서 import) |
+| 경보 | `boaz-prod-app-log-missing`: `AWS/Logs` IncomingLogEvents(`/boaz/api/application`) 합계 < 1, 3600초 6회 중 6회, 데이터 없음은 경보, 경보·회복 모두 `boaz-alerts` | #233에서 추가. obs apply 때 생성 |
 | 대시보드 | `boaz-prod-ops`, 위젯 39개(서비스 상태·가용성 SLI·API·EC2·ALB·RDS), 마지막 수정 2026-12-11 | managed (#174에서 import). `season_capacity`가 `on`이면 시즌 모양(위젯 39개), `off`면 ALB 구역 위젯 3개와 경보 상태 위젯의 시즌 경보 참조 2개를 뺀 모양(위젯 36개)으로 렌더합니다 |
 
 ## 계획서와의 차이 (요약)

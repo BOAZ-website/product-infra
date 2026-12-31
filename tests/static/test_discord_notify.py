@@ -250,6 +250,22 @@ def test_missing_optional_fields_still_formats():
 
 
 @pytest.mark.parametrize(
+    ("statistic", "name", "threshold", "current"),
+    [
+        ("SAMPLE_COUNT", "개수", "1", "0"),
+        ("SampleCount", "개수", "1", "0"),
+        ("AVERAGE", "평균", "1%", "0%"),
+    ],
+)
+def test_sample_count_has_no_metric_unit(statistic, name, threshold, current):
+    trigger = {"MetricName": "mem_used_percent", "Statistic": statistic, "Period": 300, "EvaluationPeriods": 2,
+               "ComparisonOperator": "LessThanThreshold", "Threshold": 1.0}
+    text = _format(Trigger=trigger, NewStateReason="Threshold Crossed: 1 datapoint [0.0 (25/11/25 02:55:00)]")
+    assert f"- 조건: 5분 {name} mem_used_percent < {threshold}, 2번 연속" in text
+    assert f"- 현재 값: {current}\n" in text
+
+
+@pytest.mark.parametrize(
     ("metric", "threshold", "expected"),
     [
         ("FreeStorageSpace", 4 * 1024**3, "FreeStorageSpace < 4.0GiB"),
