@@ -33,6 +33,7 @@
 | STO-01-04 | 프론트엔드 버킷 퍼블릭 차단 적용은 이번 PR에서 하지 않고 별도 승인 대상으로 분리 | decisions.md에 "승인 대기" 기록, plan에 해당 변경 없음 |
 | STO-01-05 | 프론트엔드 버킷 2개(www·admin)의 정책에 들어가는 CloudFront 배포 ARN은 cdn 그룹 output을 쓰지 않고 data source(`aws_cloudfront_distribution`)로 조회합니다. cdn 그룹이 storage output을 참조하므로 반대 방향 참조는 순환 참조가 됩니다. 이 data source는 배포 ID로만 조회됩니다. 배포 ID는 코드에 적지 않고 SSM 그룹 값(`local.group_vars.storage.<키>`, import-procedure.md 1-1절)으로 받습니다 | 코드에 cdn 모듈 output 참조 없음, plan에 정책 변경 없음 |
 | STO-01-06 | WAF 로그 버킷 `aws-waf-logs-boaz-prod-api`(서울)를 새로 만듭니다(2026-11-25 추가, 이슈 #120). api 웹 ACL(us-east-1)의 로그를 받습니다. 이름은 WAF 규칙상 `aws-waf-logs-`로 시작합니다. 퍼블릭 차단, SSE-S3, 객체 소유권 버킷 소유자 강제, 90일 뒤 삭제, 로그 전달 서비스(`delivery.logs.amazonaws.com`)만 이 계정 로그를 쓰도록 버킷 정책을 둡니다. 관리 대상 버킷 5개와 따로 정의합니다(`modules/storage/waf_logs.tf`). 웹 ACL 로깅 설정(`Authorization`·`Cookie` 헤더와 쿼리 문자열 가리기, 모든 요청 기록)은 웹 ACL이 Terraform 밖이라 콘솔로 하고 decisions.md에 기록합니다(`docs/wbs/20-obs.md` "WAF 로그 설정") | apply 뒤 다시 plan "No changes". 로깅은 정액 요금제 플랜 제한으로 켜지 않고 버킷만 유지합니다(decisions.md "api WAF 로그 S3 전송 보류", 2026-11-26). 로깅을 켜게 되면 버킷에 로그가 쌓이고(경로 `WAFLogs/us-east-1/`), 로그 한 건에서 두 헤더와 쿼리 문자열이 `REDACTED`로 남는지 확인합니다 |
+| STO-01-07 | 출결 증빙 버킷 `boaz-prod-attendance`(서울)를 새로 만듭니다(2026-12-30 추가, 이슈 #348·#350). 퍼블릭 차단, SSE-S3, 객체 소유권 버킷 소유자 강제, HTTPS가 아닌 요청 거부 정책을 둡니다. 관리 대상 버킷 5개와 따로 정의합니다(`modules/storage/attendance.tf`). 버전 관리와 수명 주기는 보관 기간을 정할 때 함께 정합니다(decisions.md "출결 증빙 보관 기간") | plan에 storage 생성 5건만 있고 변경·삭제 0건, apply 뒤 "No changes" |
 
 ## STO-02 관리 대상 외 버킷 확정
 

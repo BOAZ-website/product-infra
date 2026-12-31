@@ -43,6 +43,16 @@ variable "waf_log_bucket_tags" {
   type        = map(string)
 }
 
+variable "attendance_bucket_name" {
+  description = "출결 증빙 버킷 이름(STO-01-07). iam 모듈의 ec2_s3_attendance 정책 ARN과 같아야 함"
+  type        = string
+}
+
+variable "attendance_bucket_tags" {
+  description = "출결 증빙 버킷 태그"
+  type        = map(string)
+}
+
 # 모듈이 쓰는 키만 타입에 적음
 variable "group_vars" {
   description = "storage 그룹 값(local.group_vars.storage)"

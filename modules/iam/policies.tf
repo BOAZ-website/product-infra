@@ -87,6 +87,27 @@ locals {
         Version = "2012-10-17"
       }
     }
+
+    # 출결 증빙 버킷 접근(새로 만듦, IAM-02-06). import 대상이 아니라 envs/prod/iam.tf의 local.iam_import에는 넣지 않음
+    # - ListBucket이 없으면 없는 파일 조회에 404 대신 403이 와서 백엔드가 파일이 없는 것을 구분하지 못함
+    # - 읽기는 AmazonS3ReadOnlyAccess와 겹치지만, 그 권한을 줄여도 동작하도록 함께 적음
+    # - storage와 같은 계층이라 output을 참조하지 않고 이름을 적음(test_module_wiring.py가 이름이 같은지 검사)
+    ec2_s3_attendance = {
+      name        = "boaz-ec2-s3-attendance-policy"
+      description = null
+      policy = {
+        Statement = [{
+          Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+          Effect   = "Allow"
+          Resource = "arn:aws:s3:::boaz-prod-attendance/*"
+          }, {
+          Action   = "s3:ListBucket"
+          Effect   = "Allow"
+          Resource = "arn:aws:s3:::boaz-prod-attendance"
+        }]
+        Version = "2012-10-17"
+      }
+    }
   }
 
   # 키: <롤 키>_<정책 역할>. 고객 관리형은 이 모듈의 정책 자원, AWS 관리형은 고정 ARN(계정 ID 없음)
@@ -96,6 +117,7 @@ locals {
     codedeploy_codedeploy_role           = { role = "codedeploy", policy_arn = "arn:aws:iam::aws:policy/service-role/AWSCodeDeployRole" }
     ec2_s3_archiving                     = { role = "ec2", policy_arn = aws_iam_policy.this["ec2_s3_archiving"].arn }
     ec2_s3_recruitment                   = { role = "ec2", policy_arn = aws_iam_policy.this["ec2_s3_recruitment"].arn }
+    ec2_s3_attendance                    = { role = "ec2", policy_arn = aws_iam_policy.this["ec2_s3_attendance"].arn }
     ec2_cloudwatch_agent                 = { role = "ec2", policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy" }
     ec2_ssm_core                         = { role = "ec2", policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore" }
     # 전체 버킷 읽기 권한. 과권한 여부 검토와 권한 축소는 plan "No changes" 확인 뒤 별도 PR(IAM-02-04)

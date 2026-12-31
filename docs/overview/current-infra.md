@@ -119,6 +119,7 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 | `boaz-codedeploy-bucket` | 백엔드 CodeDeploy 배포 번들 |
 | `boaz-recruitment` | 지원서 업로드(30일 후 자동 삭제) |
 | `boaz-archiving` | 아카이빙(공개 읽기) |
+| `boaz-prod-attendance` | 출결 증빙(비공개, 조회는 백엔드가 발급하는 5분짜리 주소로만 함). 코드만 추가했고 아직 만들지 않음(apply 전, #348) |
 | 기타 레거시 버킷 | 용도 확인 필요, 관리 대상 여부 미결정(`docs/records/decisions.md`) |
 
 - 모든 버킷의 버전 관리가 꺼져 있습니다. 버킷별 암호화·퍼블릭 차단·정책은 `docs/records/inventory.md`에 있습니다.
@@ -178,7 +179,7 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 | `role-prod-github-actions` | 백엔드 GitHub Actions OIDC(배포) |
 | `role-prod-github-actions-frontend` | 프론트 GitHub Actions OIDC(배포) |
 | `role-prod-codedeploy` | CodeDeploy 서비스 롤 |
-| `role-prod-ec2` | EC2 instance profile. 관리형 정책 5개(`AmazonS3ReadOnlyAccess`, `AmazonSSMManagedInstanceCore`, `CloudWatchAgentServerPolicy`, 아카이빙·지원서 버킷 접근 정책 2개) + 인라인 정책 3개(CodeDeploy 읽기, SSM 파라미터 읽기, CloudWatch 지표 조회) |
+| `role-prod-ec2` | EC2 instance profile. 관리형 정책 5개(`AmazonS3ReadOnlyAccess`, `AmazonSSMManagedInstanceCore`, `CloudWatchAgentServerPolicy`, 아카이빙·지원서 버킷 접근 정책 2개. 출결 증빙 버킷 정책은 apply 전, #348) + 인라인 정책 3개(CodeDeploy 읽기, SSM 파라미터 읽기, CloudWatch 지표 조회) |
 | GitHub OIDC Provider | `token.actions.githubusercontent.com` |
 
 ---
