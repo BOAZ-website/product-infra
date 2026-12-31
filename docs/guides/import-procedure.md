@@ -777,6 +777,12 @@ git fetch origin +refs/heads/dev:refs/remotes/origin/dev && git switch dev && gi
 AWS_PROFILE=boaz scripts/apply-group.sh iam 51   # <그룹> <이슈 번호>
 ```
 
+- `compute`·`database`·`cdn`은 스크립트의 동결 그룹이라 `ALLOW_FROZEN_GROUP=1`을 붙여야 실행됩니다. 동결 기간(동결 시작일부터 종료일까지)에는 붙이지 않습니다. 예외는 `docs/guides/operations.md` 3절을 따릅니다. 시즌 전환 스크립트가 바꾼 자원을 apply가 되돌립니다
+
+```bash
+ALLOW_FROZEN_GROUP=1 AWS_PROFILE=boaz scripts/apply-group.sh cdn 62   # 동결 그룹, 동결 기간 사용 금지
+```
+
 - 순서: `dev` 최신 커밋 확인 → `-target=module.<그룹>` plan 파일 생성 → 로컬 게이트 → 요약 출력 → `yes` 입력 → 같은 plan 파일로 apply → 다시 plan해 "No changes" 확인 → 요약을 그룹 이슈와 apply한 PR(`dev` 최신 커밋을 머지한 PR, 직접 push면 건너뜁니다)에 코멘트
 - 멈추는 경우: `dev`가 아니거나 `origin/dev`와 다름, 작업 트리에 변경 있음, 게이트 위반, plan에 다른 그룹 자원 있음, `yes` 외 입력, apply 뒤 plan에 변경 남음
 - `-target`을 쓰는 이유: `dev`에 apply 전 그룹이 둘 이상 머지된 경우에도 한 번에 한 그룹만 apply하기 위함입니다
@@ -827,7 +833,7 @@ terraform -chdir=envs/prod plan -input=false -lock-timeout=5m
 
 ```bash
 terraform fmt -recursive
-bash scripts/check-sensitive.sh
+bash scripts/check-sensitive.sh   # Windows Git Bash에서는 몇 분 걸릴 수 있음
 
 # CI와 같은 validate·test. 이미 S3 backend로 init한 .terraform/과 섞이지 않게 데이터 디렉터리를 따로 씀
 export TF_DATA_DIR=/tmp/tf-validate

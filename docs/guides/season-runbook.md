@@ -296,6 +296,10 @@ aws ec2 stop-instances --instance-ids "$EC2_A_ID" > /dev/null &&
   aws ec2 wait instance-running --instance-ids "$EC2_A_ID"
 ```
 
+- 처음 확인할 때 이미 `stopped`면 누가 왜 중지했는지 확인한 뒤 `start-instances`부터 실행합니다
+- `wait instance-stopped`는 약 10분 뒤 실패로 끝나고 시작 명령은 실행되지 않습니다. 그대로 두면 서버가 꺼진 채로 남으므로 인스턴스 상태를 다시 확인합니다
+  - `stopped`면 `start-instances`부터 이어서 실행합니다
+  - 계속 `stopping`이면 `stop-instances --force`를 쓸지 인프라 담당이 판단합니다. 강제 중지는 파일 시스템을 손상시킬 수 있습니다
 - 중지 후 시작하면 보통 다른 AWS 장비에서 켜집니다. 메모리 내용은 사라지고 EBS 루트 볼륨은 남습니다
 - EC2-A의 고정 IP(Elastic IP, `modules/compute/eip.tf`)는 중지 후 시작해도 연결이 유지돼 CloudFront api 원본 주소가 바뀌지 않습니다
 - `boaz.service`는 부팅 때 자동으로 시작합니다(decisions.md "EC2-B 기동·재배포 연동")

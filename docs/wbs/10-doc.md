@@ -128,12 +128,14 @@
 
 | 규모 | 선행 | 차단 결정 | Phase | tasks.md | GitHub 이슈 |
 | --- | --- | --- | --- | --- | --- |
-| 한 주 | STA-04, STA-09, STA-12 | 없음 | Phase 5 | 9.1 | 없음 |
+| 한 주 | STA-04, STA-09, STA-12 | 없음 | Phase 5 | 9.1 | #367 |
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
 | DOC-08-01 | 저장소 구조, AWS 프로필, 확정 버전 기재 | 새로 clone한 환경에서 README만 보고 `terraform init` 성공 |
 | DOC-08-02 | plan·apply 실패 시 중지 기준 기재 | 실패 유형별 대응 표 존재 |
+
+> 진행: DOC-08-02는 README에 반영했습니다. DOC-08-01은 팀원이 새로 받은 저장소에서 README만 보고 실제 state에 `terraform init`까지 해 본 뒤 완료로 표시합니다.
 
 ## DOC-09 시즌 전환 런북 작성
 
