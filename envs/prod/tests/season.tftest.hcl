@@ -332,6 +332,10 @@ run "off_ec2_is_offseason" {
     error_message = "평시에는 ALB가 없고 EC2-B가 중지 상태여야 합니다."
   }
   assert {
+    condition     = local.storage_buckets.www.block_public_access && local.storage_buckets.admin.block_public_access
+    error_message = "홈페이지·관리자 프론트 버킷은 퍼블릭 액세스 차단을 켜야 합니다(#229)."
+  }
+  assert {
     condition     = module.compute.alb_dns_name == null
     error_message = "평시에는 ALB DNS가 없어야 합니다."
   }
