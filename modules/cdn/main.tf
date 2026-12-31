@@ -1,6 +1,6 @@
 # cdn 모듈
-# 담당 명세서: CDN (docs/wbs/26-cdn.md) · 이슈: #60 CDN-01, #61 CDN-02, #62 CDN-03
-# 관리 자원: CloudFront 배포 3개, OAC 2개, www CloudFront Function, Route53 영역·레코드 3개, ACM 인증서(us-east-1)
+# 담당 명세서: CDN (docs/wbs/26-cdn.md) · 이슈: #60 CDN-01, #61 CDN-02, #62 CDN-03, #245 static 배포
+# 관리 자원: CloudFront 배포 4개, OAC 3개, www CloudFront Function, static 응답 헤더 정책, Route53 영역·레코드 4개, ACM 인증서(us-east-1)
 #
 # - 작성 규칙: docs/guides/import-procedure.md 1절 "모듈 작성 규칙"
 # - 값은 2026-12-22 재조사한 운영 설정과 같게 둠. 설정 변경은 import(#61) 뒤 별도 PR로 함
@@ -10,8 +10,9 @@
 # 파일 구성
 # - cloudfront_frontend.tf: www·admin 배포, OAC, www SPA 경로 함수
 # - cloudfront_api.tf: api 배포와 시즌별 원본 선택
+# - cloudfront_static.tf: static 배포(아카이브 이미지)와 응답 헤더 정책
 # - dns.tf: Route53 영역과 배포 별칭 레코드
-# - acm.tf: 배포 3개가 함께 쓰는 인증서
+# - acm.tf: 배포 4개가 함께 쓰는 인증서
 
 # AWS 관리형 정책은 이름으로 조회함
 data "aws_cloudfront_cache_policy" "optimized" {

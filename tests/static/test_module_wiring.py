@@ -180,6 +180,20 @@ def test_sta08_compute_and_deploy_wire_outputs_without_hardcoding():
     assert "module.storage.bundle_bucket_name" in deploy
 
 
+def test_attendance_bucket_name_matches_iam_policy():
+    """출결 증빙 버킷 이름과 EC2 롤 정책의 ARN이 같다(#350). 같은 계층이라 output으로 연결하지 못해 여기서 검사함."""
+    name = re.search(r'^\s*attendance_bucket_name\s*=\s*"([^"]+)"', _extract_module_blocks()["storage"], re.MULTILINE).group(1)
+    policies = _strip_hcl_comments((ROOT / "modules" / "iam" / "policies.tf").read_text(encoding="utf-8"))
+    block = re.search(r"^    ec2_s3_attendance = \{\n(.*?)^    \}\n", policies, re.MULTILINE | re.DOTALL).group(1)
+    # 객체 권한은 /* ARN, ListBucket은 버킷 ARN이어야 동작함
+    pairs = re.findall(r'Action\s*=\s*(\[[^\]]*\]|"[^"]*")\s*Effect\s*=\s*"Allow"\s*Resource\s*=\s*"([^"]+)"', block)
+    assert {resource: set(re.findall(r'"([^"]+)"', action)) for action, resource in pairs} == {
+        f"arn:aws:s3:::{name}/*": {"s3:GetObject", "s3:PutObject", "s3:DeleteObject"},
+        f"arn:aws:s3:::{name}": {"s3:ListBucket"},
+    }
+    assert re.search(r'^\s*ec2_s3_attendance\s*=\s*\{ role = "ec2", policy_arn = aws_iam_policy\.this\["ec2_s3_attendance"\]\.arn \}', policies, re.MULTILINE)
+
+
 def test_sta08_obs_ec2_names_references_compute_output():
     """obs의 ec2_names 인자가 compute output을 참조한다(STA-08-02). 주석에 있는 참조는 세지 않음."""
     obs = _extract_module_blocks()["obs"]
@@ -298,3 +312,10 @@ def test_P7_ssm_param_values_come_from_managed_resource_attributes():
     params_call = _extract_module_blocks()["params"]
     for group in ("compute", "database", "cdn", "deploy"):
         assert f"module.{group}." in params_call, f"params 값 출처에 {group} output이 없음"
+
+
+def test_api_target_group_health_check_timing():
+    """대상 그룹 헬스체크는 10초 간격, 2번 실패로 제외함(#359). timeout은 간격보다 짧아야 함."""
+    lb = _strip_hcl_comments((ROOT / "modules" / "compute" / "lb.tf").read_text(encoding="utf-8"))
+    values = {k: int(v) for k, v in re.findall(r"\b(interval|timeout|healthy_threshold|unhealthy_threshold)\s*=\s*(\d+)", lb)}
+    assert values == {"interval": 10, "timeout": 5, "healthy_threshold": 2, "unhealthy_threshold": 2}

@@ -235,6 +235,12 @@ mock_provider "aws" {
     target = module.cdn.aws_cloudfront_origin_access_control.frontend
   }
   override_resource {
+    target = module.cdn.aws_cloudfront_distribution.static
+  }
+  override_resource {
+    target = module.cdn.aws_cloudfront_response_headers_policy.static
+  }
+  override_resource {
     target = module.cdn.aws_cloudfront_function.www_spa_rewrite
     # 배포의 함수 연결이 ARN 형식을 검사하므로 가짜 ARN을 줌(계정 ID 자리는 aws)
     values = { arn = "arn:aws:cloudfront::aws:function/fake-function" }
@@ -324,6 +330,10 @@ run "off_ec2_is_offseason" {
   assert {
     condition     = local.season.alb_enabled == false && local.season.ec2_b_state == "stopped"
     error_message = "평시에는 ALB가 없고 EC2-B가 중지 상태여야 합니다."
+  }
+  assert {
+    condition     = local.storage_buckets.www.block_public_access && local.storage_buckets.admin.block_public_access
+    error_message = "홈페이지·관리자 프론트 버킷은 퍼블릭 액세스 차단을 켜야 합니다(#229)."
   }
   assert {
     condition     = module.compute.alb_dns_name == null
@@ -565,7 +575,7 @@ run "storage_outputs_match_contract" {
   }
 
   assert {
-    condition     = keys(module.storage.bucket_regional_domain_names) == ["admin", "www"]
-    error_message = "bucket_regional_domain_names의 키는 admin, www여야 합니다."
+    condition     = keys(module.storage.bucket_regional_domain_names) == ["admin", "archiving", "www"]
+    error_message = "bucket_regional_domain_names의 키는 admin, archiving, www여야 합니다."
   }
 }

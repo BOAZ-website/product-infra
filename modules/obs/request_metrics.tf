@@ -102,6 +102,33 @@ resource "aws_cloudwatch_metric_alarm" "ec2_a_agent_data_missing" {
   ok_actions          = local.alarm_actions
 }
 
+# 앱 로그 전달 중단: 로그 그룹 수집 건수가 1시간 합계 1건 미만인 구간이 6번 연속(#233, import 아닌 신규 생성)
+# 로그가 없으면 AWS/Logs가 지표를 보내지 않으므로 breaching
+# 누락 데이터 처리는 평가 횟수보다 넓은 범위에 실제 값이 남지 않아야 적용되어 6시간보다 늦게 울릴 수 있음. 지연을 줄이려고 6시간 1번이 아니라 1시간 6번으로 나눔
+resource "aws_cloudwatch_metric_alarm" "app_log_missing" {
+  alarm_name = "${var.name_prefix}-app-log-missing"
+  # 조건: 앱 로그가 6시간 동안 한 줄도 없음
+  alarm_description = join("\n", [
+    "참고 · 앱 로그가 6시간 동안 들어오지 않음 (영향 확인 필요, 심각도 낮음)",
+    "API 헬스체크 경보가 함께 울렸으면 그 경보를 먼저 처리",
+    "인프라 담당: 에이전트 데이터 누락 경보가 울렸는지 확인",
+    "인프라 담당: 서버의 앱 로그 파일이 갱신되는지 확인",
+    "인프라 담당: 파일은 갱신되는데 로그 그룹(/boaz/api/application)에 없으면 amazon-cloudwatch-agent 로그 확인",
+  ])
+  namespace           = "AWS/Logs"
+  metric_name         = "IncomingLogEvents"
+  dimensions          = { LogGroupName = aws_cloudwatch_log_group.app.name }
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 6
+  datapoints_to_alarm = 6
+  comparison_operator = "LessThanThreshold"
+  threshold           = 1
+  treat_missing_data  = "breaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+
 # api 처리 시간 p95: 5분 p95 > 1000ms, 3/2. 5분 요청이 10건 미만이면 몇 건으로 p95가 튀므로 0으로 보아 판정하지 않음
 # 2026-12-11 시즌 중 콘솔로 만든 경보(decisions.md "응답 지연 경보·임시 SLO·평가 저장 지표(시즌 중 콘솔, #173 2차 조정)")
 resource "aws_cloudwatch_metric_alarm" "api_latency_p95_high" {

@@ -1,4 +1,4 @@
-"""Terraform이 관리하는 경보 24개의 설명 형식 검사(#206).
+"""Terraform이 관리하는 경보 25개의 설명 형식 검사(#206).
 
 - 첫 줄: `<구분> · <신호> (<사용자 영향>, 심각도 <높음|중간|낮음>)`. Discord 알림 제목과 요약이 이 줄에서 나옴
 - 구분과 심각도는 짝이 맞아야 함: 장애=높음, 확인 필요=중간, 참고=낮음
@@ -12,7 +12,7 @@ import re
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-EXPECTED_COUNT = 24
+EXPECTED_COUNT = 25
 MAX_LENGTH = 1024
 FIRST_LINE = re.compile(r"(장애|확인 필요|참고) · [^(]+ \((사용자 영향 있음|사용자 영향 없음|영향 확인 필요), 심각도 (높음|중간|낮음)\)")
 SEVERITY_OF_KIND = {"장애": "높음", "확인 필요": "중간", "참고": "낮음"}
