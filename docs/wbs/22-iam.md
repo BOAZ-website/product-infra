@@ -23,7 +23,7 @@
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
-| IAM-01-01 | 관리자 콘솔 전용 배포 롤 `role-prod-github-actions-frontend-admin` 생성. 신뢰 정책은 GitHub OIDC `aud=sts.amazonaws.com`, `sub`는 frontend_admin 저장소의 `main` 브랜치만 허용(immutable subject 형식 `repo:BOAZ-website@<조직 번호>/frontend_admin@<저장소 번호>:ref:refs/heads/main`, 와일드카드 `*` 쓰지 않습니다) | `aws iam get-role` 결과의 신뢰 정책에 위 `sub` 조건 존재 |
+| IAM-01-01 | 관리자 콘솔 전용 배포 롤 `role-prod-github-actions-frontend-admin` 생성. 신뢰 정책은 GitHub OIDC `aud=sts.amazonaws.com`, `sub`는 frontend_admin 저장소의 `production` environment 배포만 허용(environment 배포 브랜치는 `main`만, immutable subject 형식 `repo:BOAZ-website@<조직 번호>/frontend_admin@<저장소 번호>:environment:production`, 와일드카드 `*` 쓰지 않습니다). frontend_recruiting_admin의 `production` environment도 함께 허용합니다(#134) | `aws iam get-role` 결과의 신뢰 정책에 위 `sub` 조건 존재 |
 | IAM-01-02 | 관리형 정책 `boaz-prod-frontend-admin-deploy` 생성 후 이 롤에만 연결. 관리자 콘솔 버킷 `PutObject`·`DeleteObject`·`ListBucket`, 관리자 콘솔 CloudFront 배포 1개 `CreateInvalidation`만 허용 | 정책 JSON에 관리자 콘솔 버킷·배포 ARN만 있음, 기존 프론트 배포 롤의 정책 연결 변경 없음 |
 | IAM-01-03 | 새 롤·정책 내용을 decisions.md·Import_Log에 기록 | 문서에 신뢰 조건·허용 동작·대상 자원 기록 존재 |
 | IAM-01-04 | 변경 직후 IAM 자원만 CLI로 다시 조사해 inventory 갱신 | inventory IAM 절 갱신 시점이 변경 이후 |

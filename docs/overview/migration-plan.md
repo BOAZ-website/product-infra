@@ -41,7 +41,7 @@
 - frontend·admin: S3 + CloudFront, 각 CloudFront(api 포함)에 WAF 연결
 - 직접 접근 제한: ALB 보안 그룹은 TCP 80을 CloudFront 관리형 prefix list(`com.amazonaws.global.cloudfront.origin-facing`)에서만 허용합니다. EC2 보안 그룹은 TCP 8080을 ALB 보안 그룹과 CloudFront prefix list에서만 허용합니다. prefix list는 모든 CloudFront 배포를 포함하므로 BOAZ 배포에서 온 요청만 받도록 하는 오리진 보호는 별도 보완 항목(관리자 CloudFront 보안 설정)에서 다룹니다.
 - EC2-A에는 Elastic IP가 연결되어 있습니다.
-- 현재 IaC는 없습니다. 시즌 전환은 셸·파이썬 스크립트로 수행합니다(2026-12 backend `infra/scripts/`에서 `scripts/season/`으로 이관, Terraform 전환 뒤에는 백업용).
+- 이전을 시작한 시점에는 IaC가 없었습니다. 시즌 전환은 셸·파이썬 스크립트로 수행합니다(2026-12 backend `infra/scripts/`에서 `scripts/season/`으로 이관, Terraform 전환 뒤에는 백업용).
 - 자원별 실제 식별자는 `docs/records/inventory.md`(조사 기록)에만 적습니다. 다른 문서에는 역할명(EC2-A, api CloudFront 등)으로 씁니다.
 
 ---
@@ -61,7 +61,7 @@ product-infra/
 └── .github/workflows/        PR 검사, 승인 후 apply, drift 감지
 ```
 
-- Terraform `>= 1.11.0, < 2.0.0`. S3 자체 잠금(`use_lockfile`)은 1.10에서 도입됐고 1.11에서 정식 기능이 됐습니다.
+- Terraform은 root `>= 1.15.0, < 2.0.0`, 모듈 `>= 1.11.0, < 2.0.0`입니다. S3 자체 잠금(`use_lockfile`)은 1.10에서 도입됐고 1.11에서 정식 기능이 됐습니다.
 - AWS provider 버전 범위를 고정하고 `.terraform.lock.hcl`을 커밋합니다.
 - 기본 태그: `Project=boaz`, `Environment=prod`, `ManagedBy=terraform`, `Repository=BOAZ-website/product-infra`. 모든 그룹 import가 끝나고 plan "No changes"를 확인한 뒤 태그 추가 전용 PR로 적용합니다.
 - state: 전용 S3 버킷(버전 관리·암호화·퍼블릭 차단) + `use_lockfile = true`, 키 `envs/prod/terraform.tfstate`
@@ -127,7 +127,7 @@ Phase 단위로 일정을 관리하고 팀원에게 일을 나눕니다. 기간�
 | 시즌 시작 때 EC2-B가 옛 버전 앱으로 서비스 | 버전 혼재, 스키마 불일치 | 재배포 성공 후에만 `season_capacity = on`으로 Target Group 등록 |
 | RDS 비밀번호가 state에 기록 | 시크릿 유출 | `ignore_changes = [password]`, state 버킷 암호화·접근 제한 |
 | import 중 스크립트로 시즌 전환 | state와 실제 불일치, 잘못된 apply | 시즌 동결 기간 apply 금지, 전환 수단 하나로 통일 |
-| 콘솔 수동 변경 | 예기치 않은 apply | 일일 drift 감지 |
+| 콘솔 수동 변경 | 예기치 않은 apply | 주 1회 drift 감지 |
 
 ---
 

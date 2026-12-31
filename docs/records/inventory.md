@@ -170,7 +170,7 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 | WAF WebACL (api) | `CreatedByCloudFront-930c5257` (`f0d71842-100a-4ab8-83cf-9f2dfce907b9`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
 | WAF WebACL (www) | `CreatedByCloudFront-5c92f680` (`9cd516fe-bcbd-4aae-ba62-b72814b0d3bc`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
 | WAF WebACL (admin) | `CreatedByCloudFront-7ae4f702` (`d6dbf300-fce0-4da7-b428-10e20148cd41`) | us-east-1, CloudFront 콘솔 생성 | data_source (연결만 참조) |
-| 레거시 OAI | `E26A1E75IVQXNC`, `E94HALX0MGFFC` | 현재 배포 3개 중 사용하는 곳이 없습니다. `E17AB8M3IVDOMU`, `E1LMKYP1IJ04II`는 2026-12-22 삭제(engineering-playbook#231) | unconfirmed (정리 대상) |
+| 레거시 OAI | `E26A1E75IVQXNC`, `E94HALX0MGFFC` | 현재 배포 3개 중 사용하는 곳이 없습니다. `E17AB8M3IVDOMU`, `E1LMKYP1IJ04II`는 2026-12-22 삭제(engineering-playbook#231) | excluded (정리 대상) |
 
 - 2026-12-22 재조사(#61): 이 절의 배포·함수 설정과 8·9절의 영역·레코드·인증서를 다시 조회해 갱신했습니다. 레코드 15개 중 AAAA는 없습니다
 - 세 배포 공통: viewer cert `arn:aws:acm:us-east-1:156312218841:certificate/1f7185b8-b897-4fb2-b7f9-eccc7b23a80b`, `TLSv1.2_2021`, `PriceClass_All`, 로깅은 꺼져 있습니다.
@@ -189,7 +189,7 @@ ownership 구분: `managed`(Terraform 관리 대상) / `data_source`(참조만) 
 | A `dev` | - | `dev.bigdataboaz.com` → 외부 IP 직결 (값 비기재) | unconfirmed (대상 여부) |
 | A `dev-back` | - | 2026-12-30 삭제. 가리키던 외부 IP가 서울·us-east-1의 계정 자원이 아니고 HTTP·HTTPS 응답이 없었습니다 | 없음 (삭제) |
 | ACM 검증 CNAME (`www`, apex, `dev`, `dev-back`) | - | 인증서 발급·갱신용 | data_source |
-| ACM 검증 CNAME (`back`, `cdn`, `server`) | - | 대응하는 A 레코드·인증서 없음 | unconfirmed (고아 레코드 추정) |
+| ACM 검증 CNAME (`back`, `cdn`, `server`) | - | 대응하는 A 레코드·인증서 없음 | excluded (고아 레코드 추정) |
 | NS/SOA/TXT | - | 위임·도메인 검증용 | data_source |
 
 ## 9. 인증서 (ACM)
@@ -217,8 +217,8 @@ ap-northeast-2에는 인증서가 없습니다
 | 자원 | 식별자 | 현재 설정 | ownership |
 |---|---|---|---|
 | Role backend deploy | `arn:aws:iam::156312218841:role/role-prod-github-actions` | - | managed |
-| Role frontend deploy | `arn:aws:iam::156312218841:role/role-prod-github-actions-frontend` | 신뢰: `repo:BOAZ-website/frontend:*`(중복 2건, IAM-02 plan "No changes" 확인 뒤 별도 PR에서 제거). 연결 정책 `boaz-prod-frontend-deploy`(www·dev 버킷 쓰기, CloudFront 무효화 2건) | managed |
-| Role frontend_admin deploy | `arn:aws:iam::156312218841:role/role-prod-github-actions-frontend-admin` | IAM-01에서 신규 생성(2026-10-13). 신뢰: `repo:BOAZ-website@258640138/frontend_admin@1351152812:ref:refs/heads/main`(immutable, 와일드카드 없음), `aud=sts.amazonaws.com`. 연결 정책 `boaz-prod-frontend-admin-deploy`(admin 버킷 `boaz-prod-frontend-admin` 쓰기·삭제·목록 조회, admin CloudFront `E2GM63NBDWPND0` 무효화). 최대 세션 시간(max session) 3600초 | managed |
+| Role frontend deploy | `arn:aws:iam::156312218841:role/role-prod-github-actions-frontend` | 신뢰: `repo:BOAZ-website/frontend:environment:production`(`StringEquals`, `aud=sts.amazonaws.com`). 연결 정책 `boaz-prod-frontend-deploy`(www·dev 버킷 쓰기, CloudFront 무효화 2건) | managed |
+| Role frontend_admin deploy | `arn:aws:iam::156312218841:role/role-prod-github-actions-frontend-admin` | IAM-01에서 신규 생성(2026-10-13). 신뢰: `repo:BOAZ-website@258640138/frontend_admin@1351152812:environment:production`, `repo:BOAZ-website@258640138/frontend_recruiting_admin@1473617601:environment:production`(immutable, 와일드카드 없음, #134), `aud=sts.amazonaws.com`. 연결 정책 `boaz-prod-frontend-admin-deploy`(admin 버킷 `boaz-prod-frontend-admin` 쓰기·삭제·목록 조회, admin CloudFront `E2GM63NBDWPND0` 무효화). 최대 세션 시간(max session) 3600초 | managed |
 | Role CodeDeploy | `arn:aws:iam::156312218841:role/role-prod-codedeploy` | - | managed |
 | Role EC2 | `arn:aws:iam::156312218841:role/role-prod-ec2` | instance profile 연결. 관리형 정책 5개(`AmazonS3ReadOnlyAccess`, `AmazonSSMManagedInstanceCore`, `CloudWatchAgentServerPolicy`, `boaz-ec2-s3-archiving-policy`, `boaz-ec2-s3-recruitment-policy`), 인라인 정책 3개(`boaz-codedeploy-read`, `boaz-ssm-read`, `cloudwatch-list-metric`). `boaz-ec2-s3-attendance-policy`는 코드만 추가함(apply 전, #348) | managed |
 | GitHub OIDC provider | `arn:aws:iam::156312218841:oidc-provider/token.actions.githubusercontent.com` | - | managed |
@@ -265,11 +265,11 @@ ap-northeast-2에는 인증서가 없습니다
 | `boaz-codedeploy-bucket` | None | AES256 | 전체 True | 비공개 | - | managed |
 | `boaz-prod-frontend` | None | AES256 | 전체 False | 비공개 (OAC 전용 policy) | OAC policy | managed |
 | `boaz-prod-frontend-admin` | None | AES256 | 전체 True | 비공개 | OAC policy | managed |
-| `boaz-dev-frontend` | None | AES256 | 전체 True | 비공개 | policy가 존재하지 않는 배포 `E35Q1HDBWZRJF5`를 SourceArn으로 지정 | unconfirmed (서비스 중인 배포 없음) |
+| `boaz-dev-frontend` | None | AES256 | 전체 True | 비공개 | policy가 존재하지 않는 배포 `E35Q1HDBWZRJF5`를 SourceArn으로 지정 | excluded (서비스 중인 배포 없음) |
 | `boaz-recruitment` | None | AES256 | 전체 True | 비공개 | lifecycle `expire-after-30days` (Enabled, 30일 만료) | managed |
 | `boaz-archiving` | None | AES256 | 전체 False | **공개** (`Principal:*` `s3:GetObject`) | 공개 읽기 policy | managed |
-| `survey-da.bigdataboaz.com` | None | AES256 | 전체 True | - | - | unconfirmed (대상 여부) |
-| `survey-dv.bigdataboaz.com` | None | AES256 | 전체 True | - | - | unconfirmed (대상 여부) |
+| `survey-da.bigdataboaz.com` | None | AES256 | 전체 True | - | - | excluded |
+| `survey-dv.bigdataboaz.com` | None | AES256 | 전체 True | - | - | excluded |
 
 - 모든 버킷은 `ap-northeast-2`에 있습니다
 - 2023 레거시 버킷 `boaz-website`, `boaz-website-dev`, `boazweb`(공개)은 2026-12-22 삭제했습니다. 소스는 소스맵에서 복원해 `BOAZ-website/legacy-website-2023`(공개·Archived)에 두고, `boaz-website` 원본 빌드는 아래 보관 버킷에 Deep Archive로 보관했습니다(engineering-playbook#231)
@@ -286,6 +286,7 @@ ap-northeast-2에는 인증서가 없습니다
 | 버킷 | 생성 | versioning | 암호화 | PublicAccessBlock | policy·lifecycle | ownership |
 |---|---|---|---|---|---|---|
 | `boaz-terraform-state-156312218841` | 2026-09-27, `bootstrap/` apply (STA-03, #25) | Enabled | AES256 | 전체 True | TLS 강제 Deny policy, lifecycle 3개(noncurrent 90일·최근 20개 보관, multipart 7일, 삭제 마커 정리), BucketOwnerEnforced | managed (`bootstrap/`) |
+| `aws-waf-logs-boaz-prod-api` | 2026-11-26, `envs/prod` storage 그룹 apply(STO-01-06, #120) | None | AES256 | 전체 True | 로그 전달 서비스 쓰기 허용 policy, lifecycle `expire-after-90days`, BucketOwnerEnforced | managed (`envs/prod`) |
 | `boaz-prod-cloudtrail-156312218841` | 2026-12-21 CLI 생성, `bootstrap/` import(#241, 2026-12-29 apply #286) | Enabled | AES256 | 전체 True | CloudTrail 쓰기 허용·TLS 강제 Deny policy, lifecycle 없음, BucketOwnerEnforced | managed (`bootstrap/`) |
 | `boaz-archive-156312218841` | 2026-12-22 CLI 생성, `bootstrap/` import(#241, 2026-12-29 apply #286) | Enabled | AES256 | 전체 True | policy·lifecycle은 없습니다. 객체 `legacy/2023-boaz-website-build.tar.gz` 1개(DEEP_ARCHIVE, 약 30MB), BucketOwnerEnforced | managed (`bootstrap/`) |
 | `boaz-prod-attendance` | 코드만 추가함(apply 전). `envs/prod` storage 그룹(STO-01-07, #350), apply 일시는 #348에 기록. 오른쪽은 코드 기준 설정 | None | AES256 | 전체 True | TLS 강제 Deny policy, lifecycle 없음, BucketOwnerEnforced | managed |
@@ -349,4 +350,4 @@ ap-northeast-2에는 인증서가 없습니다
 | 앱 secret 저장 방식 | (SecureString 검토) | secret 6개는 이미 SecureString | 차이 없음, decisions 항목 재작성 |
 | CloudFront WAF | 명시 없음 | 3개 배포 모두 WebACL 연결 | decisions 기록 |
 | 공개 S3 버킷 | 명시 없음 | `boaz-archiving` 공개 읽기(`boazweb`은 2026-12-22 삭제) | decisions 기록 |
-| 관리 대상 외 버킷·레코드·OAI | 명시 없음 | `survey-*`, 레거시 OAI 2개, 고아 ACM CNAME 3개(`boaz-website*`·`boazweb`·OAI 2개는 2026-12-22 삭제) | unconfirmed 기록 |
+| 관리 대상 외 버킷·레코드·OAI | 명시 없음 | `survey-*`, 레거시 OAI 2개, 고아 ACM CNAME 3개(`boaz-website*`·`boazweb`·OAI 2개는 2026-12-22 삭제) | excluded 기록 |

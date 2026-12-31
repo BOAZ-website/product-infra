@@ -362,7 +362,7 @@
 
   - [ ] 8.9 Property 9 OIDC·CI 안전 정적 검사 작성
     - 대상 영역: `tests/static/test_ci_security.py`, `.github/workflows/*.yml`
-    - 장기 access key reference 0, AWS job의 `id-token: write`, PR fmt/validate/plan/comment, protected apply gate, daily drift 조건을 YAML 정적으로 검증한다.
+    - 장기 access key reference 0, AWS job의 `id-token: write`, PR fmt/validate/plan/comment, protected apply gate, 주 1회 drift 조건을 YAML 정적으로 검증한다.
     - **Property 9: OIDC·CI 안전 게이트**
     - **Validates: Requirements 8.2, 12.1~12.5**
     - 선행 작업: 7.4~7.6
