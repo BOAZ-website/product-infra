@@ -1,6 +1,6 @@
 # iam 모듈
 # 담당 명세서: IAM (docs/wbs/22-iam.md) · 이슈: #51 IAM-02
-# 관리 자원: GitHub OIDC provider, 롤 5개, 고객 관리형 정책 4개, 정책 연결 8개, 인라인 정책 4개, EC2 인스턴스 프로파일
+# 관리 자원: GitHub OIDC provider, 롤 5개, 고객 관리형 정책 5개, 정책 연결 9개, 인라인 정책 4개, EC2 인스턴스 프로파일
 # (CI plan 역할은 bootstrap 관리라 제외)
 #
 # - 정책 연결은 롤마다 aws_iam_role_policy_attachment로만 관리함
