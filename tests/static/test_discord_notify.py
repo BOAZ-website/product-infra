@@ -602,6 +602,13 @@ def test_budget_actual_is_formatted():
     assert ACCOUNT_ID not in text
 
 
+def test_budget_with_crlf_is_formatted_like_lf():
+    # 줄바꿈이 CRLF로 와도 원문(계정 ID 포함)으로 대체하지 않음
+    sns = _budget_sns()
+    crlf = {**sns, "Message": sns["Message"].replace("\n", "\r\n")}
+    assert handler.format_message(crlf) == handler.format_message(sns)
+
+
 def test_budget_forecasted_is_formatted():
     text = handler.format_message(_budget_sns("FORECASTED", "> 100.00%"))
     assert "- 알림 종류: 예측 비용" in text and "- 예측 금액: $65.10" in text
@@ -611,6 +618,13 @@ def test_budget_forecasted_is_formatted():
 def test_budget_missing_field_falls_back_to_plain_message(drop):
     text = handler.format_message(_budget_sns(drop=drop))
     assert text.startswith("**AWS Budgets: boaz\\_monthly has exceeded")
+    assert ACCOUNT_ID not in text and "AWS Account (계정 ID)" in text
+
+
+def test_plain_message_masks_only_account_id():
+    arn = f"arn:aws:sns:us-east-1:{ACCOUNT_ID}:topic"
+    text = handler.format_message({"Subject": f"계정 {ACCOUNT_ID}", "Message": f"{arn} {ACCOUNT_ID}3"})
+    assert text == f"**계정 (계정 ID)**\narn:aws:sns:us-east-1:(계정 ID):topic {ACCOUNT_ID}3"
 
 
 def test_anomaly_is_formatted_without_account_id():
@@ -638,3 +652,4 @@ def test_anomaly_is_formatted_without_account_id():
 def test_anomaly_missing_or_bad_field_falls_back_to_plain_message(overrides):
     text = handler.format_message(_anomaly_sns(**overrides))
     assert text.startswith("**AWS Cost Anomaly Detection Alert**\n")
+    assert ACCOUNT_ID not in text
