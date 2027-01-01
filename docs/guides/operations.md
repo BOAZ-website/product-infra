@@ -30,7 +30,14 @@
   1. plan 게이트 룰셋 우회 주체 없음
   2. `Apply Ready` 미통과 PR은 `master`도 머지 불가
   3. strict는 `main`에 걸려 있습니다
-- 게이트 변경 운영 규칙(2026-11-29 범위 확대): `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있습니다. Terraform 코드(`data "external"`은 plan 때 임의 프로그램을 실행할 수 있고 같은 잡에서 게이트 스크립트를 덮어쓸 수 있습니다), `scripts/` 새 파일(모듈 이름 가로채기), `tests/`·`pyproject.toml`·`pytest.ini`·`.gitleaks.toml`·`.tflint.hcl`·lock 파일 변경으로도 `Apply Ready`를 무력화할 수 있습니다. 따라서 code owner 범위는 문서와 Terraform 코드(`*.tf`)를 뺀 모든 파일입니다. Terraform 코드는 봇이 승인한 장애 hotfix를 머지할 수 있게 하려고 뺐고(#388), 일반 PR은 승인 1명이 그대로 필요합니다. 리뷰어는 `data "external"`처럼 plan 때 프로그램을 실행하는 코드가 있는지 확인합니다. CODEOWNERS는 `*`가 현 기수 엔지니어 팀(26&27기 `2nd-infra`, 27&28기 `3rd-engineer`, 28&29기 `4th-engineer`), `*.tf`·`/docs/`·`*.md`는 code owner 없음, `/bootstrap/`과 `versions.tf`는 다시 보호, `/.github/`는 md 포함 다시 보호합니다. 예외로 `/.githooks/commit-msg`와 `/.github/PULL_REQUEST_TEMPLATE.md`는 게이트와 관계없는 하네스 파일이라 code owner가 없습니다(engineering-playbook 결정 0048). `main` 룰셋의 code owner 리뷰 필수로 GitHub가 강제하므로 code owner가 있는 파일을 고치는 PR은 `master`도 엔지니어 팀 다른 구성원의 승인이 필요합니다. 작성자 본인 승인은 인정되지 않습니다. 머지 뒤 감사 로그를 확인해도 됩니다
+- 게이트 변경 운영 규칙(2026-11-29 범위 확대): `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있습니다
+  - 무력화할 수 있는 변경: Terraform 코드(`data "external"`은 plan 때 임의 프로그램을 실행할 수 있고 같은 잡에서 게이트 스크립트를 덮어쓸 수 있습니다), `scripts/` 새 파일(모듈 이름 가로채기), `tests/`·`pyproject.toml`·`pytest.ini`·`.gitleaks.toml`·`.tflint.hcl`·lock 파일
+  - code owner 범위: 문서와 Terraform 코드(`*.tf`)를 뺀 모든 파일입니다. `/bootstrap/`과 `versions.tf`는 포함합니다
+  - Terraform 코드를 뺀 이유: 봇이 승인한 장애 hotfix를 머지할 수 있게 하기 위해서입니다(#388). 일반 PR은 승인 1명이 그대로 필요합니다
+  - 리뷰어 확인: 리뷰어는 `data "external"`처럼 plan 때 프로그램을 실행하는 코드가 있는지 확인합니다
+  - CODEOWNERS 설정: `*`가 현 기수 엔지니어 팀(26&27기 `2nd-infra`, 27&28기 `3rd-engineer`, 28&29기 `4th-engineer`), `*.tf`·`/docs/`·`*.md`는 code owner 없음, `/bootstrap/`·`versions.tf`·`/.github/`(md 포함)는 다시 보호합니다
+  - 하네스 파일 예외: `/.githooks/commit-msg`와 `/.github/PULL_REQUEST_TEMPLATE.md`는 게이트와 관계없는 하네스 파일이라 code owner가 없습니다(engineering-playbook 결정 0048)
+  - 강제 방법: `main` 룰셋의 code owner 리뷰 필수로 GitHub가 강제하므로 code owner가 있는 파일을 고치는 PR은 `master`도 엔지니어 팀 다른 구성원의 승인이 필요합니다. 작성자 본인 승인은 인정되지 않습니다. 머지 뒤 감사 로그를 확인해도 됩니다
 - 기수 이관 필수 절차: CODEOWNERS의 엔지니어 팀 이름 전체를 새 기수 엔지니어 팀으로 바꿉니다(26&27기 `2nd-infra` → 27&28기 `3rd-engineer` → 28&29기 `4th-engineer` → 이후 번호 1씩 증가). `.github/CODEOWNERS`를 고치는 PR로 하며, 새 팀에 이 저장소 쓰기 권한을 먼저 줍니다(engineering-playbook `org/handover.md` "부여와 회수 절차" 5-1)
 - 비상 절차: 서비스운영팀장 부재 시 다른 Owner는 리뷰 룰셋만 잠시 고칠 수 있고 plan 게이트 룰셋은 고치지 않습니다
 - 후속 과제(시즌 뒤)
@@ -42,10 +49,14 @@
 
 | 상황 | 처리 |
 | --- | --- |
-| hotfix(`hotfix/*` → `main` `[Hotfix]` PR) | 일반 PR과 같은 경로입니다. `Apply Ready` 통과 뒤 머지 → `main`에서 apply(apply 직전 재plan·`plan_gate.py`, 저장 plan 적용). 열린 `[Hotfix]` 이슈 1개를 연결하고 `.tf`·`.md`만 고쳤으면 봇 승인만으로 머지할 수 있습니다(engineering-playbook 결정 0036). `scripts/`·`tests/`·`.github/`·검사 설정과 `bootstrap/`·`versions.tf`·`.tfvars`를 고치면 엔지니어 팀이 승인합니다. 사후 리뷰는 복구 뒤 24시간 안에 합니다 |
+| hotfix(`hotfix/*` → `main` `[Hotfix]` PR) | 일반 PR과 같은 경로입니다. `Apply Ready` 통과 뒤 머지 → `main`에서 apply(apply 직전 재plan·`plan_gate.py`, 저장 plan 적용). 승인 조건은 표 아래를 따릅니다 |
 | `Apply Ready`가 코드 문제로 실패 | 코드를 고칩니다 |
 | CI가 돌 수 없는 장애 | 우회하지 않습니다. CI를 고치거나 재실행합니다. 재실행은 PR의 실패한 실행을 Actions 화면에서 전체 다시 실행(Re-run all jobs)하거나 PR 이벤트를 다시 일으킵니다(빈 커밋 push 또는 PR 닫았다 다시 열기). `workflow_dispatch`는 `pull_request` 조건이 아니라 PR의 `Apply Ready`를 다시 만들지 못하며, 실패한 잡만 재실행하는 방식은 쓰지 않습니다. 복구 완료 기준은 대상 PR의 필수 검사 통과입니다. 급한 복구는 콘솔·런북으로 먼저 합니다. 이 경우 동결 기간에도 사후 PR 기한은 CI 복구 뒤 24시간입니다. 장애 이슈에 콘솔 변경 목록(자원, 변경 내용, 담당, 시각)을 바로 기록하고, 사후 PR이 머지되기 전에는 이슈를 닫지 않습니다. 이 예외는 이 행에만 정의하고 다른 문서는 여기를 참조합니다 |
 
+- hotfix 승인
+  - 봇 승인: 열린 `[Hotfix]` 이슈 1개를 연결하고 `.tf`·`.md`만 고쳤으면 봇 승인만으로 머지할 수 있습니다(engineering-playbook 결정 0036)
+  - 엔지니어 팀 승인: `scripts/`·`tests/`·`.github/`·검사 설정과 `bootstrap/`·`versions.tf`·`.tfvars`를 고친 경우입니다
+  - 사후 리뷰는 복구 뒤 24시간 안에 합니다
 - apply 기준 브랜치는 `main`(`scripts/apply-group.sh`). 머지 뒤 관리자가 `main`에서 apply합니다
 - `main`에 머지하면 바로 apply합니다. apply하지 못하면 되돌리는 PR을 올립니다. 동결 기간에 머지한 PR은 예외이며 8절에 따라 동결 해제 뒤 apply합니다
 - 승인 후 apply workflow를 켠 뒤에는 `iam`·`obs`·`database`를 뺀 그룹을 workflow로 apply합니다. 실행 방법과 관리자가 직접 apply하는 예외는 `docs/wbs/11-sta.md` STA-11을 따릅니다

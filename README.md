@@ -140,7 +140,7 @@ BOAZ 공통 규약을 따릅니다.
 
 ### 브랜치
 
-- `main` 하나만 씁니다. 작업 브랜치에서 `main`으로 PR을 올리고, 머지하면 바로 `main`에서 apply합니다. apply하지 못하면 되돌리는 PR을 올립니다. 동결 기간은 예외입니다([docs/guides/operations.md](docs/guides/operations.md) 8절).
+- `main` 하나만 씁니다. 작업 브랜치에서 `main`으로 PR을 올리고 머지하면 바로 `main`에서 apply합니다. apply하지 못하면 되돌리는 PR을 올립니다. 동결 기간은 예외입니다([docs/guides/operations.md](docs/guides/operations.md) 8절).
 - 긴급 수정(`hotfix/*`)도 같은 경로입니다([docs/guides/operations.md](docs/guides/operations.md) 2절).
 
 ### 머지·리뷰
