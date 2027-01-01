@@ -8,12 +8,12 @@
 
 # 관리 대상 버킷 5개(decisions.md "관리 대상 버킷·레코드"). 그 밖의 버킷은 관리 제외(STO-02)
 # - 버킷 이름은 공개 가능한 값이라 그룹 값 키 없이 적음. import id 조립에도 씀(imports_storage.tf)
-# - tags는 현행 값(get-bucket-tagging, 2026-11-15). 태그가 있는 버킷은 www뿐임
+# - tags는 www만 현행 값(get-bucket-tagging, 2026-11-15)이고 admin은 추가함(#391). 나머지 3개는 태그가 없음
 # - block_public_access는 버킷의 목표 값. www는 true(STO-01-04, #229). www·admin 정책은 CloudFront(OAC)만 허용해 차단해도 읽기가 유지됨
 locals {
   storage_buckets = {
     www         = { name = "boaz-prod-frontend", block_public_access = true, tags = { Environment = "prod" } }
-    admin       = { name = "boaz-prod-frontend-admin", block_public_access = true }
+    admin       = { name = "boaz-prod-frontend-admin", block_public_access = true, tags = { Environment = "prod" } }
     recruitment = { name = "boaz-recruitment", block_public_access = true }
     bundle      = { name = "boaz-codedeploy-bucket", block_public_access = true }
     archiving   = { name = "boaz-archiving", block_public_access = false }
