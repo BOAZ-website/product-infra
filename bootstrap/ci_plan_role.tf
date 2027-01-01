@@ -35,13 +35,13 @@ data "aws_iam_policy_document" "ci_plan_trust" {
       values   = ["sts.amazonaws.com"]
     }
 
-    # PR plan(:pull_request)과 dev 기준 정기·수동 drift 점검(:ref:refs/heads/dev) 토큰만 허용(STA-05, STA-12)
+    # PR plan(:pull_request)과 main 기준 정기·수동 drift 점검(:ref:refs/heads/main) 토큰만 허용(STA-05, STA-12)
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
       values = [
         "${local.github_oidc_sub_prefix}:pull_request",
-        "${local.github_oidc_sub_prefix}:ref:refs/heads/dev",
+        "${local.github_oidc_sub_prefix}:ref:refs/heads/main",
       ]
     }
   }

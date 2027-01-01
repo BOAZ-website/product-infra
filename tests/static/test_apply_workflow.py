@@ -67,11 +67,13 @@ def test_approval_waits_after_plan_summary():
     assert "needs: [precheck, plan]" in apply_job
 
 
-def test_apply_workflow_enforces_dev_branch_group_and_freeze():
-    """dev만 허용, -target 그룹 하나, apply-group.sh 동결 그룹 판정, 동결 기간 승인 기록 필요."""
+def test_apply_workflow_enforces_main_branch_group_and_freeze():
+    """main만 허용, -target 그룹 하나, apply-group.sh 동결 그룹 판정, 동결 기간 승인 기록 필요."""
     code = _code(APPLY_YML.read_text(encoding="utf-8"))
-    assert '"${GITHUB_REF}" != "refs/heads/dev"' in code
-    assert "refs/heads/main" not in code
+    assert '"${GITHUB_REF}" != "refs/heads/main"' in code
+    assert "refs/heads/dev" not in code
+    script = (APPLY_YML.parents[2] / "scripts" / "apply-group.sh").read_text(encoding="utf-8")
+    assert '"$(git branch --show-current)" == "main"' in script and "origin/dev" not in script
     assert "APPLY_GROUP_CHECK_ONLY=1 bash scripts/apply-group.sh" in code
     assert code.count('"-target=module.${GROUP}"') == 3, "plan 잡·apply 잡·사후 plan 모두 같은 대상"
     # 승인 대기 중 동결이 시작될 수 있어 precheck와 승인 뒤 apply 잡에서 모두 확인

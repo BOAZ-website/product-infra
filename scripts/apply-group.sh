@@ -4,9 +4,9 @@
 #   scripts/apply-group.sh <그룹> [이슈 번호]
 #   예: AWS_PROFILE=boaz scripts/apply-group.sh iam 51
 #
-# 순서: dev 최신 확인 → plan -out → 로컬 게이트(plan_gate.py) → 요약 출력 → 확인 입력
+# 순서: main 최신 확인 → plan -out → 로컬 게이트(plan_gate.py) → 요약 출력 → 확인 입력
 #       → 같은 plan 파일로 apply → 다시 plan해 "No changes" 확인
-#       → 요약을 그룹 이슈(이슈 번호가 있으면)와 dev 최신 커밋을 머지한 PR에 코멘트로 남김
+#       → 요약을 그룹 이슈(이슈 번호가 있으면)와 main 최신 커밋을 머지한 PR에 코멘트로 남김
 # 대상은 -target=module.<그룹>으로 그 그룹만 잡는다. plan에 다른 그룹 주소가 있으면 멈춘다.
 # plan 파일·JSON에는 값이 평문으로 들어가므로 저장소 밖 임시 폴더에 두고 끝나면 지운다.
 set -euo pipefail
@@ -40,16 +40,16 @@ cd "${root}"
 tf=(terraform -chdir=envs/prod)
 target="-target=module.${group}"
 
-# 1. dev 최신 커밋에서만 실행(2절: 머지 뒤 dev에서 apply)
-# 받을 브랜치를 refspec으로 명시해 fetch 설정과 관계없이 origin/dev를 갱신(engineering-playbook conventions/git.md)
-git fetch -q origin +refs/heads/dev:refs/remotes/origin/dev
-[[ "$(git branch --show-current)" == "dev" ]] || { echo "dev 브랜치에서 실행해야 함" >&2; exit 1; }
+# 1. main 최신 커밋에서만 실행(2절: 머지 뒤 main에서 apply)
+# 받을 브랜치를 refspec으로 명시해 fetch 설정과 관계없이 origin/main을 갱신(engineering-playbook conventions/git.md)
+git fetch -q origin +refs/heads/main:refs/remotes/origin/main
+[[ "$(git branch --show-current)" == "main" ]] || { echo "main 브랜치에서 실행해야 함" >&2; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo "작업 트리에 변경이 있음. 정리 뒤 실행" >&2; exit 1; }
-if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/dev)" ]]; then
-  if git merge-base --is-ancestor HEAD origin/dev; then
-    echo "로컬 dev가 origin/dev보다 뒤처짐. git merge --ff-only origin/dev 뒤 실행" >&2
+if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]]; then
+  if git merge-base --is-ancestor HEAD origin/main; then
+    echo "로컬 main이 origin/main보다 뒤처짐. git merge --ff-only origin/main 뒤 실행" >&2
   else
-    echo "로컬 dev에 origin/dev에 없는 커밋이 있음(앞서거나 갈라짐). git log origin/dev..HEAD 로 확인하고, 필요한 커밋은 작업 브랜치로 옮겨 PR로 올린 뒤 git switch -C dev origin/dev 로 맞추고 실행" >&2
+    echo "로컬 main에 origin/main에 없는 커밋이 있음(앞서거나 갈라짐). git log origin/main..HEAD 로 확인하고, 필요한 커밋은 작업 브랜치로 옮겨 PR로 올린 뒤 git switch -C main origin/main 로 맞추고 실행" >&2
   fi
   exit 1
 fi
@@ -79,7 +79,7 @@ for rc in plan.get("resource_changes", []):
 EOF
 )"
 if [[ -n "${others}" ]]; then
-  echo "다른 그룹 자원이 plan에 있음. dev 최신 상태부터 다시 확인:" >&2
+  echo "다른 그룹 자원이 plan에 있음. main 최신 상태부터 다시 확인:" >&2
   echo "${others}" >&2
   exit 1
 fi
@@ -111,17 +111,17 @@ echo "apply 완료, 다시 plan 결과 No changes"
 echo "이어서 apply할 그룹이 없으면 state를 맞추고 정기 drift 점검의 기준 커밋을 갱신함(docs/guides/operations.md 4절):"
 echo "  gh variable set LAST_APPLIED_SHA --body $(git rev-parse HEAD)"
 
-# 7. 결과를 그룹 이슈와, dev 최신 커밋을 머지한 PR에 남김(요약은 주소·action만 있어 공개 가능, PR CI 코멘트와 같은 형식)
+# 7. 결과를 그룹 이슈와, main 최신 커밋을 머지한 PR에 남김(요약은 주소·action만 있어 공개 가능, PR CI 코멘트와 같은 형식)
 {
-  echo "$(date +%F) ${group} 그룹 apply 완료(\`dev\` $(git rev-parse --short HEAD)). 다시 plan 결과 No changes."
+  echo "$(date +%F) ${group} 그룹 apply 완료(\`main\` $(git rev-parse --short HEAD)). 다시 plan 결과 No changes."
   echo
   cat "${work}/summary.md"
 } > "${work}/comment.md"
 [[ -z "${issue}" ]] || gh issue comment "${issue}" -F "${work}/comment.md"
-# dev 최신 커밋이 PR 머지 커밋이 아니면(직접 push 등) PR을 찾지 못해 건너뜀
+# main 최신 커밋이 PR 머지 커밋이 아니면(직접 push 등) PR을 찾지 못해 건너뜀
 pr="$(gh api "repos/{owner}/{repo}/commits/$(git rev-parse HEAD)/pulls" --jq '.[0].number // empty' 2>/dev/null || true)"
 if [[ -n "${pr}" && "${pr}" != "${issue}" ]]; then
   gh pr comment "${pr}" -F "${work}/comment.md"
 else
-  echo "dev 최신 커밋에 연결된 PR이 없어 PR 코멘트는 건너뜀"
+  echo "main 최신 커밋에 연결된 PR이 없어 PR 코멘트는 건너뜀"
 fi

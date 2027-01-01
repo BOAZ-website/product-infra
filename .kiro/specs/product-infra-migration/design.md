@@ -797,7 +797,7 @@ Terraform configuration validation, 단순 CRUD/import, AWS API 호출, CloudFro
 
 ### PR 검사(`.github/workflows/ci.yml`)
 
-PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. 외부 액션은 커밋 SHA로 고정하고 PR 코드를 받아 실행하므로 `pull_request_target`은 쓰지 않는다(STA-05-04).
+PR(base `main`)과 `main` push에서 다음 잡을 실행한다. 외부 액션은 커밋 SHA로 고정하고 PR 코드를 받아 실행하므로 `pull_request_target`은 쓰지 않는다(STA-05-04).
 
 | 잡 | 내용 | AWS 자격 증명 |
 |---|---|---|
@@ -812,13 +812,13 @@ PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. �
 
 ### 머지 게이트
 
-브랜치 전략은 `dev → main`이다(결정 "브랜치 전략"). 리뷰 룰셋(승인 1명, code owner 리뷰)과 plan 게이트 룰셋(필수 검사 `Apply Ready`, 우회 없음)으로 나눈다. 두 룰셋 모두 우회 주체가 없어 `master` 팀도 승인과 `Apply Ready` 통과가 필요하다. 상세는 `docs/guides/operations.md` 1절이 기준이다.
+브랜치 전략은 `main` 단일 브랜치다(결정 "브랜치 전략 변경(`main` 단일 브랜치)"). 리뷰 룰셋(승인 1명, code owner 리뷰)과 plan 게이트 룰셋(필수 검사 `Apply Ready`, 우회 없음)으로 나눈다. 두 룰셋 모두 우회 주체가 없어 `master` 팀도 승인과 `Apply Ready` 통과가 필요하다. 상세는 `docs/guides/operations.md` 1절이 기준이다.
 
 ### apply
 
-현재 apply는 관리자(Admin 그룹 운영진)가 PR을 머지한 뒤 `dev` 최신 커밋에서 `scripts/apply-group.sh <그룹> [이슈 번호]`로 실행한다(결정 "apply 실행 주체").
+현재 apply는 관리자(Admin 그룹 운영진)가 PR을 머지한 뒤 `main` 최신 커밋에서 `scripts/apply-group.sh <그룹> [이슈 번호]`로 실행한다(결정 "apply 실행 주체").
 
-1. `dev` 최신 커밋과 깨끗한 작업 트리 확인
+1. `main` 최신 커밋과 깨끗한 작업 트리 확인
 2. `plan -out`(저장소 밖 임시 폴더)
 3. 로컬 안전 게이트(`plan_gate.py`)와 `-target=module.<그룹>` 밖 자원 검사
 4. 요약 출력과 확인 입력
@@ -828,9 +828,9 @@ PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. �
 
 전체 `envs/prod` plan 확인은 스크립트와 별도로 한다. OPS-02 착수 전에는 `-target` 없는 전체 plan에서 apply 전인 그룹의 import와 그 PR에서 승인된 추가·변경 외의 추가·변경·삭제·교체가 0건인지, compute apply 직후에는 전체 plan을 다시 확인한다(`docs/wbs/01-schedule.md` "동결 후 묶음").
 
-`terraform apply`를 직접 실행하지 않는다. 브랜치에서 apply하고 나중에 머지하면 그 사이 다른 그룹 plan에 이 그룹 자원이 코드에 없어 삭제로 나오기 때문에 머지 뒤 `dev`에서 실행한다.
+`terraform apply`를 직접 실행하지 않는다. 브랜치에서 apply하고 나중에 머지하면 그 사이 다른 그룹 plan에 이 그룹 자원이 코드에 없어 삭제로 나오기 때문에 머지 뒤 `main`에서 실행한다.
 
-GitHub Environment 수동 승인과 OIDC apply 역할을 쓰는 apply workflow(STA-11, `.github/workflows/apply.yml`)는 구현했고 아직 켜지 않았다(#373). 승인은 `2nd-PMO` 팀원 1명이 한다(결정 "apply 승인자"). plan 역할과 apply 역할은 분리한다. plan 역할(`bootstrap/ci_plan_role.tf`)은 이 저장소의 `pull_request`와 `dev` 브랜치 토큰만 허용하고, apply 역할의 신뢰 조건은 `production` environment 하나로 고정한다. 장기 access key는 저장·참조하지 않고 `id-token: write`를 명시한다.
+GitHub Environment 수동 승인과 OIDC apply 역할을 쓰는 apply workflow(STA-11, `.github/workflows/apply.yml`)는 구현했고 아직 켜지 않았다(#373). 승인은 `2nd-PMO` 팀원 1명이 한다(결정 "apply 승인자"). plan 역할과 apply 역할은 분리한다. plan 역할(`bootstrap/ci_plan_role.tf`)은 이 저장소의 `pull_request`와 `main` 브랜치 토큰만 허용하고, apply 역할의 신뢰 조건은 `production` environment 하나로 고정한다. 장기 access key는 저장·참조하지 않고 `id-token: write`를 명시한다.
 
 ### Drift
 
@@ -878,7 +878,7 @@ GitHub Environment 수동 승인과 OIDC apply 역할을 쓰는 apply workflow(S
 | 1 | EC2-A EIP 도입과 DNS origin 변경 | 확정 | 이미 연결된 EIP와 연결을 import하고 `prevent_destroy`. origin 변경 없음(결정 "EC2-A EIP 처리") |
 | 2 | EC2-B 상태 제어 | 확정 | `aws_ec2_instance_state` 유지, ASG 전환 안 함(결정 "EC2-B 제어 방식") |
 | 3 | 앱 시크릿 SecureString 통일 | 확정 | 비밀값 8개 모두 SecureString. `DB_URL`·`DB_USERNAME`은 2026-11-08 전환 완료(결정 "앱 시크릿 SecureString 범위") |
-| 4 | 브랜치 전략 | 확정 | `dev → main`(결정 "브랜치 전략") |
+| 4 | 브랜치 전략 | 확정 | `main` 단일 브랜치(결정 "브랜치 전략 변경(`main` 단일 브랜치)") |
 | 5 | apply Environment reviewer | 확정 | `2nd-PMO` 팀, 1명 승인(결정 "apply 승인자") |
 | 6 | 배포 번들 S3 lifecycle 보존 기간 | 대기 | 결정 행 없음. 배포 번들 버킷은 현행(lifecycle 없음) 그대로 import 완료. 지원서 버킷의 30일 만료는 현행 그대로 반영 |
 | 7 | 기존 state bucket 재사용 여부 | 확정 | 전용 신규 버킷, 키 `envs/prod/terraform.tfstate`(결정 "state 버킷·키") |

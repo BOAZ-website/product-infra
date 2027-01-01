@@ -38,7 +38,7 @@
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
-| OPS-02-01 | 시즌 종료 후 전체 `terraform plan`을 확인합니다(`-target` 쓰지 않습니다). compute apply 전에는 `dev`에 머지됐고 아직 apply하지 않은 그룹의 import와 그 PR에서 승인된 추가·변경만 있고, 그 밖의 추가·변경과 모든 삭제·교체가 0건인지 확인합니다(2026-12-23 변경, #61). compute apply 직후에는 compute 항목이 없고 apply 전인 다른 그룹의 승인된 항목만 남았는지 확인합니다. 모든 그룹을 apply한 뒤에는 "No changes"를 확인합니다 | apply 전: plan 로그의 대상 목록이 승인된 항목과 일치하고 `0 to destroy`. compute apply 직후: compute 항목 없음, 남은 항목은 승인된 것뿐이고 `0 to destroy`. 모든 그룹 apply 후: plan 로그의 "No changes" |
+| OPS-02-01 | 시즌 종료 후 전체 `terraform plan`을 확인합니다(`-target` 쓰지 않습니다). compute apply 전에는 `main`에 머지됐고 아직 apply하지 않은 그룹의 import와 그 PR에서 승인된 추가·변경만 있고, 그 밖의 추가·변경과 모든 삭제·교체가 0건인지 확인합니다(2026-12-23 변경, #61). compute apply 직후에는 compute 항목이 없고 apply 전인 다른 그룹의 승인된 항목만 남았는지 확인합니다. 모든 그룹을 apply한 뒤에는 "No changes"를 확인합니다 | apply 전: plan 로그의 대상 목록이 승인된 항목과 일치하고 `0 to destroy`. compute apply 직후: compute 항목 없음, 남은 항목은 승인된 것뿐이고 `0 to destroy`. 모든 그룹 apply 후: plan 로그의 "No changes" |
 | OPS-02-02 | "평시 모델 실측 검증 완료"로 Import_Log에 기록 | import-log.md에 표기·시점 존재 |
 
 ## OPS-03 2027-01 앱 릴리스 월 동결 절차

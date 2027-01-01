@@ -139,7 +139,7 @@ Terraform 이전을 시작하기 전에 끝낸 작업입니다. 2026-12-28에 9�
 
 - **8개 파트(OBS·NET·IAM·STO·CMP·RDB·CDN·DEP)는 Phase 2 1차 시작 시 동시에 배정·착수합니다.** 순서 열은 착수 순서가 아니라 머지·apply 순서입니다.
 - 1~3(Phase 2 1차)은 서로 선행 관계가 없어 바로 import까지 진행합니다. IAM만 IAM-01(전용 Role 신설 후 재조사)을 먼저 끝냅니다.
-- 4~8(Phase 2 2차) 파트는 착수 직후 재조사·명세서 확인·모듈 초안(로컬 `generate-config-out`)·앞 그룹에 필요한 output 요청까지 진행하고, 선행 그룹이 `dev`에 머지되면 plan 맞추기와 PR을 진행합니다. 그룹 간 값은 output으로만 받으므로 선행 그룹 머지 전에는 plan "No changes"를 맞출 수 없습니다.
+- 4~8(Phase 2 2차) 파트는 착수 직후 재조사·명세서 확인·모듈 초안(로컬 `generate-config-out`)·앞 그룹에 필요한 output 요청까지 진행하고, 선행 그룹이 `main`에 머지되면 plan 맞추기와 PR을 진행합니다. 그룹 간 값은 output으로만 받으므로 선행 그룹 머지 전에는 plan "No changes"를 맞출 수 없습니다.
 - 인원이 8명보다 적으면 선행 관계로 이어진 파트를 한 사람에게 묶습니다(예: CMP+DEP, NET+RDB).
 - 2026-10-02 확정. 참여 인원 5명, 묶음 OBS+STO, NET+CDN(정), RDB+CDN(부), IAM+DEP, CMP 단독. 담당자 이름은 노션 배정 문서에 둡니다.
 - EC2 인스턴스 프로파일은 IAM 그룹이 관리하고 컴퓨팅 그룹은 참조만 합니다.

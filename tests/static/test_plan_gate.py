@@ -93,7 +93,7 @@ def test_G4_reason_explains_missing_config():
     change = rc("aws_security_group", ["delete"])
     change["action_reason"] = "delete_because_no_resource_config"
     (v,) = plan_gate.evaluate(plan(change))
-    assert "dev 최신" in v.reason
+    assert "main 최신" in v.reason
 
 
 @pytest.mark.parametrize("actions", [["forget"], ["no-op"], ["update"], ["create"], ["read"]])

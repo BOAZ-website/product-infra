@@ -40,9 +40,9 @@
 | 착수 선언 | 그룹 담당 | `import-log.md` 상태 `작업 중`(import-log.md만 고치는 PR), 브랜치 생성 | import-log 행 |
 | 재조사 | 그룹 담당 | 그 그룹 자원만 AWS CLI 읽기 명령으로 다시 조사(부록 A-4), 새 그룹 값 키 요청 | `inventory.md` 갱신 |
 | 코드 작성·plan | 그룹 담당 | 모듈·import 블록 작성, 로컬 plan에서 차이 0건 | 그룹 파일 |
-| PR·리뷰 | 그룹 담당·리뷰어 | PR CI plan 코멘트 확인, 5절 체크리스트 확인, 리뷰어에게 리뷰 요청 | 승인 1명, `Apply Ready` 통과(`dev` 룰셋이 강제합니다. `operations.md` 1절) |
-| 머지·apply | 관리자 | `apply 중` 기록 → 머지 → `dev`에서 `scripts/apply-group.sh` 실행(plan → 로컬 게이트 → apply → No changes 확인 → 이슈 코멘트) | state 등록 |
-| 최종 확인·기록 | 관리자·그룹 담당 | `dev`에서 plan "No changes", import-log `완료`(import-log.md만 고치는 PR) | import-log 행 |
+| PR·리뷰 | 그룹 담당·리뷰어 | PR CI plan 코멘트 확인, 5절 체크리스트 확인, 리뷰어에게 리뷰 요청 | 승인 1명, `Apply Ready` 통과(`main` 룰셋이 강제합니다. `operations.md` 1절) |
+| 머지·apply | 관리자 | `apply 중` 기록 → 머지 → `main`에서 `scripts/apply-group.sh` 실행(plan → 로컬 게이트 → apply → No changes 확인 → 이슈 코멘트) | state 등록 |
+| 최종 확인·기록 | 관리자·그룹 담당 | `main`에서 plan "No changes", import-log `완료`(import-log.md만 고치는 PR) | import-log 행 |
 
 - 착수 조건: 재조사·모듈 초안·로컬 plan은 Phase 2 1차 시작 때 8개 파트 모두 시작합니다(`docs/wbs/01-schedule.md`)
 - 머지·apply 조건: STA-07 안전 게이트가 PR CI에서 동작해야 합니다. PR에 "Terraform Plan (envs/prod)" 코멘트와 게이트 결과가 붙으면 동작 중입니다
@@ -624,14 +624,14 @@ state 파일이 하나라서 한 번에 한 그룹만 apply합니다. apply는 �
 - 머지·apply 순서(관리자)
   1. `import-log.md`에 `apply 중` 기록
   2. PR 머지
-  3. `dev` 최신 커밋에서 `plan -out=plan.bin`
+  3. `main` 최신 커밋에서 `plan -out=plan.bin`
   4. 그 plan 파일로 로컬 게이트 실행(부록 A-1). 통과한 경우만 진행
   5. 같은 plan 파일로 apply
   6. 같은 커밋에서 다시 plan해 "No changes" 확인
   7. apply 결과 요약을 그룹 이슈와 apply한 PR에 코멘트로 남깁니다
   8. 이어서 apply할 그룹이 없으면 state를 맞추고 `LAST_APPLIED_SHA`를 갱신합니다(`docs/guides/operations.md` 4절 "state 맞추기", "기준 커밋 갱신")
   - 3~7단계는 반드시 `scripts/apply-group.sh <그룹> <이슈 번호>`로 실행합니다(부록 A-1). `terraform apply`를 직접 실행하지 않습니다(8단계의 `-refresh-only` 적용은 예외). 직접 실행하면 로컬 게이트·다른 그룹 자원 검사·No changes 확인·이슈 기록을 건너뛸 수 있기 때문입니다
-- 머지 뒤 `dev`에서 apply하는 이유: 브랜치에서 apply하고 나중에 머지하면, 그 사이 다른 그룹의 plan에 이 그룹 자원이 코드에 없어 삭제로 나옵니다
+- 머지 뒤 `main`에서 apply하는 이유: 브랜치에서 apply하고 나중에 머지하면, 그 사이 다른 그룹의 plan에 이 그룹 자원이 코드에 없어 삭제로 나옵니다
 - 로컬 게이트가 필수인 이유: PR CI의 게이트는 관리자가 실제로 apply하는 plan 파일을 검사하지 않습니다
 - 안전 게이트(`scripts/plan_gate.py`)가 차단하는 것
 
@@ -643,11 +643,11 @@ state 파일이 하나라서 한 번에 한 그룹만 apply합니다. apply는 �
 | G4 | Phase 2 동안 보호 자원 밖을 포함한 모든 자원의 삭제·교체 |
 | G5 | 원본 주소가 미확정인 CloudFront 배포 생성·변경(ALB 생성과 api 원본 전환을 한 plan에 넣은 경우 등) |
 
-- 게이트는 신규 생성(create)·설정 변경(update)·import·`removed` 블록(forget)은 통과시킵니다. "그 그룹의 import와 승인된 변경만 있는지"는 사람이 plan 요약을 보고 확인합니다. 다른 그룹 자원의 변경이 하나라도 보이면 멈추고 `dev` 최신 상태부터 다시 확인합니다
+- 게이트는 신규 생성(create)·설정 변경(update)·import·`removed` 블록(forget)은 통과시킵니다. "그 그룹의 import와 승인된 변경만 있는지"는 사람이 plan 요약을 보고 확인합니다. 다른 그룹 자원의 변경이 하나라도 보이면 멈추고 `main` 최신 상태부터 다시 확인합니다
 - apply 대기가 겹치면 2026-12-07 시즌 동결 전 마감이 걸린 두 순서를 먼저 apply합니다(decisions.md): ① STO-01 → CDN-02 1단계 → CDN-03(관리자 페이지 오픈), ② IAM-02 → CMP-01 → CMP-02(시즌 전환). 2026-12-23부터 CDN-02는 단계를 나누지 않고 CMP-02 apply 뒤에 한 번에 apply합니다(decisions.md "CDN-02 진행 단위"). 나머지(OBS·NET·IAM-03·RDB·DEP 등)는 그 사이에 apply합니다
 - `apply 중`인 동안 다른 PR은 머지하지 않습니다
 - apply가 일부 자원만 반영하고 실패하면 원인을 고친 뒤 같은 스크립트를 다시 실행합니다. 이미 반영된 자원은 plan에서 빠져 건수가 줄어드므로, 건수 대신 남은 항목이 모두 처음 승인된 import·변경에 들어 있고 새로 생긴 생성·교체·삭제가 없는지 확인합니다. 실패 시각과 남은 건수를 `import-log.md`에 적고 3절 8단계 "No changes."로 마무리합니다
-- `Apply Ready` 통과는 `dev` 룰셋이 강제합니다(`operations.md` 1절). `apply 중` 동안 머지 금지는 GitHub가 강제하지 않으며 사람이 지키는 규칙입니다
+- `Apply Ready` 통과는 `main` 룰셋이 강제합니다(`operations.md` 1절). `apply 중` 동안 머지 금지는 GitHub가 강제하지 않으며 사람이 지키는 규칙입니다
 - 기다리는 사람은 plan만 실행하며 코드를 맞춥니다. plan도 state 잠금을 잡으므로 `-lock-timeout=5m`을 붙입니다. `-lock=false`는 쓰지 않습니다
 - 잠금이 오래 풀리지 않으면 잠금을 잡은 사람에게 먼저 확인합니다. 강제 해제·state 복구의 운영 기준은 `operations.md`(5·6절)이며, 아래는 import 작업 중 요약입니다
   1. 오류 메시지의 Lock ID·Who·Created 확인
@@ -683,14 +683,14 @@ state 파일이 하나라서 한 번에 한 그룹만 apply합니다. apply는 �
 
 | 단계 | 할 일 | 완료 확인 방법 |
 | --- | --- | --- |
-| 1. 착수 선언 | `import-log.md`에 상태 `작업 중`, 담당 역할, 시작 시각을 적어 import-log.md만 고치는 PR로 올립니다. 브랜치 `feat/import-<그룹>`을 `dev`에서 만듭니다 | import-log.md 해당 행 갱신 |
+| 1. 착수 선언 | `import-log.md`에 상태 `작업 중`, 담당 역할, 시작 시각을 적어 import-log.md만 고치는 PR로 올립니다. 브랜치 `feat/import-<그룹>`을 `main`에서 만듭니다 | import-log.md 해당 행 갱신 |
 | 2. 직전 재조사 | 그 그룹 자원만 AWS CLI 읽기 명령으로 다시 조사해(부록 A-4) `inventory.md` 갱신. 시크릿 값은 조회하지 않습니다. 새 그룹 값 키가 필요하면 이 단계 끝에 1-1절 3번 절차로 요청하고, 관리자가 파라미터를 갱신하기 전에는 3단계로 넘어가지 않습니다 | inventory 갱신 시각이 착수 이후 |
 | 3. 코드 작성 | `-generate-config-out`으로 초안을 만들고(부록 A-2), 1-1절 규칙대로 ID·ARN·IP를 바꿔 `modules/<그룹>/`로 옮깁니다. import 블록의 `to`를 `module.<그룹>.<자원>`으로 바꿉니다. `generated.tf`는 삭제. obs는 import 없이 명세대로 새 자원을 작성합니다 | `validate` 통과, `.tf`에 자원 ID·IP 없음 |
 | 4. 보호 설정 | 보호 대상 자원에 `prevent_destroy` 추가. 재생성을 일으키는 속성은 실제 값과 똑같이 맞춥니다 | 코드에 `prevent_destroy` 존재 |
-| 5. plan 맞추기 | `git merge origin/dev`로 최신 `dev`를 반영한 뒤 로컬 plan(부록 A-1). 차이가 0이 될 때까지 코드 수정. 삭제·교체가 나오면 즉시 멈춥니다(4절) | import만 있고 변경·교체·삭제 0건(예외는 아래) |
-| 6. PR | base `dev`, 제목 `[Feat] network 그룹 import` 형식, PR 템플릿 작성. plan 결과는 PR CI 요약 코멘트로 대체하고 plan 원문은 붙이지 않습니다. 요청한 그룹 값 키가 모두 갱신됐는지 확인하고 PR 본문에 키 이름만 적습니다. 리뷰어 1명 이상에게 리뷰를 요청합니다 | 승인 1명, `Apply Ready` 통과 |
+| 5. plan 맞추기 | `git merge origin/main`으로 최신 `main`을 반영한 뒤 로컬 plan(부록 A-1). 차이가 0이 될 때까지 코드 수정. 삭제·교체가 나오면 즉시 멈춥니다(4절) | import만 있고 변경·교체·삭제 0건(예외는 아래) |
+| 6. PR | base `main`, 제목 `[Feat] network 그룹 import` 형식, PR 템플릿 작성. plan 결과는 PR CI 요약 코멘트로 대체하고 plan 원문은 붙이지 않습니다. 요청한 그룹 값 키가 모두 갱신됐는지 확인하고 PR 본문에 키 이름만 적습니다. 리뷰어 1명 이상에게 리뷰를 요청합니다 | 승인 1명, `Apply Ready` 통과 |
 | 7. 머지·apply | 이슈 코멘트로 관리자에게 apply 요청. 관리자가 2절 순서로 머지 뒤 `scripts/apply-group.sh`로 apply | 로컬 게이트 통과, apply 결과가 5단계 기준과 같습니다 |
-| 8. 최종 확인 | `dev` 같은 커밋에서 다시 plan | 출력에 "No changes." |
+| 8. 최종 확인 | `main` 같은 커밋에서 다시 plan | 출력에 "No changes." |
 | 9. 기록 | `import-log.md`에 대상 자원, plan 결과 문구, 남은 차이, 관리 제외 항목과 사유 기록. 상태 `완료`(import-log.md만 고치는 PR) | import-log.md 해당 행 갱신 |
 
 - 완료 기준 예외(5·7단계)
@@ -701,9 +701,9 @@ state 파일이 하나라서 한 번에 한 그룹만 apply합니다. apply는 �
   - CDN-03-01(WAF 규칙)은 추가하지 않기로 결정했습니다(decisions.md "관리자 로그인 API용 WAF 규칙(CDN-03-01)"). WebACL은 참조만 하므로 plan에 나오지 않습니다
   - 모든 경우에 apply 뒤 8단계 "No changes."는 같게 적용합니다
 - 로컬 plan과 PR CI plan의 차이
-  - PR CI는 PR 브랜치를 그 시점 `dev`에 합친 결과(`refs/pull/<번호>/merge`)로 plan합니다. 코멘트의 "커밋 xxx"는 브랜치 최신 커밋이지만 plan 대상은 합친 결과입니다
-  - 로컬 plan은 현재 브랜치 그대로 plan합니다. 브랜치가 오래되면 그 사이 apply된 다른 그룹 자원이 삭제로 나옵니다. 5단계에서 `dev`를 먼저 합쳐 이를 막습니다
-  - `dev`가 바뀐 뒤 CI plan을 다시 보려면 Actions에서 workflow를 다시 실행합니다
+  - PR CI는 PR 브랜치를 그 시점 `main`에 합친 결과(`refs/pull/<번호>/merge`)로 plan합니다. 코멘트의 "커밋 xxx"는 브랜치 최신 커밋이지만 plan 대상은 합친 결과입니다
+  - 로컬 plan은 현재 브랜치 그대로 plan합니다. 브랜치가 오래되면 그 사이 apply된 다른 그룹 자원이 삭제로 나옵니다. 5단계에서 `main`을 먼저 합쳐 이를 막습니다
+  - `main`이 바뀐 뒤 CI plan을 다시 보려면 Actions에서 workflow를 다시 실행합니다
 - PR CI 작업과 실패 시 할 일
 
 | 작업 | 실패 시 할 일 |
@@ -722,7 +722,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply합니다. apply는 �
 
 - plan에 어떤 자원이든 삭제(delete)·교체(replace)가 나온 경우. 보호 자원이 아니어도 Phase 2 동안은 G4로 차단됩니다
 - 안전 게이트가 PR CI나 로컬에서 실패한 경우
-- 로컬 plan에 다른 그룹 자원의 변경이 나온 경우(`dev`를 합친 뒤에도 남을 때)
+- 로컬 plan에 다른 그룹 자원의 변경이 나온 경우(`main`을 합친 뒤에도 남을 때)
 - plan 출력에 비밀번호·시크릿 값이 보이는 경우. 출력을 어디에도 붙이지 않습니다
 - 시크릿을 조회해야만 진행되는 경우
 - 조사로 확정되지 않은 식별자를 써야 하는 경우(추정값 사용 금지)
@@ -735,8 +735,8 @@ state 파일이 하나라서 한 번에 한 그룹만 apply합니다. apply는 �
 리뷰어는 아래 항목을 모두 확인한 뒤 승인합니다
 
 - [ ] 수정 파일이 자기 그룹 파일(1절 표)과 `inventory.md`의 자기 그룹 부분뿐
-- [ ] 착수 기록(`import-log.md` `작업 중`)이 `dev`에 있습니다. `완료` 기록은 apply 뒤 작은 PR로 올립니다
-- [ ] PR CI plan 요약에 변경·교체·삭제가 0건(obs는 create만, CDN-02는 3절 예외의 update 2건만, RDB-01은 3절 예외의 인스턴스 update 1건만, CDN-03은 명세의 update와 관리자 SPA 함수 create 1건만). 다른 그룹 자원이 나오지 않습니다(나오면 `dev` 변경 뒤 workflow 재실행 요청)
+- [ ] 착수 기록(`import-log.md` `작업 중`)이 `main`에 있습니다. `완료` 기록은 apply 뒤 작은 PR로 올립니다
+- [ ] PR CI plan 요약에 변경·교체·삭제가 0건(obs는 create만, CDN-02는 3절 예외의 update 2건만, RDB-01은 3절 예외의 인스턴스 update 1건만, CDN-03은 명세의 update와 관리자 SPA 함수 create 1건만). 다른 그룹 자원이 나오지 않습니다(나오면 `main` 변경 뒤 workflow 재실행 요청)
 - [ ] 보호 대상 자원에 `prevent_destroy`가 있습니다
 - [ ] 코드에 시크릿 값, 계정 ID, 개인 IP, 자원 ID(`vpc-`·`subnet-`·`sg-`·`sgr-`·`i-`·`ami-`·CloudFront 배포 ID·Route53 영역 ID 등)가 없습니다. 자원 이름·`for_each` 키에도 없습니다
 - [ ] PR 본문에 plan 원문이 붙어 있지 않습니다
@@ -753,7 +753,7 @@ state 파일이 하나라서 한 번에 한 그룹만 apply합니다. apply는 �
 
 ```bash
 export AWS_PROFILE=boaz
-git fetch origin +refs/heads/dev:refs/remotes/origin/dev && git merge --ff origin/dev   # 로컬 plan 전 최신 dev 반영(3절 5단계)
+git fetch origin +refs/heads/main:refs/remotes/origin/main && git merge --ff origin/main   # 로컬 plan 전 최신 main 반영(3절 5단계)
 
 # 최초 1회, module 블록을 추가·변경한 뒤에도 다시 실행
 terraform -chdir=envs/prod init -input=false -lockfile=readonly -backend-config=backend.hcl
@@ -774,7 +774,7 @@ rm -f /tmp/plan.json envs/prod/plan.bin
 apply는 이 스크립트로만 실행합니다. `terraform apply`를 직접 실행하지 않습니다(2절 8단계의 `-refresh-only` 적용은 예외)
 
 ```bash
-git fetch origin +refs/heads/dev:refs/remotes/origin/dev && git switch dev && git merge --ff-only origin/dev
+git fetch origin +refs/heads/main:refs/remotes/origin/main && git switch main && git merge --ff-only origin/main
 AWS_PROFILE=boaz scripts/apply-group.sh iam 51   # <그룹> <이슈 번호>
 ```
 
@@ -784,9 +784,9 @@ AWS_PROFILE=boaz scripts/apply-group.sh iam 51   # <그룹> <이슈 번호>
 ALLOW_FROZEN_GROUP=1 AWS_PROFILE=boaz scripts/apply-group.sh cdn 62   # 동결 그룹, 동결 기간 사용 금지
 ```
 
-- 순서: `dev` 최신 커밋 확인 → `-target=module.<그룹>` plan 파일 생성 → 로컬 게이트 → 요약 출력 → `yes` 입력 → 같은 plan 파일로 apply → 다시 plan해 "No changes" 확인 → 요약을 그룹 이슈와 apply한 PR(`dev` 최신 커밋을 머지한 PR, 직접 push면 건너뜁니다)에 코멘트
-- 멈추는 경우: `dev`가 아니거나 `origin/dev`와 다름, 작업 트리에 변경 있음, 게이트 위반, plan에 다른 그룹 자원 있음, `yes` 외 입력, apply 뒤 plan에 변경 남음
-- `-target`을 쓰는 이유: `dev`에 apply 전 그룹이 둘 이상 머지된 경우에도 한 번에 한 그룹만 apply하기 위함입니다
+- 순서: `main` 최신 커밋 확인 → `-target=module.<그룹>` plan 파일 생성 → 로컬 게이트 → 요약 출력 → `yes` 입력 → 같은 plan 파일로 apply → 다시 plan해 "No changes" 확인 → 요약을 그룹 이슈와 apply한 PR(`main` 최신 커밋을 머지한 PR, 직접 push면 건너뜁니다)에 코멘트
+- 멈추는 경우: `main`이 아니거나 `origin/main`과 다름, 작업 트리에 변경 있음, 게이트 위반, plan에 다른 그룹 자원 있음, `yes` 외 입력, apply 뒤 plan에 변경 남음
+- `-target`을 쓰는 이유: `main`에 apply 전 그룹이 둘 이상 머지된 경우에도 한 번에 한 그룹만 apply하기 위함입니다
 - plan 파일·JSON은 임시 폴더에 두고 끝나면 지웁니다. 이슈 코멘트는 PR CI 코멘트와 같은 요약(주소·개수만, 값 없음)
 
 ### A-2. 코드 초안 생성(`-generate-config-out`)
@@ -874,8 +874,8 @@ HYPOTHESIS_PROFILE=ci ~/.venvs/boaz-infra/bin/python -m pytest
 | 질문 | 답 |
 | --- | --- |
 | apply·그룹 값 갱신·잠금 해제는 어디에 요청하나 | 해당 티켓의 GitHub 이슈 코멘트로 관리자(Admin 그룹 운영진)에게 요청합니다 |
-| 로컬 plan에는 다른 그룹 삭제가 나오는데 CI plan은 깨끗합니다 | 브랜치가 오래된 것입니다. `git merge origin/dev` 후 다시 plan합니다(3절) |
-| CI plan에만 다른 그룹 자원이 나옵니다 | `dev`에 다른 그룹 머지가 들어온 뒤 apply 전일 수 있습니다. 관리자에게 확인하고 workflow를 다시 실행합니다 |
+| 로컬 plan에는 다른 그룹 삭제가 나오는데 CI plan은 깨끗합니다 | 브랜치가 오래된 것입니다. `git merge origin/main` 후 다시 plan합니다(3절) |
+| CI plan에만 다른 그룹 자원이 나옵니다 | `main`에 다른 그룹 머지가 들어온 뒤 apply 전일 수 있습니다. 관리자에게 확인하고 workflow를 다시 실행합니다 |
 | CI plan에만 obs Lambda 2개(`discord_notify`·`health_check`)가 `update (environment)`로 나옵니다 | 권한 때문에 생기는 거짓 차이입니다. CI plan 역할은 `kms:Decrypt`가 거부돼(`bootstrap/ci_plan_role.tf`) KMS로 암호화된 Lambda 환경 변수를 읽지 못하고 빈 값으로 봅니다. 관리자 로컬 plan에서는 변경이 없으므로 apply 대상이 아닙니다. 다른 속성이 함께 나오면 실제 변경이므로 확인합니다(2026-12-07, #181) |
 | plan이 "Unsupported attribute"로 멈춥니다 | 키 이름 오타를 먼저 확인합니다. 오타가 없으면 그룹 값 파라미터에 키가 없는 것이므로 1-1절 3번 절차로 요청합니다(요청 시점은 3절 2단계 직후) |
 | init이 잠금 파일 때문에 실패합니다 | 새 provider가 필요한 경우입니다. STA 담당에게 잠금 파일 갱신을 요청합니다(1-0-1절) |

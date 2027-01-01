@@ -29,7 +29,7 @@ backend 행은 backend `main`의 `.github/workflows/cd.yml`(job `deploy`)이 기
 - 비교하는 것: 앱, 배포 그룹, 번들 버킷(`s3://` 업로드와 `--s3-location` 모두), 배포 역할 이름, ARN의 계정 ID(secret이 있을 때)
 - 비교하지 않는 것: frontend·frontend_recruiting_admin workflow, 배포 방식, AWS 실제 자원, Terraform state와 output
 - `modules/` 안의 이름은 읽지 않습니다. `modules/iam/main.tf`와 `envs/prod/iam.tf`의 역할 이름이 서로 달라도 이 검사는 잡지 못합니다.
-- 실행 시점: `dev`·`main` 대상 PR, 매주 월요일 10:00 KST, 수동 실행
+- 실행 시점: `main` 대상 PR, 매주 월요일 10:00 KST, 수동 실행
 - 필수 검사(`Apply Ready`)에 포함되지 않고 workflow에 실패 알림 단계도 없습니다. PR 검사 목록이나 Actions 화면에서 확인합니다.
 
 `tests/static/test_deploy_contract.py`는 `envs/prod`의 이름 8개(admin 포함)가 테스트에 적은 기대값과 같은지 별도로 확인합니다.

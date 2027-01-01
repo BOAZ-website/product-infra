@@ -215,9 +215,9 @@ BOAZ 공식 홈페이지(`www.bigdataboaz.com`)와 API 서버의 운영 AWS 인�
 
 #### Acceptance Criteria
 
-1. **[Event-driven]** WHEN Infra_Repository에 `dev` 또는 `main` 대상 PR이 열리면, THE Infrastructure_CI SHALL 민감 정보 검사, gitleaks, `terraform fmt -check`, `validate`, `terraform test`, tflint, Python 테스트, plan을 실행하고 plan 요약을 PR 코멘트로 게시하며, 모두 성공하면 `Apply Ready`를 초록으로 표시하고 하나라도 실패하면 표시하지 않는다.
-2. **[Ubiquitous]** THE Infrastructure_CI SHALL `Apply Ready`를 필수 검사로 하는 plan 게이트 룰셋을 `dev`·`main`에 두고 우회 주체를 두지 않으며, 리뷰 룰셋(승인 1명, code owner)과 분리한다(결정 "룰셋 분리").
-3. **[Event-driven]** WHEN PR이 머지되어 운영에 apply하면, THE Import_Procedure SHALL 관리자(Admin 그룹)가 `dev` 최신 커밋에서 `scripts/apply-group.sh`로 plan → 로컬 Plan_Gate → 요약 확인 → 같은 plan 파일 apply → 재plan "No changes" 확인 → 이슈·PR 코멘트 순서로 실행하고, 한 번에 한 그룹만 `-target=module.<그룹>`으로 apply한다. 승인 전 직접 `terraform apply`는 실행하지 않는다.
+1. **[Event-driven]** WHEN Infra_Repository에 `main` 대상 PR이 열리면, THE Infrastructure_CI SHALL 민감 정보 검사, gitleaks, `terraform fmt -check`, `validate`, `terraform test`, tflint, Python 테스트, plan을 실행하고 plan 요약을 PR 코멘트로 게시하며, 모두 성공하면 `Apply Ready`를 초록으로 표시하고 하나라도 실패하면 표시하지 않는다.
+2. **[Ubiquitous]** THE Infrastructure_CI SHALL `Apply Ready`를 필수 검사로 하는 plan 게이트 룰셋을 `main`에 두고 우회 주체를 두지 않으며, 리뷰 룰셋(승인 1명, code owner)과 분리한다(결정 "룰셋 분리").
+3. **[Event-driven]** WHEN PR이 머지되어 운영에 apply하면, THE Import_Procedure SHALL 관리자(Admin 그룹)가 `main` 최신 커밋에서 `scripts/apply-group.sh`로 plan → 로컬 Plan_Gate → 요약 확인 → 같은 plan 파일 apply → 재plan "No changes" 확인 → 이슈·PR 코멘트 순서로 실행하고, 한 번에 한 그룹만 `-target=module.<그룹>`으로 apply한다. 승인 전 직접 `terraform apply`는 실행하지 않는다.
 4. **[Event-driven]** WHEN STA-11이 구현되면, THE Infrastructure_CI SHALL GitHub Environment protection의 수동 승인 게이트가 성공한 뒤에만 apply workflow를 실행하고 승인 전 apply를 실행하지 않는다. 승인자 결정이 확정되기 전에는 이 workflow를 활성화하지 않는다.
 5. **[Ubiquitous]** THE Infrastructure_CI SHALL AWS OIDC를 사용하고 장기 액세스 키를 저장·참조하지 않으며 workflow에 `id-token: write` 권한을 명시한다. 읽기 전용 plan 역할의 신뢰 조건은 이 저장소의 `pull_request` 토큰으로, 쓰기 apply 역할의 신뢰 조건은 `production` environment 하나로 고정한다.
 6. **[Ubiquitous]** THE Infrastructure_CI SHALL plan 전용 읽기 롤(`bootstrap/ci_plan_role.tf`)과 apply 전용 쓰기 롤을 분리하고 각 롤의 사용 workflow와 권한 범위를 문서화한다. 롤 ARN은 `docs/records/` 밖에 적지 않는다.
@@ -417,7 +417,7 @@ required_checks = {alb, target_health, cloudfront_origin, rds_multi_az, api_heal
 2. [확정] EC2-A Elastic IP는 이미 연결된 것을 import하고 `prevent_destroy`를 적용한다.
 3. [확정] EC2-B 상태 제어는 `aws_ec2_instance_state`이며 ASG 전환은 하지 않는다.
 4. [확정] 앱 시크릿 비밀값 8개는 모두 SecureString이다. `DB_URL`·`DB_USERNAME`은 2026-11-08 전환을 마쳤다.
-5. [확정] Infra_Repository 브랜치 전략은 `dev → main`이다.
+5. [확정] Infra_Repository 브랜치 전략은 `main` 단일 브랜치다(2027-01-01, #386).
 6. [대기] apply용 GitHub Environment 보호 규칙과 승인자(2명 이상, 기한 2027-01-31).
 7. [대기] 배포 번들 S3 lifecycle의 보존 기간과 삭제 승인 기준.
 8. [확정] 모든 시즌 종료는 `api_origin = "ec2"` apply(origin 복귀) → `Deployed` 확인 → `season_capacity = "off"` apply(ALB 제거)의 2단계 절차를 운영 표준으로 적용한다. 시즌 시작은 EC2-B 재배포 성공 뒤에만 `season_capacity = "on"`을 적용한다.

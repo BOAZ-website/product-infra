@@ -2,7 +2,7 @@ name: Terraform Drift Check
 
 # 운영 drift 감지 CI (STA-12, docs/wbs/11-sta.md, docs/guides/operations.md 4절).
 # - 주기: 주 1회(월요일 09:00 KST = 00:00 UTC) + 시즌 시작 전·종료 후 수동 실행(workflow_dispatch)
-# - 기준 커밋: 마지막 운영 apply 커밋(입력 apply_ref > 저장소 변수 vars.LAST_APPLIED_SHA). 둘 다 없거나 dev 이력 밖이면 실패
+# - 기준 커밋: 마지막 운영 apply 커밋(입력 apply_ref > 저장소 변수 vars.LAST_APPLIED_SHA). 둘 다 없거나 main 이력 밖이면 실패
 # - 판정: terraform plan -refresh-only -detailed-exitcode (0=변경 없음, 2=차이 있음, 1=점검 실패). 2여도 state에 없던 output만 추가되면 drift로 보지 않음
 # - 공개 저장소 규칙: plan 원문·JSON은 출력·업로드하지 않고 scripts/plan_summary.py 마스킹 요약만 이슈에 기록함
 # - plan 잡과 같은 읽기 전용 OIDC 역할을 쓰고, concurrency 그룹은 따로 둠(terraform-drift-envs-prod)
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       apply_ref:
-        description: "마지막 운영 apply 커밋 SHA(40자리, dev 이력 안. 비우면 vars.LAST_APPLIED_SHA)"
+        description: "마지막 운영 apply 커밋 SHA(40자리, main 이력 안. 비우면 vars.LAST_APPLIED_SHA)"
         required: false
         type: string
 
@@ -43,11 +43,11 @@ jobs:
       STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
       ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
     steps:
-      # 기준 커밋은 dev에 머지된 커밋만 허용함. 미머지 브랜치 코드가 운영 state 읽기 권한으로 실행되지 않게 함
-      - name: Checkout (dev 이력)
+      # 기준 커밋은 main에 머지된 커밋만 허용함. 미머지 브랜치 코드가 운영 state 읽기 권한으로 실행되지 않게 함
+      - name: Checkout (main 이력)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: dev
+          ref: main
           fetch-depth: 0
           persist-credentials: false
 
@@ -58,8 +58,8 @@ jobs:
           VAR_REF: ${{ vars.LAST_APPLIED_SHA }}
         run: |
           set -euo pipefail
-          if [ "${GITHUB_REF}" != "refs/heads/dev" ]; then
-            echo "::error::drift 점검은 dev 기준으로만 실행함(현재 ${GITHUB_REF_NAME})."
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::drift 점검은 main 기준으로만 실행함(현재 ${GITHUB_REF_NAME})."
             exit 1
           fi
           if [ -n "${INPUT_REF}" ]; then
@@ -77,12 +77,12 @@ jobs:
             echo "::error::기준 커밋은 40자리 SHA여야 함(${source})."
             exit 1
           fi
-          # PR 중간 커밋은 검토 없이 되돌려졌을 수 있으므로 dev에 직접 놓인 커밋(first-parent)만 허용함
-          if [ "$(git rev-list --first-parent origin/dev | grep -cxF "${target}")" != "1" ]; then
-            echo "::error::기준 커밋이 dev의 머지 커밋이 아님(${source}). 머지되지 않은 코드와 PR 중간 커밋은 점검에 쓰지 않음."
+          # PR 중간 커밋은 검토 없이 되돌려졌을 수 있으므로 main에 직접 놓인 커밋(first-parent)만 허용함
+          if [ "$(git rev-list --first-parent origin/main | grep -cxF "${target}")" != "1" ]; then
+            echo "::error::기준 커밋이 main의 머지 커밋이 아님(${source}). 머지되지 않은 코드와 PR 중간 커밋은 점검에 쓰지 않음."
             exit 1
           fi
-          # 요약·마스킹 도구는 dev 최신 버전을 보존해 씀. 기준 커밋이 오래되면 그 커밋의 plan_summary.py에 drift 명령이 없을 수 있음.
+          # 요약·마스킹 도구는 main 최신 버전을 보존해 씀. 기준 커밋이 오래되면 그 커밋의 plan_summary.py에 drift 명령이 없을 수 있음.
           # Terraform 구성만 기준 커밋을 씀
           mkdir -p "${RUNNER_TEMP}/reporter"
           cp scripts/plan_summary.py "${RUNNER_TEMP}/reporter/plan_summary.py"

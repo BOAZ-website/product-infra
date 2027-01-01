@@ -18,37 +18,47 @@
 
 | 룰셋 | 대상 | 내용 | 우회 |
 | --- | --- | --- | --- |
-| dev 리뷰 | dev | PR 필수, 승인 1명, 새 커밋 시 승인 무효화, code owner 리뷰, 대화 해결, merge commit만, 필수 검사 `repo-rule-keeper`, 강제 push·삭제 금지 | 없음 |
-| main 리뷰 | main | 위와 같습니다. 단, code owner 리뷰는 요구하지 않습니다. 필수 검사 `repo-rule-keeper (main)` | 없음 |
-| dev plan 게이트 | dev | 필수 검사 `Apply Ready`(출처 GitHub Actions), strict(최신 브랜치 요구) 켬, code owner 리뷰 필수(승인 수 0, code owner만), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
-| main plan 게이트 | main | 필수 검사 `Apply Ready`, strict 끔(apply 직전 재plan·게이트가 대신합니다), code owner 리뷰 요구 없음(장애 hotfix를 봇이 승인할 수 있게 하기 위해서입니다. engineering-playbook 결정 0036), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
+| main 리뷰 | main | PR 필수, 승인 1명, 새 커밋 시 승인 무효화, code owner 리뷰, 대화 해결, merge commit만, 필수 검사 `repo-rule-keeper`, 강제 push·삭제 금지 | 없음 |
+| main plan 게이트 | main | 필수 검사 `Apply Ready`(출처 GitHub Actions), strict(최신 브랜치 요구) 켬, code owner 리뷰 필수(승인 수 0, code owner만), 강제 push·삭제 금지 | 없음(`master`·조직 Owner 포함) |
 
 - 동작: `master`를 포함한 모든 팀원은 승인 1명 + `Apply Ready` 통과가 필요합니다. CI 장애로 `Apply Ready`가 돌지 못하면 누구도 머지할 수 없습니다
 
-- `Apply Ready`는 `ci.yml`의 `apply-ready` 잡. `pull_request`(base dev·main)에서만 실행되고, sensitive·gitleaks·fmt·validate·tflint·python-tests·plan이 모두 성공해야 통과합니다. plan 잡의 안전 게이트가 보호 자원(RDS, S3, CloudFront) 삭제·교체를 막습니다. `terraform apply`는 실행하지 않으며 apply는 관리자가 따로 실행합니다
+- `Apply Ready`는 `ci.yml`의 `apply-ready` 잡. `pull_request`(base `main`)에서만 실행되고, sensitive·gitleaks·fmt·validate·tflint·python-tests·plan이 모두 성공해야 통과합니다. plan 잡의 안전 게이트가 보호 자원(RDS, S3, CloudFront) 삭제·교체를 막습니다. `terraform apply`는 실행하지 않으며 apply는 관리자가 따로 실행합니다
 - `ci.yml`에서 `Apply Ready`를 조건부로 건너뛰게 바꾸지 않습니다(건너뛴 필수 검사는 통과로 처리됩니다)
 - 승인 수는 0명에서 1명으로 늘었습니다
 - 룰셋을 켜고 클래식 보호를 지우기 전 확인할 3가지
   1. plan 게이트 룰셋 우회 주체 없음
   2. `Apply Ready` 미통과 PR은 `master`도 머지 불가
-  3. strict는 dev에만 걸려 있습니다
-- 게이트 변경 운영 규칙(2026-11-29 범위 확대): `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있습니다. Terraform 코드(`data "external"`은 plan 때 임의 프로그램을 실행할 수 있고 같은 잡에서 게이트 스크립트를 덮어쓸 수 있습니다), `scripts/` 새 파일(모듈 이름 가로채기), `tests/`·`pyproject.toml`·`pytest.ini`·`.gitleaks.toml`·`.tflint.hcl`·lock 파일 변경으로도 `Apply Ready`를 무력화할 수 있습니다. 따라서 code owner 범위는 문서를 뺀 모든 파일입니다. CODEOWNERS는 `*`가 현 기수 엔지니어 팀(26&27기 `2nd-infra`, 27&28기 `3rd-engineer`, 28&29기 `4th-engineer`), `/docs/`·`*.md`는 code owner 없음, `/.github/`는 md 포함 다시 보호합니다. 예외로 `/.githooks/commit-msg`와 `/.github/PULL_REQUEST_TEMPLATE.md`는 게이트와 관계없는 하네스 파일이라 code owner가 없습니다(engineering-playbook 결정 0048). `dev` 룰셋의 code owner 리뷰 필수로 GitHub가 강제하므로 `dev` 대상 인프라 코드·설정 PR은 `master`도 엔지니어 팀 다른 구성원의 승인이 필요합니다. 작성자 본인 승인은 인정되지 않습니다. 머지 뒤 감사 로그를 확인해도 됩니다
+  3. strict는 `main`에 걸려 있습니다
+- 게이트 변경 운영 규칙(2026-11-29 범위 확대): `pull_request` 검사는 PR의 `ci.yml`·scripts로 실행되어 게이트를 약하게 고친 PR이 스스로 통과할 수 있습니다
+  - 무력화할 수 있는 변경: Terraform 코드(`data "external"`은 plan 때 임의 프로그램을 실행할 수 있고 같은 잡에서 게이트 스크립트를 덮어쓸 수 있습니다), `scripts/` 새 파일(모듈 이름 가로채기), `tests/`·`pyproject.toml`·`pytest.ini`·`.gitleaks.toml`·`.tflint.hcl`·lock 파일
+  - code owner 범위: 문서와 Terraform 코드(`*.tf`)를 뺀 모든 파일입니다. `/bootstrap/`과 `versions.tf`는 포함합니다
+  - Terraform 코드를 뺀 이유: 봇이 승인한 장애 hotfix를 머지할 수 있게 하기 위해서입니다(#388). 일반 PR은 승인 1명이 그대로 필요합니다
+  - 리뷰어 확인: 리뷰어는 `data "external"`처럼 plan 때 프로그램을 실행하는 코드가 있는지 확인합니다
+  - CODEOWNERS 설정: `*`가 현 기수 엔지니어 팀(26&27기 `2nd-infra`, 27&28기 `3rd-engineer`, 28&29기 `4th-engineer`), `*.tf`·`/docs/`·`*.md`는 code owner 없음, `/bootstrap/`·`versions.tf`·`/.github/`(md 포함)는 다시 보호합니다
+  - 하네스 파일 예외: `/.githooks/commit-msg`와 `/.github/PULL_REQUEST_TEMPLATE.md`는 게이트와 관계없는 하네스 파일이라 code owner가 없습니다(engineering-playbook 결정 0048)
+  - 강제 방법: `main` 룰셋의 code owner 리뷰 필수로 GitHub가 강제하므로 code owner가 있는 파일을 고치는 PR은 `master`도 엔지니어 팀 다른 구성원의 승인이 필요합니다. 작성자 본인 승인은 인정되지 않습니다. 머지 뒤 감사 로그를 확인해도 됩니다
 - 기수 이관 필수 절차: CODEOWNERS의 엔지니어 팀 이름 전체를 새 기수 엔지니어 팀으로 바꿉니다(26&27기 `2nd-infra` → 27&28기 `3rd-engineer` → 28&29기 `4th-engineer` → 이후 번호 1씩 증가). `.github/CODEOWNERS`를 고치는 PR로 하며, 새 팀에 이 저장소 쓰기 권한을 먼저 줍니다(engineering-playbook `org/handover.md` "부여와 회수 절차" 5-1)
 - 비상 절차: 서비스운영팀장 부재 시 다른 Owner는 리뷰 룰셋만 잠시 고칠 수 있고 plan 게이트 룰셋은 고치지 않습니다
 - 후속 과제(시즌 뒤)
   - `plan_gate.py`가 잡지 못하는 in-place 위험(IAM 권한 확대, 보안 그룹 개방 등)의 보안 스캔·규칙 추가
-  - 게이트 검사를 기준 브랜치 코드로 실행하는 신뢰된 실행 경로로 옮겨 게이트 변경 PR이 스스로 통과하지 못하게 기술적으로 강제. 완료돼도 code owner 범위는 좁히지 않습니다(Terraform 코드는 plan과 apply 때 직접 실행되므로 코드 리뷰가 계속 필요합니다)
+  - 게이트 검사를 기준 브랜치 코드로 실행하는 신뢰된 실행 경로로 옮겨 게이트 변경 PR이 스스로 통과하지 못하게 기술적으로 강제. 완료돼도 code owner 범위는 더 좁히지 않습니다. Terraform 코드는 plan과 apply 때 직접 실행되므로 code owner가 아니어도 리뷰가 계속 필요합니다
   - plan 잡에서 `python3 -I` 사용 검토
 
 ## 2. hotfix 경로
 
 | 상황 | 처리 |
 | --- | --- |
-| hotfix(`hotfix/*` → `main`) | `Apply Ready` 통과 뒤 머지 → main을 dev로 역머지 → dev에서 apply(apply 직전 재plan·`plan_gate.py`, 저장 plan 적용) |
+| hotfix(`hotfix/*` → `main` `[Hotfix]` PR) | 일반 PR과 같은 경로입니다. `Apply Ready` 통과 뒤 머지 → `main`에서 apply(apply 직전 재plan·`plan_gate.py`, 저장 plan 적용). 승인 조건은 표 아래를 따릅니다 |
 | `Apply Ready`가 코드 문제로 실패 | 코드를 고칩니다 |
 | CI가 돌 수 없는 장애 | 우회하지 않습니다. CI를 고치거나 재실행합니다. 재실행은 PR의 실패한 실행을 Actions 화면에서 전체 다시 실행(Re-run all jobs)하거나 PR 이벤트를 다시 일으킵니다(빈 커밋 push 또는 PR 닫았다 다시 열기). `workflow_dispatch`는 `pull_request` 조건이 아니라 PR의 `Apply Ready`를 다시 만들지 못하며, 실패한 잡만 재실행하는 방식은 쓰지 않습니다. 복구 완료 기준은 대상 PR의 필수 검사 통과입니다. 급한 복구는 콘솔·런북으로 먼저 합니다. 이 경우 동결 기간에도 사후 PR 기한은 CI 복구 뒤 24시간입니다. 장애 이슈에 콘솔 변경 목록(자원, 변경 내용, 담당, 시각)을 바로 기록하고, 사후 PR이 머지되기 전에는 이슈를 닫지 않습니다. 이 예외는 이 행에만 정의하고 다른 문서는 여기를 참조합니다 |
 
-- apply 기준 브랜치는 dev(`scripts/apply-group.sh`). 머지 뒤 관리자가 dev에서 apply합니다
+- hotfix 승인
+  - 봇 승인: 열린 `[Hotfix]` 이슈 1개를 연결하고 `.tf`·`.md`만 고쳤으면 봇 승인만으로 머지할 수 있습니다(engineering-playbook 결정 0036)
+  - 엔지니어 팀 승인: `scripts/`·`tests/`·`.github/`·검사 설정과 `bootstrap/`·`versions.tf`·`.tfvars`를 고친 경우입니다
+  - 사후 리뷰는 복구 뒤 24시간 안에 합니다
+- apply 기준 브랜치는 `main`(`scripts/apply-group.sh`). 머지 뒤 관리자가 `main`에서 apply합니다
+- `main`에 머지하면 바로 apply합니다. apply하지 못하면 되돌리는 PR을 올립니다. 동결 기간에 머지한 PR은 예외이며 8절에 따라 동결 해제 뒤 apply합니다
 - 승인 후 apply workflow를 켠 뒤에는 `iam`·`obs`·`database`를 뺀 그룹을 workflow로 apply합니다. 실행 방법과 관리자가 직접 apply하는 예외는 `docs/wbs/11-sta.md` STA-11을 따릅니다
 - apply 직전 재plan과 `plan_gate.py`가 필수이며 저장한 plan만 적용합니다
 - 보호 자원 delete·replace가 plan에 나오면 승인 없이 apply하지 않습니다
@@ -60,12 +70,12 @@
 - 대상: 심각도 높음, 지원·접수 기능 중단, 또는 모집 기간에 지원서 제출·임시저장을 눈에 띄게 느리게 만드는 성능 저하(제출이 완료되더라도 포함합니다. 해당 여부는 PM이 판단하고, 응답 시간 수치 기준은 응답 시간 경보(#131)를 만든 뒤 시즌 뒤에 정합니다). 불명확하면 한 단계 높게 봅니다
 - 승인: PM 1명 + apply 권한자 1명(실행자와 다른 사람). 콘솔 선조치는 PM에게 알린 뒤 진행하고 승인은 사후 기록합니다. 미충족이면 동결 해제 뒤로 미루고 PR만 준비합니다
 - 경로 선택: 복구가 분 단위로 급하고 되돌릴 수 있으면 콘솔·런북 선조치, 아니면 코드 경로
-- 코드 경로: `hotfix/*` → main `[Hotfix]` PR → `Apply Ready` 통과 후 머지 → main을 dev로 역머지 → dev에서 apply(재plan·게이트 → 저장 plan 적용). apply 방법은 2절과 같습니다
+- 코드 경로: `hotfix/*` → main `[Hotfix]` PR → `Apply Ready` 통과 후 머지 → `main`에서 apply(재plan·게이트 → 저장 plan 적용). apply 방법은 2절과 같습니다
   - `iam`·`obs`·`database`를 뺀 그룹은 workflow를 `freeze_approval`(승인 기록 이슈·PR 번호)과 함께 실행합니다
-  - 나머지 그룹, STA-11에 적힌 관리자 apply 예외 변경(인스턴스 타입, 보안 그룹 연결 등), workflow를 켜기 전에는 dev·origin/dev 일치 상태에서 `apply-group.sh`를 씁니다
+  - 나머지 그룹, STA-11에 적힌 관리자 apply 예외 변경(인스턴스 타입, 보안 그룹 연결 등), workflow를 켜기 전에는 main·origin/main 일치 상태에서 `apply-group.sh`를 씁니다
   - `compute`, `cdn`, `database`는 동결 그룹이라 위 승인을 받은 hotfix에 한해 `allow_frozen_group`(로컬은 `ALLOW_FROZEN_GROUP=1`)도 켭니다
 - workflow의 `freeze_approval`은 숫자인지만 자동으로 검사합니다. environment 승인자는 승인하기 전에 그 이슈·PR을 열어 PM 1명과 실행자가 아닌 apply 권한자 1명의 승인이 있는지 확인하고 없으면 거부합니다
-- dev에 대기 중인 다른 변경: 재plan에서 hotfix 외 diff가 0인지 확인합니다. 0이 아니면 대기 변경을 dev에서 분리해 되돌립니다(PM 상의)
+- main에 대기 중인 다른 변경: 재plan에서 hotfix 외 diff가 0인지 확인합니다. 0이 아니면 대기 변경을 main에서 분리해 되돌립니다(PM 상의)
 - `-target`: 자원 하나만 고르는 `-target`은 원칙 금지입니다. workflow와 `apply-group.sh`가 항상 쓰는 그룹 단위 `-target=module.<그룹>`은 허용하는 예외입니다
   - 어느 경우든 대상·사유·승인자를 기록합니다
   - 사후 plan은 그 그룹만 보므로 직후 관리자가 `-target` 없는 전체 plan이 "No changes"인지 확인합니다
@@ -79,8 +89,8 @@
 ## 4. drift 점검 (B)
 
 - 주기: 주 1회(월요일) + 시즌 시작 전·종료 후 각 1회. STA-12의 "24시간마다"를 4인 팀 규모로 완화했습니다(`docs/wbs/11-sta.md` 반영)
-- 기준 고정: 마지막으로 운영에 apply한 커밋(apply 기록의 SHA)과 운영 변수·백엔드로 실행합니다. 작업 트리의 미배포 코드나 dev 대기 변경으로 실행하지 않습니다
-- drift 판정: `terraform plan -refresh-only -detailed-exitcode`로 원격 자원과 state의 차이만 봅니다(종료 코드 2 = 차이 있음). 종료 코드 2여도 `resource_drift`가 비어 있고, output이 그대로이거나 새로 추가되기만 했고, 검증 조건 실패가 없으면 drift로 세지 않습니다(data source가 있으면 변화가 없어도 종료 코드 2가 나옵니다). obs Lambda 2개(`discord_notify`·`health_check`)의 `environment`만 빈 값으로 나온 차이도 세지 않습니다. 점검 역할이 이 값을 읽지 못하므로 환경 변수 변경은 이 점검으로 알 수 없고, 관리자 로컬 plan으로 확인합니다. 운영 RDS(`module.database.aws_db_instance.main`)의 update에서 `latest_restorable_time`만 바뀌고 바뀐 값이 비어 있지 않은 차이도 세지 않습니다(RDS가 계속 올리는 값입니다). 값이 사라지거나 다른 속성·다른 RDS가 바뀌면 drift로 봅니다. output 값이 바뀌거나 삭제되면 drift로 봅니다(관리 밖 파라미터 추가처럼 data source로만 드러나는 변화가 있습니다). 미배포 구성 변경은 별도 기준으로 비교합니다: `origin/dev` 최신 커밋의 일반 plan을 따로 실행해 마지막 apply 커밋 이후 머지된 변경을 확인하고 drift로 세지 않습니다. 고정 커밋의 일반 plan으로 미배포 변경을 판단하지 않습니다(drift 되돌림이 섞일 수 있습니다)
+- 기준 고정: 마지막으로 운영에 apply한 커밋(apply 기록의 SHA)과 운영 변수·백엔드로 실행합니다. 작업 트리의 미배포 코드나 main 대기 변경으로 실행하지 않습니다
+- drift 판정: `terraform plan -refresh-only -detailed-exitcode`로 원격 자원과 state의 차이만 봅니다(종료 코드 2 = 차이 있음). 종료 코드 2여도 `resource_drift`가 비어 있고, output이 그대로이거나 새로 추가되기만 했고, 검증 조건 실패가 없으면 drift로 세지 않습니다(data source가 있으면 변화가 없어도 종료 코드 2가 나옵니다). obs Lambda 2개(`discord_notify`·`health_check`)의 `environment`만 빈 값으로 나온 차이도 세지 않습니다. 점검 역할이 이 값을 읽지 못하므로 환경 변수 변경은 이 점검으로 알 수 없고, 관리자 로컬 plan으로 확인합니다. 운영 RDS(`module.database.aws_db_instance.main`)의 update에서 `latest_restorable_time`만 바뀌고 바뀐 값이 비어 있지 않은 차이도 세지 않습니다(RDS가 계속 올리는 값입니다). 값이 사라지거나 다른 속성·다른 RDS가 바뀌면 drift로 봅니다. output 값이 바뀌거나 삭제되면 drift로 봅니다(관리 밖 파라미터 추가처럼 data source로만 드러나는 변화가 있습니다). 미배포 구성 변경은 별도 기준으로 비교합니다: `origin/main` 최신 커밋의 일반 plan을 따로 실행해 마지막 apply 커밋 이후 머지된 변경을 확인하고 drift로 세지 않습니다. 고정 커밋의 일반 plan으로 미배포 변경을 판단하지 않습니다(drift 되돌림이 섞일 수 있습니다)
 - 방식: 별도 워크플로(schedule + workflow_dispatch). plan 잡과 같은 OIDC 읽기 전용 역할·백엔드·`-lock-timeout=5m`을 씁니다. concurrency 그룹은 `terraform-drift-envs-prod`로 따로 둡니다(같은 그룹이면 PR push가 대기 중인 정기 점검을 취소합니다. state 동시 접근은 state 잠금이 막습니다). 결과는 `plan_summary.py` 마스킹 요약만 이슈로 올립니다(라벨로 중복 방지). 2026-12-29부터 `.github/workflows/drift.yml`로 점검합니다
 - plan 실패 처리(종료 코드 1): 인증·잠금·provider 오류 등으로 plan이 실패하면 drift 여부를 판정할 수 없으므로 그 주 점검은 미완료로 봅니다. 수동 점검에서도 당번이 당일 인프라 담당에게 알리고, 점검 이슈에 실행 시각·고정 커밋 SHA·마스킹한 오류 요약(`plan_summary.py`의 `redact()`를 거친 오류 첫 줄)을 증적으로 남깁니다. 원인을 고친 뒤 같은 기준으로 다시 실행하고, 결과(drift 없음 또는 drift)를 같은 이슈에 이어 적습니다
 - state 맞추기: `envs/prod` apply 직후에는 AWS가 채운 값(배포 상태, 빈 값 표기, 따로 붙인 버킷·SNS 정책)이 state에 없어 drift로 나옵니다. 마지막 그룹의 apply 뒤 한 번 맞춥니다
@@ -163,7 +173,7 @@
 
 | 순서 | 할 일 | 통과 기준 |
 |---|---|---|
-| 1 | 목록 만들기: 마지막 운영 apply 커밋(apply 기록의 SHA) 뒤에 `dev`로 머지된 PR을 모읍니다(`git log --first-parent <마지막 apply 커밋>..origin/dev -- envs/prod modules`). PR마다 본문의 "영향 리소스"와 plan 결과에서 자원과 변경 종류(import·생성·수정)를 옮깁니다 | 이번 시즌 준비 기록(`docs/records/<연-월>-season-readiness.md`) "동결 해제 뒤 첫 apply" 표에 PR별 자원·변경 종류가 있습니다 |
+| 1 | 목록 만들기: 마지막 운영 apply 커밋(apply 기록의 SHA) 뒤에 `main`으로 머지된 PR을 모읍니다(`git log --first-parent <마지막 apply 커밋>..origin/main -- envs/prod modules`). PR마다 본문의 "영향 리소스"와 plan 결과에서 자원과 변경 종류(import·생성·수정)를 옮깁니다 | 이번 시즌 준비 기록(`docs/records/<연-월>-season-readiness.md`) "동결 해제 뒤 첫 apply" 표에 PR별 자원·변경 종류가 있습니다 |
 | 2 | 로컬 plan을 표와 한 줄씩 대조합니다. import 그룹 항목은 OPS-02 기준("apply 전인 그룹의 승인된 항목만 있음")과 `import-procedure.md`를 따릅니다 | 교체·삭제 0. 표에 없는 생성·수정 0. 있으면 멈추고 원인을 확인합니다. 표에 더하려면 그 변경을 낸 PR 번호와 함께 기록을 먼저 고칩니다 |
 | 3 | apply 전 알림: 새 경보가 있으면 지표가 쌓이기 전에 한 번 울렸다 복구될 수 있음을 팀에 알립니다 | 팀 메신저에 알림이 나갑니다 |
 | 4 | apply(저장 plan 적용, 1·2절 규칙 그대로). `apply-group.sh`가 새로 만든 저장 plan의 요약을 표와 다시 대조한 뒤에 `yes`를 입력합니다(2번 plan 뒤 AWS 상태가 바뀌었을 수 있습니다). 요약은 주소 50개를 넘으면 나머지를 생략하므로, 생략 표시가 있으면 저장 plan 전체(`terraform show`)를 대조합니다. apply 뒤 재plan | `yes` 전 대조에서 표 밖 변경 0. 재plan "No changes" |
