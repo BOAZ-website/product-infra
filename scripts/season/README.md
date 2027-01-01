@@ -55,7 +55,7 @@ scripts/season/
 
 | Step | 동작 | 소요시간 |
 |------|------|----------|
-| 0 | SSM에서 인프라 설정 12개 로드 | ~3초 |
+| 0 | SSM에서 인프라 설정 10개 로드 | ~3초 |
 | 1 | EC2-B start → running 상태 대기 | ~60초 |
 | 2 | CodeDeploy 마지막 성공 배포를 재실행 (EC2-A/B 모두 최신화). `OneAtATime` 방식 | 3~5분 |
 | 3 | ALB 생성 → ACTIVE 대기 → HTTP 80 listener 추가 (TG 포워딩) | ~3분 |
@@ -280,7 +280,7 @@ AWS_PROFILE=other ./season-up.sh
 | `EC2_A_PORT` | `8080` | CloudFront origin 복귀 포트 (down) | Spring Boot 포트 변경 시 |
 | `CLOUDFRONT_DIST_ID` | `<CLOUDFRONT_DIST_ID>` | CloudFront origin 업데이트 (up/down) | CloudFront 재생성 시 |
 | `RDS_IDENTIFIER` | `boaz-prod-db` | Multi-AZ 토글 (up/down) | RDS 재생성 시 |
-| `S3_BUCKET` | `boaz-codedeploy-bucket` | CodeDeploy 번들 위치 참조 | 거의 안 바뀜 |
+| `S3_BUCKET` | `boaz-codedeploy-bucket` | 번들 버킷 이름 기록. 스크립트는 읽지 않고 마지막 성공 배포에서 버킷을 가져옴 | 거의 안 바뀜 |
 | `CODEDEPLOY_APP` | `boaz-backend` | CodeDeploy 배포 (up) | 거의 안 바뀜 |
 | `CODEDEPLOY_GROUP` | `codedeploy-prod` | CodeDeploy 배포 (up) | 거의 안 바뀜 |
 | `TARGET_GROUP_ARN` | `<TARGET_GROUP_ARN>` | ALB listener forwarding, EC2-B 등록·해제 (up/down) | Target Group 재생성 시 |

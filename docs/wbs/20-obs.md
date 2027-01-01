@@ -80,6 +80,6 @@ OBS-01-05의 "기존 운영 자원은 변경하지 않음"은 OBS-01 import 단�
 - 경보 수신 이메일은 개인 주소 대신 팀 공용 Google 그룹 주소 1개(`boaz-tech@googlegroups.com`)로 바꿨습니다(2026-11-24 시행, decisions.md "경보 수신 이메일 관리 방식"). 개인 주소 구독은 Terraform 관리에서 뺐습니다(decisions.md "Phase 2 2차 apply 마감" 행의 예외). 서울은 그룹 주소 구독 1개만 남았습니다. us-east-1에는 2026-11-24 기준 승인 대기(PendingConfirmation) 상태의 개인 구독 2개가 남아 있습니다. 승인 대기 구독은 API로 지울 수 없고, 만든 지 48시간 뒤 AWS가 자동으로 지웁니다. 수신자 교체는 그룹 멤버 추가·삭제로 하며 AWS·Terraform 변경이 필요 없습니다
 - api 5xx 비율 경보를 502·504 건수 경보로 바꾸는 방식: 502·504 경보를 새로 만들고 기존 비율 경보는 시즌 뒤까지 유지합니다(2026-11-24 PO 결정, decisions.md "api 5xx 경보 교체 방식"). 기존 비율 경보 정리는 시즌 뒤 G4 해제·예외 결정 때 합니다
 - 인증서 만료 경보: CloudFront 인증서(`*.bigdataboaz.com`, us-east-1 ACM, 자동 갱신 대상, 2027-03-09 만료)의 관리 주체를 확인한 뒤 경보를 걸지 정합니다
-- RDS 여유 메모리 경보 임계값: 초기 FreeableMemory 50MB로 시작(최근 14일 최소 75.6MB·평균 107.9MB·과거 저점 약 25MB 근거). 구축 중 알림 빈도 보고 조정
+- RDS 여유 메모리 경보 임계값: 현재 60MiB이고 지표 누락은 위반으로 봅니다(`envs/prod/obs.tf`, decisions.md "2026-12 RDS 여유 메모리 재발 대응"). 처음 값은 FreeableMemory 50MB(최근 14일 최소 75.6MB·평균 107.9MB·과거 저점 약 25MB 근거). 구축 중 알림 빈도 보고 조정
 - 진행 순서: OBS-01-01~05(CloudWatch Agent·경보·SNS 이메일)를 먼저 끝내고 OBS-01-06(Discord Lambda)을 마지막에 합니다. plan 정책의 Lambda 코드 조회 거부 제거와 `archive` provider 추가는 2026-10-03 완료(decisions.md). bootstrap apply 완료(2026-10-03, plan 정책 v2에서 `lambda:GetFunction` 거부 제거 확인)
 - state 저장소는 Phase 1에서 준비됐습니다(#25·#26). 경보 자원은 처음부터 Terraform으로 만듭니다

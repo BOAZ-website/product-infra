@@ -139,6 +139,16 @@ def _number(value, metric: str) -> str:
     return text + ("%" if metric in PERCENT_METRICS else "")
 
 
+def _is_sample_count(trigger: dict) -> bool:
+    # SNS 메시지의 표기를 공식 문서에서 확인하지 못해 SAMPLE_COUNT·SampleCount·SAMPLECOUNT를 모두 받음
+    return str(trigger.get("Statistic")).replace("_", "").upper() == "SAMPLECOUNT"
+
+
+def _unit_metric(trigger: dict) -> str:
+    """값에 단위를 붙일 때 쓸 지표 이름. 샘플 수는 개수라 지표 단위(%, GiB)를 붙이지 않음."""
+    return "" if _is_sample_count(trigger) else trigger.get("MetricName", "")
+
+
 def _condition(trigger: dict) -> str | None:
     """Trigger를 '5분 평균 CPUUtilization ≥ 80%, 2번 연속' 같은 문장으로 바꿈."""
     metric = trigger.get("MetricName")
@@ -150,9 +160,11 @@ def _condition(trigger: dict) -> str | None:
     if isinstance(period, (int, float)) and period > 0:
         parts.append(f"{int(period) // 60}분" if period % 60 == 0 else f"{int(period)}초")
     statistic = trigger.get("Statistic") or trigger.get("ExtendedStatistic")
-    if statistic:
+    if _is_sample_count(trigger):
+        parts.append(STATISTIC_NAMES["SAMPLECOUNT"])
+    elif statistic:
         parts.append(STATISTIC_NAMES.get(str(statistic).upper(), statistic))
-    text = " ".join(parts + [f"{metric} {operator} {_number(trigger['Threshold'], metric)}"])
+    text = " ".join(parts + [f"{metric} {operator} {_number(trigger['Threshold'], _unit_metric(trigger))}"])
     evaluations = trigger.get("EvaluationPeriods")
     datapoints = trigger.get("DatapointsToAlarm") or evaluations
     if isinstance(evaluations, int) and evaluations > 1:
@@ -198,7 +210,6 @@ def _truncate(text: str, limit: int = DISCORD_CONTENT_LIMIT) -> str:
 def _format_alarm(alarm: dict) -> str:
     state = alarm.get("NewStateValue", "")
     trigger = alarm.get("Trigger") if isinstance(alarm.get("Trigger"), dict) else {}
-    metric = trigger.get("MetricName", "")
     region = _region(alarm)
     description = [line.strip() for line in str(alarm.get("AlarmDescription") or "").splitlines() if line.strip()]
 
@@ -223,7 +234,7 @@ def _format_alarm(alarm: dict) -> str:
         lines.append(_escape(summary))
 
     if not _is_formula(trigger):
-        value = _current_value(alarm.get("NewStateReason", ""), metric)
+        value = _current_value(alarm.get("NewStateReason", ""), _unit_metric(trigger))
         if value is not None:
             fields.append(("현재 값", value))
         elif state != "OK" and alarm.get("NewStateReason"):

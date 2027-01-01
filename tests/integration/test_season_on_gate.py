@@ -209,7 +209,7 @@ def test_P4_runbook_orders_redeploy_gate_apply_health_and_origin():
     assert chain in _commands(body[4])
     assert _commands(body[4]).count("apply-group.sh") == 3
     assert "PendingModifiedValues" in _commands(body[4]).split(chain)[0]
-    assert re.search(r"RDS에 대기 중인 변경: 결과가 `\{\}`가 아니면 apply하지 않습니다", body[4])
+    assert re.search(r"RDS에 대기 중인 변경: 조회된 DB마다 `\{\}`여야 합니다.*하나라도 다르면 apply하지 않습니다", body[4])
     assert _commands(body[5]).splitlines()[-1] == "ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh cdn"
     assert "python3 scripts/check_ec2b_redeploy.py --wait-target-health" in _commands(body[5]).splitlines()
     switch = re.search(
