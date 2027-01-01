@@ -90,6 +90,12 @@ cat "${work}/summary.md"
 # 5. 사람 확인 뒤 같은 plan 파일로 apply
 read -r -p "위 요약대로 ${group} 그룹을 apply하려면 yes 입력: " answer
 [[ "${answer}" == "yes" ]] || { echo "중단함"; exit 1; }
+# 시즌 종료 2단계(SEA-03): ALB를 지우는 plan이면 CloudFront 원본이 EC2-A로 돌아와 Deployed인지 확인(아니면 502가 남)
+deletes_alb="$(python3 -c 'import json, sys
+print(any(rc["type"] == "aws_lb" and "delete" in rc["change"]["actions"] for rc in json.load(open(sys.argv[1])).get("resource_changes", [])))' "${work}/plan.json")"
+if [[ "${deletes_alb}" != "False" ]]; then
+  python3 scripts/check_season_off_gate.py
+fi
 "${tf[@]}" apply -input=false "${work}/plan.bin"
 
 # 6. 같은 커밋에서 다시 plan해 "No changes" 확인(-detailed-exitcode: 0 = 변경 없음, 2 = 변경 있음)

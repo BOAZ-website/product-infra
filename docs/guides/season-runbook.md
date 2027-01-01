@@ -5,7 +5,7 @@
 ## 이 문서의 범위
 
 - 시즌 시작 중 "EC2-B 기동 → 최신 번들 재배포 성공 → Target Group 등록" 순서와, origin 교체 전 대상 상태 확인(CMP-02-03)을 다룹니다
-- 시즌 종료 절차, 배포 그룹 기본값과 실제 배포 방식 차이 등 나머지 내용은 DOC-09(Phase 5)에서 이 파일에 보탭니다
+- 시즌 종료는 7절에서 다룹니다. 배포 그룹 기본값과 실제 배포 방식 차이 등 나머지 내용은 DOC-09(Phase 5)에서 이 파일에 보탭니다
 - 실행 주체: 관리자. 1, 2, 4단계는 AWS 쓰기 권한이 필요합니다. 3단계 게이트와 5단계 확인은 읽기 전용 조회만 합니다
 - 시즌 전체의 단계·확인 항목(공고 준비부터 회고·개인정보 파기까지)과 배포 금지 기간은 engineering-playbook `process/recruiting-season.md`(모집 시즌 체크리스트)와 `process/release.md`가 기준. 이 문서는 그중 인프라 항목(INF, TF)의 실행 절차를 다룹니다. 시즌별 증빙은 `docs/records/YYYY-MM-season-readiness.md`
 
@@ -147,7 +147,7 @@ ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute &&
 - compute plan에서 예상하는 변경: ALB, listener, EC2-B 등록 생성. EC2-B 전원과 `app` 태그는 1단계에서 이미 맞춰져 변경이 없습니다
 - database plan에서 예상하는 변경: Multi-AZ 켜기. `apply_immediately`라 유지보수 창을 기다리지 않고 apply 즉시 바뀝니다
 - `compute`를 `obs`보다 먼저 apply하는 이유: `obs`가 새 ALB의 정보를 받아 시즌 경보 3개(6-2)와 대시보드 ALB 구역을 만듭니다. `obs`를 먼저 실행하면 plan에 ALB 생성이 섞여 `apply-group.sh`가 멈춥니다
-- 시즌을 끌 때(`season_capacity = off`)도 `compute`, `obs` 순서입니다. `obs` apply 전까지는 지표가 끊겨 시즌 경보가 울릴 수 있으며 예상된 경보로 봅니다. 단, SEA-03에서 안전 게이트(G4)에 ALB와 시즌 경보 3개의 삭제 예외를 넣기 전에는 `apply-group.sh`가 삭제를 막아 이 방법으로 끌 수 없습니다
+- 시즌을 끌 때(`season_capacity = off`)도 `compute`, `database`, `obs` 순서입니다. `obs` apply 전까지는 지표가 끊겨 시즌 경보가 울릴 수 있으며 예상된 경보로 봅니다. 시즌 종료는 7절을 따릅니다
 - EC2-B 전원이나 태그 변경이 plan에 나오면 1단계가 빠진 것입니다. apply하지 않고 1단계부터 확인합니다
 
 ## 5. origin 교체 전 대상 상태 확인(CMP-02-03)
@@ -312,3 +312,50 @@ aws ec2 stop-instances --instance-ids "$EC2_A_ID" > /dev/null &&
 - EC2-A를 새 인스턴스로 바꾸는 절차는 이 런북에 없습니다
 
 AWS 문서: [상태 검사 종류](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/monitoring-system-instance-status-check.html), [재부팅](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-reboot.html), [중지 후 시작](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/Stop_Start.html), [자동 복구](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-recover.html)
+
+## 7. 시즌 종료(SEA-03)
+
+Terraform으로 켠 시즌을 끄는 절차입니다. 두 값을 한 PR에서 함께 바꾸지 않습니다. 원본을 되돌리기 전에 ALB를 지우면 502 오류가 납니다. 0절의 backend 배포 금지는 6단계 확인이 끝날 때까지 유지합니다
+
+1. `api_origin`만 `ec2`로 바꾸는 PR을 머지하고 `cdn`을 apply합니다(로컬과 workflow 구분은 5절). `season_capacity`를 바꾸는 PR은 이 apply 뒤에 머지합니다
+2. 아래 명령을 실행합니다. 원본 확인이 exit 0이고 헬스 체크가 `200`일 때만 다음 단계로 갑니다. 마지막 `sleep`은 남은 연결이 끝나도록 1분 기다립니다
+
+```bash
+python3 scripts/check_season_off_gate.py &&
+  curl -fsS -o /dev/null -w '%{http_code}\n' https://api.bigdataboaz.com/actuator/health &&
+  sleep 60
+```
+
+3. `season_capacity = "off"` PR을 머지합니다. 그달 예산을 유지하는 `budget_season`은 `season.auto.tfvars` 주석을 따릅니다
+4. RDS에 대기 중인 변경이 없는지 4절의 `PendingModifiedValues` 명령으로 확인합니다. DB마다 `{}`가 아니면 apply하지 않습니다
+5. 아래 명령을 한 번에 실행합니다. `obs`는 `compute`와 `database`의 값을 참조하므로 마지막입니다. 앞 그룹이 실패하거나 취소되면 다음 그룹은 실행되지 않습니다. 이때는 원인을 해결하고 멈춘 그룹부터 다시 실행합니다
+
+```bash
+ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh compute <이슈 번호> &&
+  ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh database <이슈 번호> &&
+  scripts/apply-group.sh obs <이슈 번호>
+```
+
+6. 아래를 모두 확인합니다
+   - RDS가 `available`, Multi-AZ `false`, 대기 중인 변경 `{}`(5절의 RDS 명령)
+   - 시즌 경보 3개가 없음(4절의 `describe-alarms` 명령 결과 `[]`)
+   - EC2-B가 `stopped`: `aws ec2 describe-instances --instance-ids "$EC2_B_ID" --query 'Reservations[].Instances[].State.Name'`
+   - 2단계의 헬스 체크 명령 결과 `200`
+
+| 그룹 | plan에서 예상하는 변경 |
+| --- | --- |
+| `compute` | ALB, listener, EC2-B 등록 삭제. EC2-B `app` 태그 제거와 중지 |
+| `database` | Multi-AZ 해제 |
+| `obs` | 시즌 경보 3개 삭제. 대시보드 ALB 구역 제거 |
+
+- 표에 없는 속성 변경이 plan에 나오면 `yes`를 입력하지 않고 원인을 확인합니다. 안전 게이트(G4)는 위 표의 삭제만 허용합니다
+- `compute`, `database`, `obs`는 관리자가 로컬에서 `apply-group.sh`로만 apply합니다. 승인 후 apply workflow와 직접 `terraform apply`는 CloudFront 확인을 거치지 않으므로 쓰지 않습니다
+- `compute` apply는 ALB를 지우는 plan이면 `yes` 입력 뒤 apply 직전에 원본 확인을 다시 실행하고, 통과하지 못하면 멈춥니다
+- EC2-B는 등록 삭제, `app` 태그 제거, 중지 순서로 처리됩니다
+- `compute` apply 뒤 `obs` apply 전까지는 지표가 끊겨 시즌 경보가 울릴 수 있습니다. 예상된 경보로 보고 `obs`까지 이어서 apply합니다
+
+### 7-1. 멈춤과 되돌리기
+
+- 5단계의 `compute` apply를 시작하기 전: `api_origin = "alb"` PR을 머지하고 `cdn`을 apply해 되돌립니다(5절 확인 뒤). `season_capacity = "off"` PR을 이미 머지했으면 `on`으로 되돌리는 PR을 먼저 머지합니다. `off`에서는 `alb`를 쓸 수 없습니다
+- `compute` apply가 중간에 실패하면 원인을 해결하고 다시 실행합니다
+- `compute` apply를 시작한 뒤 시즌을 유지하기로 하면 `season_capacity = "on"`만 apply하지 않습니다. listener나 EC2-B 등록이 이미 지워졌을 수 있으므로 EC2-B 기동·재배포·게이트를 포함한 0~5절의 시작 절차를 처음부터 합니다

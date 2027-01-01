@@ -282,3 +282,11 @@ def test_apply_workflow_pins_same_actions_as_ci_and_one_hour_apply_session():
     pattern = r"uses: (\S+@\S+ # \S+)"
     assert set(re.findall(pattern, apply_yml)) <= set(re.findall(pattern, ci))
     assert re.findall(r"role-duration-seconds: (\d+)", apply_yml) == ["1800", "3600"]
+
+
+def test_apply_workflow_name_matches_plan_gate():
+    """plan_gate.py가 workflow 이름으로 시즌 종료 예외를 막으므로 두 이름이 같아야 한다."""
+    gate = (ROOT / "scripts" / "plan_gate.py").read_text(encoding="utf-8")
+    name = re.search(r'^_APPLY_WORKFLOW = "(.+)"$', gate, re.M)
+    assert name
+    assert APPLY_YML.read_text(encoding="utf-8").startswith(f"name: {name.group(1)}\n")
