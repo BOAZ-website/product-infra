@@ -99,7 +99,7 @@ CI는 자격증명 없이 민감 정보 검사(`check-sensitive.sh`·gitleaks) /
 | init·로그인·권한 실패 | plan을 만들지 못하면 apply하지 않음 | 계정·프로필·`backend.hcl`을 확인하고 다시 실행. 권한 부족은 관리자에게 문의. 시크릿 조회로 우회하지 않음 | [import 0-1](docs/guides/import-procedure.md#0-1-aws-계정과-자격-증명) |
 | state 잠금 | 5분을 기다려도 안 풀림 | 보유자 확인. 해제는 apply 권한자 2명이 확인하고 PM에게 미리 알린 뒤 진행. `-lock=false` 금지 | [operations 5](docs/guides/operations.md#5-state-잠금-고착-해제-c) |
 | 안전 게이트 차단 | 삭제·교체, 시크릿 노출 등 | apply하지 않음. PR(없으면 이슈)에 자원 주소와 사유만 적고 담당에게 알림 | [import 4](docs/guides/import-procedure.md#4-멈춰야-하는-경우) |
-| 예상 밖의 변경 | 내 작업 밖의 변경이나 다른 그룹 자원이 보임 | `yes`를 입력하지 않음. 최신 `dev`를 반영해 다시 확인 | [import 2](docs/guides/import-procedure.md#2-apply-순서-규칙) |
+| 예상 밖의 변경 | 내 작업 밖의 변경이나 다른 그룹 자원이 보임 | `yes`를 입력하지 않음. 최신 `main`을 반영해 다시 확인 | [import 2](docs/guides/import-procedure.md#2-apply-순서-규칙) |
 | 동결 그룹 차단 | `compute`·`database`·`cdn` | 멈추고 관리자에게 알림. 동결 기간에는 임의로 `ALLOW_FROZEN_GROUP=1`을 붙이지 않음 | [operations 3](docs/guides/operations.md#3-동결-기간-인프라-hotfix-a) |
 | apply가 일부만 성공 | 일부 자원만 반영되고 실패 | 관리자가 남은 변경이 승인 범위 안인지 확인하고 다시 실행. 실패 시각과 남은 건수를 `import-log.md`에 기록. state가 실제와 어긋나면 state 복구 | [import 2](docs/guides/import-procedure.md#2-apply-순서-규칙), [operations 6](docs/guides/operations.md#6-state-복구-d-잠금-해제와-별도) |
 | apply 뒤에도 변경이 남음 | "No changes"가 아님 | 완료로 보지 않음. `import-log.md`에 기록하고 원인 확인 | [import A-1](docs/guides/import-procedure.md#a-1-plan과-로컬-게이트) |
@@ -140,13 +140,13 @@ BOAZ 공통 규약을 따릅니다.
 
 ### 브랜치
 
-- `dev` → `main` 모델. 기능 PR의 base는 `dev`입니다.
-- `main` 대상 PR은 `dev` → `main` 릴리스와 `hotfix/*`만 허용합니다. 그 밖의 PR은 필수 검사 `repo-rule-keeper`가 실패해 머지할 수 없습니다.
+- `main` 하나만 씁니다. 작업 브랜치에서 `main`으로 PR을 올리고, 머지하면 바로 `main`에서 apply합니다. apply하지 못하면 되돌리는 PR을 올립니다. 동결 기간은 예외입니다([docs/guides/operations.md](docs/guides/operations.md) 8절).
+- 긴급 수정(`hotfix/*`)도 같은 경로입니다([docs/guides/operations.md](docs/guides/operations.md) 2절).
 
 ### 머지·리뷰
-- `dev`는 브랜치 보호가 걸려 있습니다. 관리자를 포함해 모든 변경(문서 포함)은 직접 push가 아니라 **PR로만** 머지하고, 필수 검사 `Apply Ready`가 통과해야 머지됩니다. 강제 push·브랜치 삭제는 별도 설정으로 막혀 있습니다.
-- 리뷰 룰셋과 plan 게이트 룰셋(`Apply Ready`) 모두 `master`·조직 Owner를 포함해 우회 주체가 없습니다. 문서(`/docs/`, `*.md`)를 뺀 모든 파일(Terraform 코드, `scripts/`, 테스트·검사 설정, lock 파일 등)과 `/.github/`를 바꾸는 `dev` 대상 PR은 code owner 리뷰 필수에 따라 현 기수 엔지니어 팀 구성원의 승인 없이는 `master`도 머지할 수 없습니다(작성자 본인 승인은 인정되지 않습니다). 급한 복구는 콘솔·런북으로 먼저 처리하고 사후 PR을 올립니다. 기한과 CI 장애 때의 예외는 [docs/guides/operations.md](docs/guides/operations.md) 2절을 따릅니다. 운영 절차(hotfix, 동결 기간, drift 점검, state 잠금·복구)는 [docs/guides/operations.md](docs/guides/operations.md)를 따릅니다.
-- 룰셋이 승인 1명을 요구합니다. import·보호 자원 변경 PR은 리뷰를 받은 뒤 머지합니다.
+- `main`은 브랜치 보호가 걸려 있습니다. 관리자를 포함해 모든 변경(문서 포함)은 직접 push가 아니라 **PR로만** 머지하고, 필수 검사 `Apply Ready`가 통과해야 머지됩니다. 강제 push·브랜치 삭제는 별도 설정으로 막혀 있습니다.
+- 리뷰 룰셋과 plan 게이트 룰셋(`Apply Ready`) 모두 `master`·조직 Owner를 포함해 우회 주체가 없습니다. `scripts/`, 테스트·검사 설정, `bootstrap/`, `versions.tf`, `/.github/` 등 code owner가 있는 파일을 바꾸는 `main` 대상 PR은 code owner 리뷰 필수에 따라 현 기수 엔지니어 팀 구성원의 승인 없이는 `master`도 머지할 수 없습니다(작성자 본인 승인은 인정되지 않습니다). 급한 복구는 콘솔·런북으로 먼저 처리하고 사후 PR을 올립니다. 기한과 CI 장애 때의 예외는 [docs/guides/operations.md](docs/guides/operations.md) 2절을 따릅니다. 운영 절차(hotfix, 동결 기간, drift 점검, state 잠금·복구)는 [docs/guides/operations.md](docs/guides/operations.md)를 따릅니다.
+- 룰셋이 승인 1명을 요구합니다. 조건을 갖춘 장애 hotfix는 봇 승인으로 대신합니다([docs/guides/operations.md](docs/guides/operations.md) 2절). import·보호 자원 변경 PR은 리뷰를 받은 뒤 머지합니다.
 - `apply`는 관리자(Admin 그룹)가 실행합니다. 승인 후 apply workflow를 켠 뒤에는 일부 그룹을 workflow로 apply합니다([operations.md](docs/guides/operations.md)). 읽기 전용 팀원은 재조사·plan·PR까지 하고, 머지·apply는 관리자에게 요청합니다.
 
 ### 문서 반영 시점

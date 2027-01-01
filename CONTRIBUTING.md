@@ -7,7 +7,7 @@ BOAZ 서비스의 AWS 인프라를 Terraform으로 관리하는 저장소입니�
 브랜치, 커밋, 이슈, PR, 리뷰 규칙은 [engineering-playbook](https://github.com/BOAZ-website/engineering-playbook)을 따릅니다. 이 문서와 playbook이 다르면 playbook이 우선합니다.
 
 - 이슈는 playbook의 `tools/new-issue.sh`로 만듭니다.
-- 기능 PR은 `dev`로 올립니다. `main` 대상 PR은 릴리스(`dev` → `main`)와 `hotfix/*`만 허용합니다.
+- 기능 PR과 긴급 수정(`hotfix/*`) PR 모두 `main`으로 올립니다.
 - 커밋 메시지는 `type: 설명 (#이슈번호)` 형식입니다(type 11종: feat fix docs style refactor test chore ci build perf revert).
 - PR 제목은 `[Type] 내용`, 본문은 PR 템플릿을 쓰고 `Closes #번호` 1개로 이슈를 연결합니다.
 

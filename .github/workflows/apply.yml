@@ -57,11 +57,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # STA-11-03: apply 기준 브랜치는 dev(apply-group.sh, operations.md 2절)
+      # STA-11-03: apply 기준 브랜치는 main(apply-group.sh, operations.md 2절)
       - name: 기준 브랜치 확인
         run: |
-          if [ "${GITHUB_REF}" != "refs/heads/dev" ]; then
-            echo "::error::apply는 dev에서만 실행할 수 있음. 현재: ${GITHUB_REF}"
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::apply는 main에서만 실행할 수 있음. 현재: ${GITHUB_REF}"
             exit 1
           fi
 
@@ -116,7 +116,7 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
-      # 읽기 역할은 dev 브랜치 토큰(:ref:refs/heads/dev)을 허용해야 함(STA-12 #215에서 추가)
+      # 읽기 역할은 main 브랜치 토큰(:ref:refs/heads/main)을 허용해야 함(STA-12 #215에서 추가)
       - name: AWS 자격 증명(OIDC plan 읽기 역할)
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -173,7 +173,7 @@ jobs:
           PY
           )"
           if [ -n "${others}" ]; then
-            echo "::error::다른 그룹 자원이 plan에 있음. dev 최신 상태부터 다시 확인."
+            echo "::error::다른 그룹 자원이 plan에 있음. main 최신 상태부터 다시 확인."
             exit 1
           fi
 
@@ -224,7 +224,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # 승인 대기 중 dev가 앞서가면 오래된 코드로 새 변경을 되돌릴 수 있어, 승인 뒤 최신 커밋인지 다시 확인함
+      # 승인 대기 중 main이 앞서가면 오래된 코드로 새 변경을 되돌릴 수 있어, 승인 뒤 최신 커밋인지 다시 확인함
       - name: 승인 시점 최신 커밋 확인
         env:
           GH_TOKEN: ${{ github.token }}

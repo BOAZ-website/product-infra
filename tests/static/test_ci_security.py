@@ -208,11 +208,11 @@ def _plan_sub_values(tf_text: str) -> list[str]:
 
 
 def test_P9_plan_sub_values_ignore_comments():
-    """주석에만 dev 참조가 있으면 실패하고, values에 있으면 통과한다(회귀)."""
-    real = 'variable = "token.actions.githubusercontent.com:sub"\n values = [\n "p:pull_request",\n "p:ref:refs/heads/dev",\n ]'
-    commented = 'variable = "token.actions.githubusercontent.com:sub"\n values = [\n "p:pull_request",\n # "p:ref:refs/heads/dev",\n ]'
-    assert any(v.endswith(":ref:refs/heads/dev") for v in _plan_sub_values(real))
-    assert not any(v.endswith(":ref:refs/heads/dev") for v in _plan_sub_values(commented))
+    """주석에만 main 참조가 있으면 실패하고, values에 있으면 통과한다(회귀)."""
+    real = 'variable = "token.actions.githubusercontent.com:sub"\n values = [\n "p:pull_request",\n "p:ref:refs/heads/main",\n ]'
+    commented = 'variable = "token.actions.githubusercontent.com:sub"\n values = [\n "p:pull_request",\n # "p:ref:refs/heads/main",\n ]'
+    assert any(v.endswith(":ref:refs/heads/main") for v in _plan_sub_values(real))
+    assert not any(v.endswith(":ref:refs/heads/main") for v in _plan_sub_values(commented))
 
 
 def test_P9_drift_workflow_meets_sta12_and_operations_contract():
@@ -234,7 +234,9 @@ def test_P9_drift_workflow_meets_sta12_and_operations_contract():
         'reporter/plan_summary.py" drift-status "',
         'reporter/plan_summary.py" drift "',
         '"${result}" = "clean"',
-        "git rev-list --first-parent origin/dev",
+        "ref: main",
+        '"${GITHUB_REF}" != "refs/heads/main"',
+        "git rev-list --first-parent origin/main",
         "failure()",
         'reporter/plan_summary.py" redact',
         "<!-- terraform-drift-envs-prod -->",
@@ -242,7 +244,7 @@ def test_P9_drift_workflow_meets_sta12_and_operations_contract():
     for snippet in required_snippets:
         assert snippet in text, f"drift.yml에 필수 요소 누락: {snippet}"
 
-    # 요약기는 기준 커밋 checkout 전에 보존한 dev 최신 버전을 씀
+    # 요약기는 기준 커밋 checkout 전에 보존한 main 최신 버전을 씀
     assert text.index('cp scripts/plan_summary.py') < text.index('git checkout --quiet --detach'), "요약기 보존이 checkout보다 먼저여야 함"
 
     # drift 감지는 읽기 전용이어야 하며 apply를 호출하지 않음
@@ -250,8 +252,8 @@ def test_P9_drift_workflow_meets_sta12_and_operations_contract():
         code = _strip_yaml_comment(line)
         assert "terraform" not in code or " apply" not in code, f"drift.yml에 terraform apply 호출 금지: {line}"
 
-    # bootstrap/ci_plan_role.tf가 dev 기준 OIDC 토큰(schedule·workflow_dispatch)을 허용하는지 확인
+    # bootstrap/ci_plan_role.tf가 main 기준 OIDC 토큰(schedule·workflow_dispatch)을 허용하는지 확인
     role_text = CI_PLAN_ROLE_TF.read_text(encoding="utf-8")
     values = _plan_sub_values(role_text)
-    assert any(v.endswith(":ref:refs/heads/dev") for v in values), "ci_plan_role.tf sub values에 dev 기준 조건 누락"
-    assert all(v.endswith((":pull_request", ":ref:refs/heads/dev")) for v in values), f"허용 밖 sub 값: {values}"
+    assert any(v.endswith(":ref:refs/heads/main") for v in values), "ci_plan_role.tf sub values에 main 기준 조건 누락"
+    assert all(v.endswith((":pull_request", ":ref:refs/heads/main")) for v in values), f"허용 밖 sub 값: {values}"

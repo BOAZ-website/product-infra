@@ -210,7 +210,7 @@ def check_security_groups(plan: dict) -> list[Violation]:
 # 예외는 아래 두 가지(경보 이메일 구독 정리, 시즌 종료 삭제)만 둠
 # removed 블록(destroy = false)은 actions가 ["forget"]이라 delete가 없어 통과함
 _DELETE_REASONS = {
-    "delete_because_no_resource_config": "코드에 없는 자원(다른 그룹 자원이면 dev 최신 기준으로 다시 plan)",
+    "delete_because_no_resource_config": "코드에 없는 자원(다른 그룹 자원이면 main 최신 기준으로 다시 plan)",
     "delete_because_count_index": "count 감소",
     "delete_because_each_key": "for_each 키 제거",
 }
