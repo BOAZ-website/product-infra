@@ -77,6 +77,13 @@ def aws_cli(args: list[str]) -> dict:
 def read_configured_api_origin(tfvars_path: Path = SEASON_TFVARS) -> str:
     """envs/prod/season.auto.tfvars에서 현재 설정된 api_origin 값을 읽는다."""
     text = tfvars_path.read_text(encoding="utf-8")
+    # 주석에 남은 예전 값을 읽지 않도록 주석을 지운다. 문자열 안의 #, //, /*는 주석이 아니므로 그대로 둔다
+    text = re.sub(
+        r'("(?:\\.|[^"\\\n])*")|(?:#|//)[^\n]*|/\*.*?\*/',
+        lambda c: c.group(1) or " ",
+        text,
+        flags=re.DOTALL,
+    )
     m = re.search(r'^\s*api_origin\s*=\s*"([^"]+)"', text, re.MULTILINE)
     if not m:
         raise CollectError("season.auto.tfvars에서 api_origin 값을 찾지 못함")

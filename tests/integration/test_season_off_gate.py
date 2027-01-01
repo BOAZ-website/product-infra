@@ -113,6 +113,31 @@ def test_P5_collect_reads_ssm_and_cloudfront_status(tmp_path: Path):
     assert off_gate.evaluate(facts) == []
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('/*\napi_origin = "alb"\n*/\napi_origin = "ec2"\n', "ec2"),
+        ('/*\napi_origin = "ec2"\n*/\napi_origin = "alb"\n', "alb"),
+        ('# api_origin = "alb"\n// api_origin = "alb"\napi_origin = "ec2" # 이전 값 "alb"\n', "ec2"),
+        ('# 경로 /* 예시\napi_origin = "ec2"\n# 끝 */\n', "ec2"),
+        ('note = "a /* b"\napi_origin = "ec2"\nmemo = "c */ d"\n', "ec2"),
+    ],
+)
+def test_P5_api_origin_ignores_commented_values(tmp_path: Path, text: str, expected: str):
+    """Property 5: 주석에 남은 예전 api_origin이 아니라 실제 할당값을 읽는다."""
+    tfvars = tmp_path / "season.auto.tfvars"
+    tfvars.write_text(text, encoding="utf-8")
+    assert off_gate.read_configured_api_origin(tfvars) == expected
+
+
+def test_P5_api_origin_only_in_comment_is_an_error(tmp_path: Path):
+    """Property 5: 실제 할당이 없고 주석에만 값이 있으면 통과시키지 않고 오류로 멈춘다."""
+    tfvars = tmp_path / "season.auto.tfvars"
+    tfvars.write_text('/*\napi_origin = "ec2"\n*/\n', encoding="utf-8")
+    with pytest.raises(off_gate.CollectError):
+        off_gate.read_configured_api_origin(tfvars)
+
+
 def test_P5_locals_off_state_matches_sea03_final_state():
     """SEA-03-02: envs/prod/locals.tf의 off 상태 정의가 최종 평시 기대 상태와 일치한다."""
     text = LOCALS_TF.read_text(encoding="utf-8")
