@@ -236,7 +236,7 @@ def _is_allowed_obs_subscription_delete(rc: dict, actions: list[str]) -> bool:
 # 주소와 삭제 사유가 아래 표와 정확히 같은 경우만 통과시킨다. 교체·다른 사유·표에 없는 자원(Target Group, EC2-A 등록 등)은 그대로 차단한다.
 # CloudFront Deployed·origin 복귀는 plan으로 알 수 없어 apply-group.sh가 ALB 삭제 직전에 scripts/check_season_off_gate.py로 확인한다
 # 승인 후 apply workflow(apply.yml)는 이 확인을 하지 않으므로 그 workflow에서는 예외를 주지 않음. PR plan 검사도 GitHub Actions라 workflow 이름으로 구분함
-_APPLY_WORKFLOW = "Terraform Apply (Approved)"
+_APPLY_WORKFLOW = "CD - Terraform Apply (Approved)"
 _SEASON_OFF_DELETES = {
     "module.compute.aws_lb.api[0]": "delete_because_count_index",
     "module.compute.aws_lb_listener.http[0]": "delete_because_count_index",

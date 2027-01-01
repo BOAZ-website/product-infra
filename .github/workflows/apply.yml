@@ -1,4 +1,4 @@
-name: Terraform Apply (Approved)
+name: CD - Terraform Apply (Approved)
 
 # 승인 후 운영 apply 워크플로 (STA-11, docs/wbs/11-sta.md, docs/guides/operations.md).
 # 시작: main에 인프라 코드가 머지되면 자동(저장소 변수 APPLY_AUTO_START가 true일 때만, #387), 또는 Actions에서 그룹을 골라 수동

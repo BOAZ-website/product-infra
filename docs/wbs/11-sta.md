@@ -199,7 +199,7 @@
   - 관리자가 직접 적용하는 그룹의 변경, ALB·listener 변경, 새 버킷·CloudFront 자원 생성, 인스턴스 타입·보안 그룹 연결 변경이 하나라도 있으면 승인 전에 실패하고 실행 요약에 "관리자 적용 필요"와 자원 주소를 표시합니다. 관리자가 최신 `main`에서 `scripts/apply-group.sh <그룹>`으로 그 변경을 적용한 뒤(`compute`·`database`·`cdn`은 `ALLOW_FROZEN_GROUP=1`을 붙이고, 동결 기간이면 `operations.md` 3절 승인이 필요합니다) 실행을 전체 다시 실행(Re-run all jobs)합니다. 그사이 인프라 PR이 더 머지됐으면 이전 실행은 승인해도 실패하므로 최신 `main`의 실행을 다시 실행합니다.
   - 동결 기간에는 자동 실행이 실패합니다. `compute`와 `cdn`도 자동 실행에서는 `APPLY_FREEZE_PERIOD`로만 막습니다. 승인받은 긴급 수정은 `freeze_approval`을 넣어 수동으로 실행합니다.
   - obs Lambda 2개의 환경 변수는 plan 역할이 읽지 못해 항상 차이로 나오므로 자동 실행이 제외하고 실행 요약에 주소를 표시합니다. 이 환경 변수를 바꾼 PR은 관리자가 로컬에서 적용합니다.
-- 수동 실행: Actions의 `Terraform Apply (Approved)`를 `main`에서 실행하고 그룹과 사유(PR 번호 포함)를 넣습니다. `compute`와 `cdn`은 평시에도 `allow_frozen_group`을 켜고, 동결 기간에는 `freeze_approval`도 넣습니다. 자동 시작을 켜기 전, 거절·실패 뒤 재시도, 동결 중 긴급 수정에 씁니다.
+- 수동 실행: Actions의 `CD - Terraform Apply (Approved)`를 `main`에서 실행하고 그룹과 사유(PR 번호 포함)를 넣습니다. `compute`와 `cdn`은 평시에도 `allow_frozen_group`을 켜고, 동결 기간에는 `freeze_approval`도 넣습니다. 자동 시작을 켜기 전, 거절·실패 뒤 재시도, 동결 중 긴급 수정에 씁니다.
 - 승인: `2nd-PMO` 팀원이 실행 요약의 plan을 보고 승인합니다. 실행을 시작한 사람(자동 실행은 머지한 사람)은 승인할 수 없습니다.
   - 실행 요약에는 `LAST_APPLIED_SHA` 뒤에 머지된 인프라 PR 링크가 나옵니다. 모르는 PR이나 변경이 있으면 거절합니다.
   - 승인을 기다리는 동안 인프라 코드가 더 머지되면 새 실행이 따로 시작됩니다. 이전 실행은 거절하고 새 실행을 승인합니다. 이전 실행을 승인해도 적용 전에 실패합니다. 문서만 머지된 경우에는 그대로 승인할 수 있습니다.
