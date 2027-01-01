@@ -133,7 +133,7 @@ resource "aws_cloudwatch_metric_alarm" "app_log_missing" {
 # 2026-12-11 시즌 중 콘솔로 만든 경보(decisions.md "응답 지연 경보·임시 SLO·평가 저장 지표(시즌 중 콘솔, #173 2차 조정)")
 resource "aws_cloudwatch_metric_alarm" "api_latency_p95_high" {
   alarm_name = "${var.name_prefix}-api-latency-p95-high"
-  # 조건: 5분 p95가 1초 초과인 구간이 15분 중 2번(요청 10건 이상인 구간만 판정). 임시값이며 2026-12-29 주 3차 조정(#173)
+  # 조건: 5분 p95가 1초 초과인 구간이 15분 중 2번(요청 10건 이상인 구간만 판정). 2026-12 시즌 데이터로 검토해 유지함(2027-01-01, #232)
   alarm_description = join("\n", [
     "확인 필요 · API 응답이 느림 (영향 확인 필요, 심각도 중간)",
     "브라우저 시크릿 창(기록이 남지 않는 창)에서 홈페이지의 지원·조회 화면이 눈에 띄게 느린지 확인. 모집 기간이면 제출·임시저장도 확인",
