@@ -1,17 +1,25 @@
 name: Terraform Apply (Approved)
 
 # 승인 후 운영 apply 워크플로 (STA-11, docs/wbs/11-sta.md, docs/guides/operations.md).
+# 시작: main에 인프라 코드가 머지되면 자동(저장소 변수 APPLY_AUTO_START가 true일 때만, #387), 또는 Actions에서 그룹을 골라 수동
 # 순서: precheck(기준 브랜치·그룹·동결 판정, 민감 정보, fmt)
 #       → plan(읽기 역할, 승인 전) : 요약·안전 게이트 결과를 실행 요약에 올리고 변경 지문을 잡 출력으로 넘김
 #       → apply(production environment 승인 뒤, 쓰기 역할) : 최신 커밋 재확인 → 다시 plan → 지문이 승인한 plan과 같을 때만
 #         저장 plan 적용 → 사후 plan "No changes" 확인
 # - 승인자는 plan 잡의 실행 요약(마스킹한 변경 요약·게이트 결과)을 보고 승인함(STA-11-01)
 # - plan 파일은 공개 저장소라 artifact로 넘기지 않음. 같은 커밋·같은 대상으로 다시 plan해 지문으로 동일성을 확인함
-# - 대상은 apply-group.sh처럼 -target=module.<그룹> 하나. 그룹·동결 그룹 판정은 apply-group.sh를 그대로 씀
-# - iam·obs·database 그룹은 대상에서 뺌. apply 역할에 쓰기 권한이 없음(이유: bootstrap/ci_apply_write.tf). 관리자가 apply-group.sh로 실행함
+# - 대상은 -target=module.<그룹>. 수동은 고른 그룹 하나이고 동결 그룹 판정은 apply-group.sh를 그대로 씀.
+#   자동은 전체 plan에서 바뀌는 그룹을 모두 한 plan에 넣음(순서는 Terraform이 정함). 동결 그룹(compute·cdn)도 동결 기간 변수로만 막음
+# - 바뀌는 것이 없으면 승인 요청 없이 끝남
+# - iam·obs·database 그룹은 대상에서 뺌. apply 역할에 쓰기 권한이 없음(이유: bootstrap/ci_apply_write.tf). 관리자가 apply-group.sh로 실행함.
+#   이 그룹이나 시즌 전환 변경이 plan에 있으면 승인 전에 멈춤(scripts/apply_targets.py)
 # - 동결 기간(저장소 변수 APPLY_FREEZE_PERIOD)에는 operations.md 3절 승인 기록(이슈·PR 번호)이 있어야 실행함
 
 on:
+  push:
+    branches: [main]
+    # 아래 "승인 시점 최신 커밋 확인"의 비교 경로와 같아야 함. 다르면 이전 실행은 막히고 새 실행은 시작되지 않음
+    paths: ["envs/prod/**", "modules/**", "scripts/**", ".github/workflows/apply.yml"]
   workflow_dispatch:
     inputs:
       group:
@@ -36,11 +44,8 @@ on:
 permissions:
   contents: read
 
-# plan·drift(terraform-plan-envs-prod·terraform-drift-envs-prod)와 그룹을 나눔. 같은 그룹이면 대기 중 실행이 서로 취소됨.
-# state 동시 접근은 state 잠금(-lock-timeout=5m)이 막음
-concurrency:
-  group: terraform-apply-envs-prod
-  cancel-in-progress: false
+# concurrency를 두지 않음. 승인을 기다리는 실행이 그룹을 차지하면 새로 머지한 변경이 시작되지 못하고, 취소 방식은 적용 중인 실행을 끊을 수 있음.
+# state 동시 접근은 state 잠금(-lock-timeout=5m)이, 오래된 실행의 적용은 아래 "승인 시점 최신 커밋 확인"과 지문 비교가 막음
 
 env:
   TF_VERSION: "1.15.8"
@@ -50,6 +55,8 @@ env:
 jobs:
   precheck:
     name: Pre-apply Verification
+    # 자동 시작은 첫 수동 apply가 성공한 뒤 켬(#373). 건너뛰면 뒤 잡도 모두 건너뜀
+    if: github.event_name == 'workflow_dispatch' || vars.APPLY_AUTO_START == 'true'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -66,6 +73,7 @@ jobs:
           fi
 
       - name: 그룹·동결 그룹 판정(apply-group.sh)
+        if: github.event_name == 'workflow_dispatch'
         env:
           GROUP: ${{ inputs.group }}
           ALLOW_FROZEN: ${{ inputs.allow_frozen_group }}
@@ -100,6 +108,7 @@ jobs:
       id-token: write
     outputs:
       fingerprint: ${{ steps.plan.outputs.fingerprint }}
+      groups: ${{ steps.plan.outputs.groups }}
     env:
       PLAN_ROLE_ARN: ${{ secrets.AWS_PLAN_ROLE_ARN }}
       STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
@@ -108,6 +117,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # 마지막 적용 뒤 머지된 PR 목록에 이력이 필요함
           persist-credentials: false
 
       - name: Setup Terraform
@@ -131,7 +141,8 @@ jobs:
         id: plan
         env:
           GROUP: ${{ inputs.group }}
-          REASON: ${{ inputs.reason }}
+          REASON: ${{ inputs.reason || 'main 머지로 자동 시작' }}
+          LAST_APPLIED_SHA: ${{ vars.LAST_APPLIED_SHA }}
           PLAN_SUMMARY_REDACT: |-
             ${{ secrets.TF_STATE_BUCKET }}
             ${{ secrets.AWS_ACCOUNT_ID }}
@@ -143,14 +154,62 @@ jobs:
           printf 'expected_account_id = "%s"\n' "${ACCOUNT_ID}" > "${TF_DIR}/terraform.tfvars"
 
           terraform -chdir="${TF_DIR}" init -input=false -no-color -lockfile=readonly -backend-config=backend.hcl > "${work}/init.log" 2>&1
-          terraform -chdir="${TF_DIR}" plan -input=false -no-color -lock-timeout=5m "-target=module.${GROUP}" \
+          # 바뀌는 그룹 판정. 관리자 적용이 필요한 변경이 있으면 승인 요청을 만들지 않고 멈춤
+          judge() {
+            local rc=0
+            changed="$(python3 scripts/apply_targets.py "$@" 2> "${work}/admin.txt")" || rc=$?
+            [ "${rc}" -eq 0 ] && return 0
+            if [ "${rc}" -eq 3 ]; then
+              { echo "### 관리자 적용 필요"; echo; cat "${work}/admin.txt"; echo
+                echo "관리자가 \`scripts/apply-group.sh\`로 먼저 적용한 뒤 이 실행을 전체 다시 실행(Re-run all jobs)해야 함(docs/wbs/11-sta.md STA-11)."
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::관리자가 직접 적용해야 하는 변경이 있음. 실행 요약 확인."
+            else
+              echo "::error::적용 대상 판정 실패."
+            fi
+            exit 1
+          }
+          nothing() {
+            echo "운영에 적용할 변경이 없어 승인 요청 없이 끝냄(커밋 \`${GITHUB_SHA:0:12}\`)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+
+          groups="${GROUP}"
+          if [ -z "${groups}" ]; then
+            terraform -chdir="${TF_DIR}" plan -input=false -no-color -lock-timeout=5m -out="${work}/full.bin" > "${work}/plan.log" 2>&1
+            terraform -chdir="${TF_DIR}" show -json "${work}/full.bin" > "${work}/full.json" 2> "${work}/show.log"
+            rm -f "${work}/plan.log"
+            judge --full "${work}/full.json"
+            groups="${changed}"
+            [ -n "${groups}" ] || nothing
+          fi
+
+          targets=()
+          for g in ${groups}; do targets+=("-target=module.${g}"); done
+          terraform -chdir="${TF_DIR}" plan -input=false -no-color -lock-timeout=5m "${targets[@]}" \
             -out="${work}/plan.bin" > "${work}/plan.log" 2>&1
           terraform -chdir="${TF_DIR}" show -json "${work}/plan.bin" > "${work}/plan.json" 2> "${work}/show.log"
+          # 성공한 plan의 원문은 지움. 뒤에서 멈췄을 때 실패 로그 요약에 plan 내용이 섞이지 않게 함
+          rm -f "${work}/plan.log"
+          judge "${work}/plan.json"
+          [ -n "${changed}" ] || nothing
+
+          # -target은 의존하는 그룹의 변경도 함께 잡으므로, 대상에 없는 그룹이 섞이면 중단(apply-group.sh 4단계와 같은 기준)
+          for g in ${changed}; do
+            if [[ " ${groups} " != *" ${g} "* ]]; then
+              echo "::error::대상이 아닌 그룹(${g})의 변경이 plan에 있음. main 최신 상태부터 다시 확인."
+              exit 1
+            fi
+          done
 
           {
-            echo "### 승인 대상 plan: \`${GROUP}\` 그룹 (커밋 \`${GITHUB_SHA:0:12}\`)"
+            echo "### 승인 대상 plan: \`${groups}\` 그룹 (커밋 \`${GITHUB_SHA:0:12}\`)"
             echo
             echo "사유: $(printf '%s' "${REASON}" | python3 scripts/plan_summary.py redact)"
+            echo
+            echo "마지막 적용(\`LAST_APPLIED_SHA\`) 뒤 머지된 인프라 PR. 모르는 변경이 있으면 거절함:"
+            echo
+            bash scripts/list-unapplied-prs.sh
             echo
             python3 scripts/plan_summary.py summary "${work}/plan.json"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -163,20 +222,7 @@ jobs:
             exit 1
           fi
 
-          # 다른 그룹 자원이 섞이면 중단(apply-group.sh 4단계와 같은 기준)
-          others="$(python3 - "${work}/plan.json" "module.${GROUP}." <<'PY'
-          import json, sys
-          plan = json.load(open(sys.argv[1]))
-          for rc in plan.get("resource_changes", []):
-              if (rc["change"]["actions"] != ["no-op"] or rc["change"].get("importing")) and not rc["address"].startswith(sys.argv[2]):
-                  print(rc["address"])
-          PY
-          )"
-          if [ -n "${others}" ]; then
-            echo "::error::다른 그룹 자원이 plan에 있음. main 최신 상태부터 다시 확인."
-            exit 1
-          fi
-
+          echo "groups=${groups}" >> "$GITHUB_OUTPUT"
           echo "fingerprint=$(python3 scripts/plan_fingerprint.py "${work}/plan.json")" >> "$GITHUB_OUTPUT"
 
       - name: 실패 로그 마스킹 요약
@@ -207,6 +253,8 @@ jobs:
   apply:
     name: Terraform Apply (envs/prod)
     needs: [precheck, plan]
+    # 바뀌는 것이 없으면 승인 요청을 만들지 않음
+    if: needs.plan.outputs.groups != ''
     runs-on: ubuntu-24.04
     # GitHub Environment 필수 검토자 승인 전까지 실행이 대기됨(본인 승인·관리자 우회 금지)
     environment: production
@@ -224,15 +272,14 @@ jobs:
         with:
           persist-credentials: false
 
-      # 승인 대기 중 main이 앞서가면 오래된 코드로 새 변경을 되돌릴 수 있어, 승인 뒤 최신 커밋인지 다시 확인함
+      # 승인 대기 중 main에 인프라 코드가 더 머지되면 오래된 코드로 새 변경을 되돌릴 수 있어, 승인 뒤 다시 확인함.
+      # 문서만 머지된 경우는 적용 결과가 같으므로 통과함
       - name: 승인 시점 최신 커밋 확인
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tip="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_REF_NAME}" --jq .sha)"
-          if [ "${tip}" != "${GITHUB_SHA}" ]; then
-            echo "::error::승인 대기 중 ${GITHUB_REF_NAME}가 갱신됨(실행 커밋이 최신 아님). 새로 실행하고 다시 승인받아야 함."
+          git fetch -q --depth=1 origin main
+          if ! git diff --quiet "${GITHUB_SHA}" FETCH_HEAD -- envs/prod modules scripts .github/workflows/apply.yml; then
+            echo "::error::승인 대기 중 main에 인프라 변경이 머지됨. 새로 시작된 실행을 승인하거나 새로 실행해야 함."
             exit 1
           fi
 
@@ -268,7 +315,7 @@ jobs:
 
       - name: 재plan · 지문 비교 · 안전 게이트 · 저장 plan 적용
         env:
-          GROUP: ${{ inputs.group }}
+          GROUPS_TO_APPLY: ${{ needs.plan.outputs.groups }}
           FREEZE_PERIOD: ${{ vars.APPLY_FREEZE_PERIOD }}
           FREEZE_APPROVAL: ${{ inputs.freeze_approval }}
           PLAN_SUMMARY_REDACT: |-
@@ -282,9 +329,13 @@ jobs:
           printf 'expected_account_id = "%s"\n' "${ACCOUNT_ID}" > "${TF_DIR}/terraform.tfvars"
 
           terraform -chdir="${TF_DIR}" init -input=false -no-color -lockfile=readonly -backend-config=backend.hcl > "${work}/init.log" 2>&1
-          terraform -chdir="${TF_DIR}" plan -input=false -no-color -lock-timeout=5m "-target=module.${GROUP}" \
+          targets=()
+          for g in ${GROUPS_TO_APPLY}; do targets+=("-target=module.${g}"); done
+          terraform -chdir="${TF_DIR}" plan -input=false -no-color -lock-timeout=5m "${targets[@]}" \
             -out="${work}/plan.bin" > "${work}/plan.log" 2>&1
           terraform -chdir="${TF_DIR}" show -json "${work}/plan.bin" > "${work}/plan.json" 2> "${work}/show.log"
+
+          rm -f "${work}/plan.log"
 
           # 승인한 plan과 변경 내용이 다르면(승인 뒤 drift·다른 apply 등) 적용하지 않음
           now="$(python3 scripts/plan_fingerprint.py "${work}/plan.json")"
@@ -313,13 +364,19 @@ jobs:
 
           # 적용 직후 변경 없음 재확인. 0만 성공으로 보고 2(변경 남음)·1(점검 실패)은 잡을 실패 처리함
           post_rc=0
-          terraform -chdir="${TF_DIR}" plan -detailed-exitcode -input=false -no-color -lock-timeout=5m "-target=module.${GROUP}" \
+          terraform -chdir="${TF_DIR}" plan -detailed-exitcode -input=false -no-color -lock-timeout=5m "${targets[@]}" \
             > "${work}/post_plan.log" 2>&1 || post_rc=$?
           case "${post_rc}" in
             0) echo "적용 완료(사후 plan 변경 없음, 커밋 \`${GITHUB_SHA}\`). 이어서 apply할 그룹이 없으면 state를 맞춘 뒤 drift 점검 기준 vars.LAST_APPLIED_SHA를 이 커밋으로 갱신해야 함(docs/guides/operations.md 4절)." >> "$GITHUB_STEP_SUMMARY" ;;
             2) echo "::error::적용 후에도 변경이 남음(사후 plan 종료 코드 2). 수렴하지 않은 자원을 확인해야 함."; exit 1 ;;
             *) echo "::error::사후 plan 점검 실패(종료 코드 ${post_rc})."; exit 1 ;;
           esac
+
+          # 적용 중에 되돌리는 PR이 머지되면, 그 실행이 적용 전 state를 읽고 "변경 없음"으로 끝났을 수 있음
+          if ! { git fetch -q --depth=1 origin main && git diff --quiet "${GITHUB_SHA}" FETCH_HEAD -- envs/prod modules; }; then
+            echo "적용하는 동안 main에 인프라 변경이 머지됨. 최신 main의 실행을 전체 다시 실행(Re-run all jobs)해 plan을 다시 확인해야 함." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::적용 중 main에 인프라 변경이 머지됨. 최신 main의 실행을 다시 실행해야 함."
+          fi
 
       # 실패 원인 추적용. 원문 대신 마스킹한 오류 줄만 요약에 남김(공개 저장소)
       - name: 실패 로그 마스킹 요약

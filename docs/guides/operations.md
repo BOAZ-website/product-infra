@@ -58,20 +58,20 @@
   - 엔지니어 팀 승인: `scripts/`·`tests/`·`.github/`·검사 설정과 `bootstrap/`·`versions.tf`·`.tfvars`를 고친 경우입니다
   - 사후 리뷰는 복구 뒤 24시간 안에 합니다
 - apply 기준 브랜치는 `main`(`scripts/apply-group.sh`). 머지 뒤 관리자가 `main`에서 apply합니다
-- `main`에 머지하면 바로 apply합니다. apply하지 못하면 되돌리는 PR을 올립니다. 동결 기간에 머지한 PR은 예외이며 8절에 따라 동결 해제 뒤 apply합니다
-- 승인 후 apply workflow를 켠 뒤에는 `iam`·`obs`·`database`를 뺀 그룹을 workflow로 apply합니다. 실행 방법과 관리자가 직접 apply하는 예외는 `docs/wbs/11-sta.md` STA-11을 따릅니다
+- `main`에 머지하면 바로 apply합니다. apply하지 못하면 되돌리는 PR을 올립니다. 동결 기간에는 3절에 적은 것만 머지합니다
+- 승인 후 apply workflow를 켠 뒤에는 `iam`·`obs`·`database`를 뺀 그룹을 workflow로 apply합니다. 실행 방법과 관리자가 직접 apply하는 예외는 `docs/wbs/11-sta.md` STA-11을 따릅니다. 자동 시작을 켠 뒤에는 `main` 머지로 workflow가 시작됩니다
 - apply 직전 재plan과 `plan_gate.py`가 필수이며 저장한 plan만 적용합니다
 - 보호 자원 delete·replace가 plan에 나오면 승인 없이 apply하지 않습니다
 
 ## 3. 동결 기간 인프라 hotfix (A)
 
 - 동결 기간: 정의와 기간은 engineering-playbook `products/infra.md` "동결"을 따릅니다. 동결은 운영진의 서류 평가가 끝날 때까지 이어지고, 실제 착수일은 `docs/records/decisions.md`에 적습니다(28기는 2026-12-28부터). 시작일은 시즌 이슈를 따릅니다(이번 시즌은 `envs/prod` apply 금지가 2026-11-30부터이고 시즌 동결이 2026-12-07부터이므로 가장 이른 2026-11-30을 시작일로 봅니다. 근거: `docs/records/decisions.md` "2026-12 시즌 apply 금지 유예", `docs/wbs/01-schedule.md` 12월 시즌 일정. 시즌 동결 2026-12-07은 같은 문서와 `docs/records/2026-12-season-readiness.md`). `envs/prod` 일반 apply·import·설정 변경 금지
-- 동결 중 허용: 장애 복구, season-up/down 런북, 코드·PR 준비
+- 동결 중 허용: 장애 복구, season-up/down 런북, 코드·PR 준비. 머지는 아래 승인을 받은 긴급 수정, 계획된 season-down, 운영에 영향이 없는 문서만 합니다(engineering-playbook `products/infra.md` "동결")
 - 대상: 심각도 높음, 지원·접수 기능 중단, 또는 모집 기간에 지원서 제출·임시저장을 눈에 띄게 느리게 만드는 성능 저하(제출이 완료되더라도 포함합니다. 해당 여부는 PM이 판단하고, 응답 시간 수치 기준은 응답 시간 경보(#131)를 만든 뒤 시즌 뒤에 정합니다). 불명확하면 한 단계 높게 봅니다
 - 승인: PM 1명 + apply 권한자 1명(실행자와 다른 사람). 콘솔 선조치는 PM에게 알린 뒤 진행하고 승인은 사후 기록합니다. 미충족이면 동결 해제 뒤로 미루고 PR만 준비합니다
-- 경로 선택: 복구가 분 단위로 급하고 되돌릴 수 있으면 콘솔·런북 선조치, 아니면 코드 경로
+- 경로 선택: 복구가 분 단위로 급하고 되돌릴 수 있으면 콘솔·런북 선조치, 아니면 코드 경로. 콘솔·런북으로 먼저 바꿨으면 코드에 반영할 때까지 `APPLY_AUTO_START`를 `false`로 두고 승인을 기다리는 apply 실행은 거절합니다
 - 코드 경로: `hotfix/*` → main `[Hotfix]` PR → `Apply Ready` 통과 후 머지 → `main`에서 apply(재plan·게이트 → 저장 plan 적용). apply 방법은 2절과 같습니다
-  - `iam`·`obs`·`database`를 뺀 그룹은 workflow를 `freeze_approval`(승인 기록 이슈·PR 번호)과 함께 실행합니다
+  - `iam`·`obs`·`database`를 뺀 그룹은 workflow를 `freeze_approval`(승인 기록 이슈·PR 번호)과 함께 수동으로 실행합니다. 머지로 시작된 자동 실행은 동결 기간 확인에서 실패하므로 쓰지 않습니다
   - 나머지 그룹, STA-11에 적힌 관리자 apply 예외 변경(인스턴스 타입, 보안 그룹 연결 등), workflow를 켜기 전에는 main·origin/main 일치 상태에서 `apply-group.sh`를 씁니다
   - `compute`, `cdn`, `database`는 동결 그룹이라 위 승인을 받은 hotfix에 한해 `allow_frozen_group`(로컬은 `ALLOW_FROZEN_GROUP=1`)도 켭니다
 - workflow의 `freeze_approval`은 숫자인지만 자동으로 검사합니다. environment 승인자는 승인하기 전에 그 이슈·PR을 열어 PM 1명과 실행자가 아닌 apply 권한자 1명의 승인이 있는지 확인하고 없으면 거부합니다
@@ -169,7 +169,7 @@
 
 ## 8. 동결 해제 뒤 첫 apply (매 시즌)
 
-모집 시즌마다 동결 기간에는 PR을 머지만 하고 apply하지 않습니다(3절 "동결 중 허용: 코드·PR 준비"). 그래서 동결이 풀린 뒤 첫 apply에는 여러 PR의 변경이 한꺼번에 나옵니다. 이 절은 그 apply를 시즌마다 같은 방법으로 하기 위한 절차입니다
+동결 기간에 준비한 PR은 머지하지 않고 두었다가(3절) 동결이 풀리면 하나씩 머지하고 apply합니다. 동결 전에 머지했지만 apply하지 못한 변경이 남아 있으면 첫 apply에 함께 나오므로, 새 PR을 머지하기 전에 아래 절차로 먼저 적용합니다. 남은 변경이 없으면 이 절차를 건너뜁니다
 
 | 순서 | 할 일 | 통과 기준 |
 |---|---|---|
@@ -204,6 +204,7 @@
 - 투입하지 않는 경우: DB 장애나 배포 번들 자체의 문제. EC2-B도 같은 DB와 마지막 성공 번들을 쓰므로 같은 이유로 실패합니다
 - 9-6을 마칠 때까지 backend `main` 머지와 수동 배포 금지(`cd.yml`이 `main` CI 완료 시 자동 배포합니다)
 - 9-6을 마칠 때까지 `envs/prod` apply 금지(EC2-B가 중지되거나 고정 IP가 EC2-A로 돌아갈 수 있습니다)
+- 9-6을 마칠 때까지 `main`에 인프라 코드를 머지하지 않습니다. 투입 전에 저장소 변수 `APPLY_AUTO_START`를 `false`로 바꾸고 승인을 기다리는 apply 실행은 거절합니다. 자동 시작은 전체 plan을 쓰므로 다른 PR을 머지해도 EC2-B를 중지하는 변경이 승인 요청에 들어갑니다. 9-6을 마치고 plan에 변경이 없으면 원래 값으로 되돌립니다
 - 보안 그룹을 임시로 열지 않습니다
 - 투입 시각·근거·승인자·실행한 명령을 장애 이슈와 `docs/records/decisions.md`에 남기고, playbook `process/incident.md`의 운영 변경 기록 규칙을 따릅니다. 동결 기간이면 3절 승인(PM 1명 + apply 권한자 1명)도 따릅니다
 - 명령은 저장소 루트에서 실행합니다. 9-3에는 로컬 `session-manager-plugin`과 MFA 세션 자격 증명이 필요합니다

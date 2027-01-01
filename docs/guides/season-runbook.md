@@ -173,7 +173,7 @@ aws cloudwatch describe-alarms --query 'MetricAlarms[].AlarmName' \
 ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh cdn
 ```
 
-- 승인 후 apply workflow를 켠 뒤에는 위 명령 대신 workflow에서 `cdn` 그룹을 `allow_frozen_group`을 켜고 실행합니다(`operations.md` 2절)
+- 승인 후 apply workflow를 켠 뒤에는 위 명령 대신 workflow에서 `cdn` 그룹을 `allow_frozen_group`을 켜고 실행합니다(`operations.md` 2절). 자동 시작을 켰고 동결 기간이 아니면 `api_origin` PR을 머지할 때 시작된 실행을 승인합니다
 
 - 대상이나 포트가 다르거나 한 대라도 `healthy`가 아니면 시간 초과 시 exit 1을 반환합니다. 조회 실패는 exit 2를 반환합니다. 두 경우 모두 origin 교체를 중단합니다
 
