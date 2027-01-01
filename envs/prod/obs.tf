@@ -12,7 +12,7 @@ locals {
   # 기존 SNS 주제 이름(import id 조립에도 씀)
   obs_alert_topic_name = "boaz-alerts"
 
-  # 경보 설명 22개 중 기존 경보 12개분(형식 검사는 tests/static/test_alarm_descriptions.py)
+  # 경보 설명 25개 중 기존 경보 12개분(형식 검사는 tests/static/test_alarm_descriptions.py)
   # - 첫 줄: <구분> · <신호> (<사용자 영향>, 심각도 <높음|중간|낮음>). 심각도는 engineering-playbook process/incident.md "경보별 기본 심각도" 표 그대로
   # - 둘째 줄부터 "먼저 볼 것": 누구나 할 확인을 앞에, 인프라 담당 확인을 뒤에
   # - EC2-B 경보도 표대로(상태 검사 높음, 자원 낮음). 평시 정지 상태라 울려도 무시하고, 예비 서버 투입 중이면 장애로 취급
@@ -159,8 +159,12 @@ module "obs" {
   # 운영 대시보드의 admin 5xx 비율 위젯용. storage 그룹 값의 admin 배포 ID를 같이 씀(#174)
   dashboard_admin_distribution_id = local.group_vars.storage.frontend_distribution_ids["admin"]
 
-  # 시즌 상태에 따라 운영 대시보드의 ALB 구역·시즌 경보를 넣고 뺌(#174). ALB는 season-up.sh가 만든 것을 이름으로 조회함
-  alb_enabled = local.season.alb_enabled
+  # 시즌 상태에 따라 시즌 경보와 운영 대시보드의 ALB 구역을 넣고 뺌(#174, SEA-02)
+  # compute 자원을 참조하므로 시즌을 켜고 끌 때 compute를 먼저 apply해야 함. 순서가 바뀌면 obs plan에 ALB 생성·삭제가 섞여 apply-group.sh가 멈춤
+  # 평시에도 compute에 apply하지 않은 변경이 남아 있으면 obs apply가 같은 이유로 멈출 수 있음
+  alb_enabled                 = local.season.alb_enabled
+  alb_arn_suffix              = module.compute.alb_arn_suffix
+  alb_target_group_arn_suffix = module.compute.target_group_arn_suffix
 
   # 월 비용 예산(#243). 평시 월 53~55달러, 시즌 달 약 110~130달러(2026-06~12 비용 탐색기) 기준으로 2026-12-22 PM 결정
   monthly_budget_usd         = local.obs_monthly_budget_usd[local.obs_budget_season]

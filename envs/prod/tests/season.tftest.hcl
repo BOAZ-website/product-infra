@@ -209,7 +209,7 @@ mock_provider "aws" {
   override_resource {
     target = module.compute.aws_lb_target_group.api
     # 등록·listener가 ARN 형식을 검사하므로 가짜 ARN을 줌(계정 ID 자리는 aws)
-    values = { arn = "arn:aws:elasticloadbalancing:ap-northeast-2:aws:targetgroup/fake-tg/0" }
+    values = { arn = "arn:aws:elasticloadbalancing:ap-northeast-2:aws:targetgroup/fake-tg/0", arn_suffix = "targetgroup/fake-tg/0" }
   }
   override_resource {
     target = module.compute.aws_lb_target_group_attachment.api
@@ -220,7 +220,7 @@ mock_provider "aws" {
   override_resource {
     target          = module.compute.aws_lb.api
     override_during = plan
-    values          = { dns_name = "fake-alb.example.invalid", arn = "arn:aws:elasticloadbalancing:ap-northeast-2:aws:loadbalancer/app/fake-alb/0" }
+    values          = { dns_name = "fake-alb.example.invalid", arn = "arn:aws:elasticloadbalancing:ap-northeast-2:aws:loadbalancer/app/fake-alb/0", arn_suffix = "app/fake-alb/0" }
   }
   override_resource {
     target = module.cdn.aws_cloudfront_distribution.api
@@ -363,6 +363,12 @@ run "off_ec2_is_offseason" {
     condition     = local.obs_monthly_budget_usd[local.obs_budget_season] == 80
     error_message = "평시 월 비용 예산은 80달러여야 합니다(#243)."
   }
+  assert {
+    condition = length(module.obs.season_alarms) == 0 && !anytrue([
+      for t in ["6. ALB", "boaz-prod-alb-", "ec2-b-agent-data-missing"] : strcontains(nonsensitive(module.obs.dashboard_body), t)
+    ])
+    error_message = "평시에는 시즌 경보가 없고 대시보드에도 ALB 구역과 시즌 경보가 없어야 합니다."
+  }
 }
 
 run "on_ec2_is_transition" {
@@ -384,6 +390,28 @@ run "on_ec2_is_transition" {
   assert {
     condition     = local.season.api_origin.target == "ec2_a" && local.season.api_origin.port == 8080
     error_message = "전환 중(on + ec2)에는 origin이 아직 EC2-A:8080이어야 합니다."
+  }
+  assert {
+    condition = { for k, v in module.obs.season_alarms : k => "${v.metric} ${v.condition}" } == {
+      boaz-prod-alb-healthy-hosts-low    = "HealthyHostCount Minimum LessThanThreshold 2 60s 3/3 breaching"
+      boaz-prod-alb-5xx-count            = "HTTPCode_ELB_5XX_Count Sum GreaterThanOrEqualToThreshold 1 300s 1/1 notBreaching"
+      boaz-prod-ec2-b-agent-data-missing = "mem_used_percent SampleCount LessThanThreshold 1 300s 2/2 breaching"
+    }
+    error_message = "season_capacity = on이면 정해진 조건의 시즌 경보 3개가 있어야 합니다."
+  }
+  assert {
+    condition = (
+      module.obs.season_alarms["boaz-prod-alb-healthy-hosts-low"].dimensions == tomap({ TargetGroup = "targetgroup/fake-tg/0", LoadBalancer = "app/fake-alb/0" }) &&
+      module.obs.season_alarms["boaz-prod-alb-5xx-count"].dimensions == tomap({ LoadBalancer = "app/fake-alb/0" })
+    )
+    error_message = "ALB 경보 차원에는 compute가 넘긴 ALB·대상 그룹 ARN 접미사가 각각 맞게 들어가야 합니다."
+  }
+  assert {
+    condition = alltrue([
+      for s in concat(["6. ALB", "app/fake-alb/0", "targetgroup/fake-tg/0"], [for n in keys(module.obs.season_alarms) : ":alarm:${n}\""]) :
+      strcontains(nonsensitive(module.obs.dashboard_body), s)
+    ])
+    error_message = "시즌 대시보드에 ALB 구역, compute가 넘긴 ARN 접미사, 시즌 경보 3개가 모두 있어야 합니다."
   }
 }
 

@@ -35,8 +35,9 @@ resource "aws_db_parameter_group" "main" {
 # - username·db_name·port·availability_zone·option_group_name은 적지 않음. 적지 않으면 실제 값을 그대로 따름
 # - iops·storage_throughput은 적지 않음(gp3 20GB에서는 기본값 고정이라 적으면 오류)
 # - password 인자는 쓰지 않음. 비밀번호는 Terraform이 관리하지 않음(RDB-01-02)
-# - apply_immediately는 적지 않음(기본값 false). 인스턴스 설정 변경은 다음 유지보수 창에 적용됨
-#   시즌 전환(Multi-AZ)을 Terraform으로 옮길 때 즉시 적용 여부를 정함(SEA-02)
+# - apply_immediately = true: 시즌 전환의 Multi-AZ 변경이 유지보수 창까지 미뤄지지 않게 함
+#   영향: 인스턴스 사양 등 다른 RDS 변경도 apply 즉시 적용됨. 재시작이 필요한 변경은 바로 중단이 생길 수 있음
+#   RDS에 대기 중인 변경은 plan에 나오지 않지만 함께 적용됨. apply 전에 PendingModifiedValues가 비어 있는지 확인함(season-runbook.md 4절)
 # - IAM 데이터베이스 인증은 켜지 않음(Trivy AWS-0176 예외): 현행 값이 꺼짐이고, 켜는 것은 import 범위 밖의 설정 변경임
 #trivy:ignore:AWS-0176
 resource "aws_db_instance" "main" {
@@ -63,6 +64,7 @@ resource "aws_db_instance" "main" {
   maintenance_window         = var.instance.maintenance_window
   copy_tags_to_snapshot      = true
   auto_minor_version_upgrade = true
+  apply_immediately          = true
 
   # 로그 그룹은 obs 그룹이 관리함(OBS-01-07). 목록이 실제 값과 다르면 내보내기가 바뀜(RDB-01-06)
   enabled_cloudwatch_logs_exports = var.instance.enabled_cloudwatch_logs_exports

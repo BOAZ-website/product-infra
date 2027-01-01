@@ -36,3 +36,14 @@ output "target_group_arn" {
   description = "api Target Group ARN(params의 TARGET_GROUP_ARN)"
   value       = aws_lb_target_group.api.arn
 }
+
+# obs 시즌 경보·대시보드의 지표 차원. ALB는 만들 때마다 접미사가 바뀜(SEA-02)
+output "alb_arn_suffix" {
+  description = "ALB ARN 접미사(obs 시즌 경보·대시보드). 시즌 off면 null"
+  value       = one(aws_lb.api[*].arn_suffix)
+}
+
+output "target_group_arn_suffix" {
+  description = "api Target Group ARN 접미사(obs 시즌 경보·대시보드)"
+  value       = aws_lb_target_group.api.arn_suffix
+}

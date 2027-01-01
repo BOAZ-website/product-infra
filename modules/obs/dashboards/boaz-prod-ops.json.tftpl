@@ -24,7 +24,8 @@
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-A-디스크 과부하",
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-B-디스크 과부하",
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:EC2-B-메모리 과부하",%{ if alb_enabled }
-          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-alb-healthy-hosts-low",%{ endif }
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-alb-healthy-hosts-low",
+          "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-alb-5xx-count",%{ endif }
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-api-5xx-count",
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-app-log-missing",
           "arn:aws:cloudwatch:ap-northeast-2:${account_id}:alarm:boaz-prod-api-health-check-failed",
