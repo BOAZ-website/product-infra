@@ -1,0 +1,13 @@
+name: Env Deny Test
+# production environment가 dev 밖의 브랜치와 PR을 거부하는지 확인하는 시험용(#373). 머지하지 않고 확인 뒤 지움
+on:
+  push:
+    branches: [test/373-env-deny]
+  pull_request:
+permissions: {}
+jobs:
+  deny:
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - run: echo "거부되지 않음"
