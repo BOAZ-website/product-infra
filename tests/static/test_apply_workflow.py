@@ -13,6 +13,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
@@ -143,14 +144,16 @@ def test_ci_apply_role_pins_production_environment_without_wildcard():
 def test_apply_workflow_rejects_stale_revision_and_unconverged_post_plan():
     """승인 뒤 최신 커밋 재확인, 사후 plan 0 외 실패 처리, 실패 로그 마스킹 요약을 확인한다."""
     text = APPLY_YML.read_text(encoding="utf-8")
-    assert text.find("승인 시점 최신 커밋 확인") < text.find("AWS 자격 증명(OIDC apply 전용 역할)"), "최신 커밋 확인은 자격 증명 전에 있어야 함"
+    code = _code(text)
+    assert code.index("- name: 승인 시점 최신 커밋 확인") < code.index("- name: AWS 자격 증명(OIDC apply 전용 역할)")
     assert "적용 후에도 변경이 남음" in text and "exit 1 ;;" in text, "사후 plan 종료 코드 2 실패 처리 누락"
     assert apply_warns_after_post_plan(text), "적용 중 머지된 인프라 변경 경고 누락"
-    assert "if: failure()" in text and "plan_summary.py redact" in text, "실패 로그 마스킹 요약 누락"
+    assert text.count("if: failure() || cancelled()") == 2 and "plan_summary.py redact" in text, "실패 로그 마스킹 요약 누락"
 
 
 def apply_warns_after_post_plan(text: str) -> bool:
-    return text.find("사후 plan 점검 실패") < text.find("::warning::적용 중 main에 인프라 변경이 머지됨")
+    step = text.split("- name: 적용 중 머지된 인프라 변경 확인\n")[1].split("- name:")[0]
+    return "if: always()" in step and text.find("사후 plan 점검 실패") < text.find(step)
 
 
 def test_apply_role_can_plan_and_denies_data_plane_like_plan_role():
@@ -299,7 +302,8 @@ def test_latest_commit_check_ignores_docs_only_merge(path, ok, tmp_path):
 
 FAKE_TERRAFORM = """#!/bin/sh
 case "$*" in
-  *" plan "*) echo "$*" >> "$LOG"; for a; do case $a in -out=*) case "$*" in *-target=*) echo target;; *) echo full;; esac > "${a#-out=}";; esac; done ;;
+  *" plan "*) echo LEAK; echo "$*" >> "$LOG"; case "$*" in *-detailed-exitcode*) exit "$POST_RC";; esac; for a; do case $a in -out=*) case "$*" in *-target=*) echo target;; *) echo full;; esac > "${a#-out=}";; esac; done ;;
+  *" apply "*) echo LEAK; echo "$*" >> "$LOG" ;;
   *" show "*) for last; do :; done; cat "$PLANS/$(cat "$last").json" ;;
 esac
 """
@@ -327,7 +331,7 @@ def test_plan_step_picks_groups(group, full, target, rc, out, summary, tmp_path)
     fake.write_text(FAKE_TERRAFORM, encoding="utf-8")
     fake.chmod(0o755)
     for name, addresses in {"full": full or [], "target": full if target is None else target}.items():
-        (tmp_path / f"{name}.json").write_text(json.dumps({"resource_changes": [_change(a) for a in addresses]}), encoding="utf-8")
+        (tmp_path / f"{name}.json").write_text(json.dumps({"format_version": "1.2", "resource_changes": [_change(a) for a in addresses]}), encoding="utf-8")
     files = {k: tmp_path / k for k in ("out", "summary", "log")}
     for f in files.values():
         f.touch()
@@ -343,12 +347,43 @@ def test_plan_step_picks_groups(group, full, target, rc, out, summary, tmp_path)
     output = files["out"].read_text(encoding="utf-8")
     assert output.splitlines()[:1] == ([out] if out else [])
     assert ("fingerprint=" in output) is bool(out)
+    assert "LEAK" not in result.stdout + result.stderr + files["summary"].read_text(encoding="utf-8"), "plan 원문이 공개 로그에 나옴"
     assert not (tmp_path / "tfapply" / "plan.log").exists(), "성공한 plan 원문이 실패 로그 요약에 섞이지 않아야 함"
     assert summary in files["summary"].read_text(encoding="utf-8")
     plans = files["log"].read_text(encoding="utf-8").splitlines()
     assert ("-target=" not in plans[0]) is (group == ""), "자동 시작만 전체 plan으로 그룹을 정함"
     if out:
         assert re.findall(r"-target=module\.(\w+)", plans[-1]) == out.removeprefix("groups=").split()
+
+
+@pytest.mark.parametrize(
+    ("actions", "approved", "post_rc", "applied", "ok"),
+    [("update", True, 0, True, True), ("update", False, 0, False, False), ("delete", True, 0, False, False), ("update", True, 2, True, False)],
+    ids=["approved", "fingerprint-differs", "gate-blocks", "not-converged"],
+)
+def test_apply_step_applies_only_approved_plan(actions, approved, post_rc, applied, ok, tmp_path):
+    """가짜 terraform으로 apply 단계를 실행해 승인한 plan만 적용하고, plan 원문이 로그에 나오지 않는지 확인한다."""
+    fake = tmp_path / "terraform"
+    fake.write_text(FAKE_TERRAFORM, encoding="utf-8")
+    fake.chmod(0o755)
+    plan, log, summary = (tmp_path / n for n in ("target.json", "log", "summary"))
+    plan.write_text(json.dumps({"format_version": "1.2", "resource_changes": [_change("module.cdn.a.b", actions=(actions,))]}), encoding="utf-8")
+    summary.touch()
+    (tmp_path / "tf").mkdir()
+    fingerprint = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "plan_fingerprint.py"), str(plan)], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    env = {
+        **os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "PLANS": str(tmp_path), "LOG": str(log), "POST_RC": str(post_rc),
+        "RUNNER_TEMP": str(tmp_path), "TF_DIR": str(tmp_path / "tf"), "STATE_BUCKET": "b", "ACCOUNT_ID": "1", "GROUPS_TO_APPLY": "cdn",
+        "APPROVED_FINGERPRINT": fingerprint if approved else "0", "FREEZE_PERIOD": "none", "FREEZE_APPROVAL": "",
+        "GITHUB_SHA": "a" * 40, "GITHUB_STEP_SUMMARY": str(summary),
+    }
+    script = _run_step("재plan · 지문 비교 · 안전 게이트 · 저장 plan 적용")
+    result = subprocess.run(["bash", "-e", "-c", script], cwd=ROOT, env=env, capture_output=True, text=True)
+    assert (result.returncode == 0) is ok, result.stdout + result.stderr
+    assert (" apply " in log.read_text(encoding="utf-8")) is applied
+    assert "LEAK" not in result.stdout + result.stderr + summary.read_text(encoding="utf-8"), "plan 원문이 공개 로그에 나옴"
 
 
 @pytest.mark.parametrize("job", [0, 1], ids=["plan", "apply"])

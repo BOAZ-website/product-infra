@@ -23,7 +23,7 @@
 
 - 동작: `master`를 포함한 모든 팀원은 승인 1명 + `Apply Ready` 통과가 필요합니다. CI 장애로 `Apply Ready`가 돌지 못하면 누구도 머지할 수 없습니다
 
-- `Apply Ready`는 `ci.yml`의 `apply-ready` 잡. `pull_request`(base `main`)에서만 실행되고, sensitive·gitleaks·fmt·validate·tflint·python-tests·plan이 모두 성공해야 통과합니다. plan 잡의 안전 게이트가 보호 자원(RDS, S3, CloudFront) 삭제·교체를 막습니다. `terraform apply`는 실행하지 않으며 apply는 관리자가 따로 실행합니다
+- `Apply Ready`는 `ci.yml`의 `apply-ready` 잡. `pull_request`(base `main`)에서만 실행되고, sensitive·gitleaks·fmt·validate·tflint·python-tests·plan이 모두 성공해야 통과합니다. plan 잡의 안전 게이트가 보호 자원(RDS, S3, CloudFront) 삭제·교체를 막습니다. `terraform apply`는 실행하지 않으며 apply는 머지 뒤 승인 후 apply workflow나 관리자가 실행합니다(2절)
 - `ci.yml`에서 `Apply Ready`를 조건부로 건너뛰게 바꾸지 않습니다(건너뛴 필수 검사는 통과로 처리됩니다)
 - 승인 수는 0명에서 1명으로 늘었습니다
 - 룰셋을 켜고 클래식 보호를 지우기 전 확인할 3가지
@@ -53,11 +53,15 @@
 | `Apply Ready`가 코드 문제로 실패 | 코드를 고칩니다 |
 | CI가 돌 수 없는 장애 | 우회하지 않습니다. CI를 고치거나 재실행합니다. 재실행은 PR의 실패한 실행을 Actions 화면에서 전체 다시 실행(Re-run all jobs)하거나 PR 이벤트를 다시 일으킵니다(빈 커밋 push 또는 PR 닫았다 다시 열기). `workflow_dispatch`는 `pull_request` 조건이 아니라 PR의 `Apply Ready`를 다시 만들지 못하며, 실패한 잡만 재실행하는 방식은 쓰지 않습니다. 복구 완료 기준은 대상 PR의 필수 검사 통과입니다. 급한 복구는 콘솔·런북으로 먼저 합니다. 이 경우 동결 기간에도 사후 PR 기한은 CI 복구 뒤 24시간입니다. 장애 이슈에 콘솔 변경 목록(자원, 변경 내용, 담당, 시각)을 바로 기록하고, 사후 PR이 머지되기 전에는 이슈를 닫지 않습니다. 이 예외는 이 행에만 정의하고 다른 문서는 여기를 참조합니다 |
 
+- 콘솔·런북으로 먼저 바꿀 때(동결 여부와 관계없음)
+  - 바꾸기 전에 저장소 변수 `APPLY_AUTO_START`를 `false`로 바꾸고, 승인을 기다리는 apply 실행은 거절합니다
+  - 이미 승인된 apply 실행은 변수를 꺼도 계속되며 콘솔에서 바꾼 내용을 되돌릴 수 있습니다. Actions에서 확인하고, 진행 중이면 취소하지 않고 끝날 때까지 기다립니다
+  - 바꾼 내용을 코드에 반영하고 `-target` 없는 전체 plan에 변경이 없으면 `APPLY_AUTO_START`를 원래 값으로 되돌립니다. 끈 동안 머지한 변경은 다시 켜도 자동으로 시작되지 않으므로 수동 실행이나 `scripts/apply-group.sh`로 적용합니다
 - hotfix 승인
   - 봇 승인: 열린 `[Hotfix]` 이슈 1개를 연결하고 `.tf`·`.md`만 고쳤으면 봇 승인만으로 머지할 수 있습니다(engineering-playbook 결정 0036)
   - 엔지니어 팀 승인: `scripts/`·`tests/`·`.github/`·검사 설정과 `bootstrap/`·`versions.tf`·`.tfvars`를 고친 경우입니다
   - 사후 리뷰는 복구 뒤 24시간 안에 합니다
-- apply 기준 브랜치는 `main`(`scripts/apply-group.sh`). 머지 뒤 관리자가 `main`에서 apply합니다
+- apply 기준 브랜치는 `main`(`scripts/apply-group.sh`). 머지 뒤 `main`에서 승인 후 apply workflow나 관리자가 apply합니다
 - `main`에 머지하면 바로 apply합니다. apply하지 못하면 되돌리는 PR을 올립니다. 동결 기간에는 3절에 적은 것만 머지합니다
 - 승인 후 apply workflow를 켠 뒤에는 `iam`·`obs`·`database`를 뺀 그룹을 workflow로 apply합니다. 실행 방법과 관리자가 직접 apply하는 예외는 `docs/wbs/11-sta.md` STA-11을 따릅니다. 자동 시작을 켠 뒤에는 `main` 머지로 workflow가 시작됩니다
 - apply 직전 재plan과 `plan_gate.py`가 필수이며 저장한 plan만 적용합니다
@@ -69,7 +73,7 @@
 - 동결 중 허용: 장애 복구, season-up/down 런북, 코드·PR 준비. 머지는 아래 승인을 받은 긴급 수정, 계획된 season-down, 운영에 영향이 없는 문서만 합니다(engineering-playbook `products/infra.md` "동결")
 - 대상: 심각도 높음, 지원·접수 기능 중단, 또는 모집 기간에 지원서 제출·임시저장을 눈에 띄게 느리게 만드는 성능 저하(제출이 완료되더라도 포함합니다. 해당 여부는 PM이 판단하고, 응답 시간 수치 기준은 응답 시간 경보(#131)를 만든 뒤 시즌 뒤에 정합니다). 불명확하면 한 단계 높게 봅니다
 - 승인: PM 1명 + apply 권한자 1명(실행자와 다른 사람). 콘솔 선조치는 PM에게 알린 뒤 진행하고 승인은 사후 기록합니다. 미충족이면 동결 해제 뒤로 미루고 PR만 준비합니다
-- 경로 선택: 복구가 분 단위로 급하고 되돌릴 수 있으면 콘솔·런북 선조치, 아니면 코드 경로. 콘솔·런북으로 먼저 바꿨으면 코드에 반영할 때까지 `APPLY_AUTO_START`를 `false`로 두고 승인을 기다리는 apply 실행은 거절합니다
+- 경로 선택: 복구가 분 단위로 급하고 되돌릴 수 있으면 콘솔·런북 선조치, 아니면 코드 경로. 콘솔·런북으로 먼저 바꿀 때는 2절의 자동 시작 끄기를 먼저 합니다
 - 코드 경로: `hotfix/*` → main `[Hotfix]` PR → `Apply Ready` 통과 후 머지 → `main`에서 apply(재plan·게이트 → 저장 plan 적용). apply 방법은 2절과 같습니다
   - `iam`·`obs`·`database`를 뺀 그룹은 workflow를 `freeze_approval`(승인 기록 이슈·PR 번호)과 함께 수동으로 실행합니다. 머지로 시작된 자동 실행은 동결 기간 확인에서 실패하므로 쓰지 않습니다
   - 나머지 그룹, STA-11에 적힌 관리자 apply 예외 변경(인스턴스 타입, 보안 그룹 연결 등), workflow를 켜기 전에는 main·origin/main 일치 상태에서 `apply-group.sh`를 씁니다
@@ -98,7 +102,7 @@
   - 기록: 적용하기 전에 `terraform -chdir=envs/prod show -json <파일> > <JSON 파일>`과 `python3 scripts/plan_summary.py drift <JSON 파일>`로 만든 요약과 차이별 원인을 그룹 이슈에 남깁니다. 값은 적지 않습니다
   - 조건: 요약에 나온 차이를 모두 설명할 수 있을 때만 적용합니다. 이번 apply와 관계없거나 원인을 모르는 차이가 있으면 적용하지 않고 "drift 처리"를 따릅니다(적용하면 그 차이가 점검에 다시 나오지 않습니다). 위 "drift 판정"에서 세지 않는 알려진 차이는 요약에 나오지 않으며 이 조건에서 제외합니다
   - 적용: `terraform -chdir=envs/prod apply <파일>`. 자원은 바꾸지 않고 state만 갱신합니다
-- 기준 커밋 갱신: `envs/prod` apply를 마치면 apply를 실행한 사람이 저장소 변수 `LAST_APPLIED_SHA`를 그 apply 커밋으로 바꿉니다
+- 기준 커밋 갱신: `envs/prod` apply를 마치면 apply를 실행한 사람(승인 후 apply workflow는 승인한 사람)이 저장소 변수 `LAST_APPLIED_SHA`를 그 apply 커밋으로 바꿉니다
   - 시점: apply 뒤 "No changes"를 확인한 직후. 여러 그룹을 이어서 apply하면 마지막 그룹까지 마친 뒤 한 번 바꿉니다
   - 조건: `-target` 없는 전체 plan에 아직 apply하지 않은 import·주소 이동(`moved`)이 없어야 합니다. 남아 있으면 자원이 같아도 drift로 나옵니다
   - 명령: `gh variable set LAST_APPLIED_SHA --body <apply 커밋 SHA>`. `scripts/apply-group.sh`가 끝에 SHA를 채워 출력합니다. 그 밖의 경로로 apply했으면 apply한 커밋의 SHA로 직접 실행합니다
@@ -204,7 +208,7 @@
 - 투입하지 않는 경우: DB 장애나 배포 번들 자체의 문제. EC2-B도 같은 DB와 마지막 성공 번들을 쓰므로 같은 이유로 실패합니다
 - 9-6을 마칠 때까지 backend `main` 머지와 수동 배포 금지(`cd.yml`이 `main` CI 완료 시 자동 배포합니다)
 - 9-6을 마칠 때까지 `envs/prod` apply 금지(EC2-B가 중지되거나 고정 IP가 EC2-A로 돌아갈 수 있습니다)
-- 9-6을 마칠 때까지 `main`에 인프라 코드를 머지하지 않습니다. 투입 전에 저장소 변수 `APPLY_AUTO_START`를 `false`로 바꾸고 승인을 기다리는 apply 실행은 거절합니다. 자동 시작은 전체 plan을 쓰므로 다른 PR을 머지해도 EC2-B를 중지하는 변경이 승인 요청에 들어갑니다. 9-6을 마치고 plan에 변경이 없으면 원래 값으로 되돌립니다
+- 9-6을 마칠 때까지 `main`에 인프라 코드를 머지하지 않습니다. 투입 전에 2절 "콘솔·런북으로 먼저 바꿀 때"에 따라 자동 시작을 끄고 진행 중인 apply가 없는지 확인합니다. 자동 시작은 전체 plan을 쓰므로 다른 PR을 머지해도 EC2-B를 중지하는 변경이 승인 요청에 들어갑니다. 9-6을 마치고 plan에 변경이 없으면 원래 값으로 되돌립니다
 - 보안 그룹을 임시로 열지 않습니다
 - 투입 시각·근거·승인자·실행한 명령을 장애 이슈와 `docs/records/decisions.md`에 남기고, playbook `process/incident.md`의 운영 변경 기록 규칙을 따릅니다. 동결 기간이면 3절 승인(PM 1명 + apply 권한자 1명)도 따릅니다
 - 명령은 저장소 루트에서 실행합니다. 9-3에는 로컬 `session-manager-plugin`과 MFA 세션 자격 증명이 필요합니다

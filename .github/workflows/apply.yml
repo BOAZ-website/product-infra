@@ -12,7 +12,8 @@ name: Terraform Apply (Approved)
 #   자동은 전체 plan에서 바뀌는 그룹을 모두 한 plan에 넣음(순서는 Terraform이 정함). 동결 그룹(compute·cdn)도 동결 기간 변수로만 막음
 # - 바뀌는 것이 없으면 승인 요청 없이 끝남
 # - iam·obs·database 그룹은 대상에서 뺌. apply 역할에 쓰기 권한이 없음(이유: bootstrap/ci_apply_write.tf). 관리자가 apply-group.sh로 실행함.
-#   이 그룹이나 시즌 전환 변경이 plan에 있으면 승인 전에 멈춤(scripts/apply_targets.py)
+#   이 그룹의 변경, ALB·listener 변경, 새 버킷·CloudFront 자원 생성, 인스턴스 타입·보안 그룹 연결 변경이 plan에 있으면
+#   승인 전에 멈춤(scripts/apply_targets.py). EC2-B 전원·태그 변경은 막지 않음
 # - 동결 기간(저장소 변수 APPLY_FREEZE_PERIOD)에는 operations.md 3절 승인 기록(이슈·PR 번호)이 있어야 실행함
 
 on:
@@ -158,27 +159,31 @@ jobs:
           judge() {
             local rc=0
             changed="$(python3 scripts/apply_targets.py "$@" 2> "${work}/admin.txt")" || rc=$?
-            [ "${rc}" -eq 0 ] && return 0
+            if [ "${rc}" -eq 0 ]; then
+              cat "${work}/admin.txt" >> "$GITHUB_STEP_SUMMARY" # 판정에서 제외한 자원 안내
+              return 0
+            fi
             if [ "${rc}" -eq 3 ]; then
               { echo "### 관리자 적용 필요"; echo; cat "${work}/admin.txt"; echo
-                echo "관리자가 \`scripts/apply-group.sh\`로 먼저 적용한 뒤 이 실행을 전체 다시 실행(Re-run all jobs)해야 함(docs/wbs/11-sta.md STA-11)."
+                echo "관리자가 최신 main에서 \`scripts/apply-group.sh <그룹>\`으로 먼저 적용한 뒤(compute·database·cdn은 \`ALLOW_FROZEN_GROUP=1\`을 붙임) 이 실행을 전체 다시 실행(Re-run all jobs)해야 함. 그 사이 인프라 PR이 더 머지됐으면 이 실행 대신 최신 main의 실행을 다시 실행함(docs/wbs/11-sta.md STA-11)."
               } >> "$GITHUB_STEP_SUMMARY"
               echo "::error::관리자가 직접 적용해야 하는 변경이 있음. 실행 요약 확인."
             else
-              echo "::error::적용 대상 판정 실패."
+              # 오류 메시지에 plan 값이 섞일 수 있어 마지막 줄의 종류만 출력함
+              echo "::error::적용 대상 판정 실패(종료 코드 ${rc}): $(tail -n 1 "${work}/admin.txt" | cut -d: -f1)"
             fi
             exit 1
           }
           nothing() {
-            echo "운영에 적용할 변경이 없어 승인 요청 없이 끝냄(커밋 \`${GITHUB_SHA:0:12}\`)." >> "$GITHUB_STEP_SUMMARY"
+            echo "운영에 적용할 자원 변경이 없어 승인 요청 없이 끝냄(output 변경은 세지 않음, 커밋 \`${GITHUB_SHA:0:12}\`)." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           }
 
           groups="${GROUP}"
           if [ -z "${groups}" ]; then
             terraform -chdir="${TF_DIR}" plan -input=false -no-color -lock-timeout=5m -out="${work}/full.bin" > "${work}/plan.log" 2>&1
-            terraform -chdir="${TF_DIR}" show -json "${work}/full.bin" > "${work}/full.json" 2> "${work}/show.log"
             rm -f "${work}/plan.log"
+            terraform -chdir="${TF_DIR}" show -json "${work}/full.bin" > "${work}/full.json" 2> "${work}/show.log"
             judge --full "${work}/full.json"
             groups="${changed}"
             [ -n "${groups}" ] || nothing
@@ -188,9 +193,9 @@ jobs:
           for g in ${groups}; do targets+=("-target=module.${g}"); done
           terraform -chdir="${TF_DIR}" plan -input=false -no-color -lock-timeout=5m "${targets[@]}" \
             -out="${work}/plan.bin" > "${work}/plan.log" 2>&1
-          terraform -chdir="${TF_DIR}" show -json "${work}/plan.bin" > "${work}/plan.json" 2> "${work}/show.log"
           # 성공한 plan의 원문은 지움. 뒤에서 멈췄을 때 실패 로그 요약에 plan 내용이 섞이지 않게 함
           rm -f "${work}/plan.log"
+          terraform -chdir="${TF_DIR}" show -json "${work}/plan.bin" > "${work}/plan.json" 2> "${work}/show.log"
           judge "${work}/plan.json"
           [ -n "${changed}" ] || nothing
 
@@ -222,11 +227,13 @@ jobs:
             exit 1
           fi
 
+          # echo 안에서 실행하면 실패해도 넘어가므로 따로 계산함
+          fingerprint="$(python3 scripts/plan_fingerprint.py "${work}/plan.json")"
           echo "groups=${groups}" >> "$GITHUB_OUTPUT"
-          echo "fingerprint=$(python3 scripts/plan_fingerprint.py "${work}/plan.json")" >> "$GITHUB_OUTPUT"
+          echo "fingerprint=${fingerprint}" >> "$GITHUB_OUTPUT"
 
       - name: 실패 로그 마스킹 요약
-        if: failure()
+        if: failure() || cancelled()
         env:
           PLAN_SUMMARY_REDACT: |-
             ${{ secrets.TF_STATE_BUCKET }}
@@ -333,9 +340,8 @@ jobs:
           for g in ${GROUPS_TO_APPLY}; do targets+=("-target=module.${g}"); done
           terraform -chdir="${TF_DIR}" plan -input=false -no-color -lock-timeout=5m "${targets[@]}" \
             -out="${work}/plan.bin" > "${work}/plan.log" 2>&1
-          terraform -chdir="${TF_DIR}" show -json "${work}/plan.bin" > "${work}/plan.json" 2> "${work}/show.log"
-
           rm -f "${work}/plan.log"
+          terraform -chdir="${TF_DIR}" show -json "${work}/plan.bin" > "${work}/plan.json" 2> "${work}/show.log"
 
           # 승인한 plan과 변경 내용이 다르면(승인 뒤 drift·다른 apply 등) 적용하지 않음
           now="$(python3 scripts/plan_fingerprint.py "${work}/plan.json")"
@@ -372,15 +378,21 @@ jobs:
             *) echo "::error::사후 plan 점검 실패(종료 코드 ${post_rc})."; exit 1 ;;
           esac
 
-          # 적용 중에 되돌리는 PR이 머지되면, 그 실행이 적용 전 state를 읽고 "변경 없음"으로 끝났을 수 있음
+      # 적용 중에 되돌리는 PR이 머지되면, 그 실행이 적용 전 state를 읽고 "변경 없음"으로 끝났을 수 있음. apply가 실패해도 확인함
+      - name: 적용 중 머지된 인프라 변경 확인
+        if: always()
+        run: |
+          set -euo pipefail
+          [ -f "${RUNNER_TEMP}/tfapply/apply.log" ] || exit 0
           if ! { git fetch -q --depth=1 origin main && git diff --quiet "${GITHUB_SHA}" FETCH_HEAD -- envs/prod modules; }; then
-            echo "적용하는 동안 main에 인프라 변경이 머지됨. 최신 main의 실행을 전체 다시 실행(Re-run all jobs)해 plan을 다시 확인해야 함." >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning::적용 중 main에 인프라 변경이 머지됨. 최신 main의 실행을 다시 실행해야 함."
+            msg="적용하는 동안 main에 인프라 변경이 머지됐거나 확인하지 못함. 최신 main의 실행을 전체 다시 실행(Re-run all jobs)해 plan을 다시 확인해야 함."
+            echo "${msg}" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::${msg}"
           fi
 
       # 실패 원인 추적용. 원문 대신 마스킹한 오류 줄만 요약에 남김(공개 저장소)
       - name: 실패 로그 마스킹 요약
-        if: failure()
+        if: failure() || cancelled()
         env:
           PLAN_SUMMARY_REDACT: |-
             ${{ secrets.TF_STATE_BUCKET }}
@@ -390,6 +402,16 @@ jobs:
           work="${RUNNER_TEMP}/tfapply"
           {
             echo "### Apply 실패 로그(마스킹)"
+            # 어디까지 적용됐는지 알 수 있도록 값 없이 자원 주소만 남김
+            if [ -f "${work}/apply.log" ]; then
+              echo "일부 자원이 적용됐을 수 있음. 아래 목록과 새 plan으로 확인해야 함."
+              echo '```text'
+              {
+                sed -nE 's/^(module\..*): (Creation|Modifications|Destruction) complete after.*/적용됨: \1/p; s/^.* with (module\.[^,]+),$/오류: \1/p' "${work}/apply.log"
+                [ ! -f "${work}/post_plan.log" ] || sed -nE 's/^  # (module\..*) (will|must) be .*/남음: \1/p' "${work}/post_plan.log"
+              } | python3 scripts/plan_summary.py redact
+              echo '```'
+            fi
             for f in init plan show apply post_plan; do
               [ -f "${work}/${f}.log" ] || continue
               echo "#### ${f}"

@@ -71,7 +71,10 @@ def evaluate(plan: dict, full: bool = False) -> tuple[list[str], list[tuple[str,
     """(적용할 그룹 목록, 관리자 적용이 필요한 (주소, 이유) 목록)."""
     groups, admin = set(), []
     for rc in plan.get("resource_changes") or []:
-        if rc.get("mode", "managed") != "managed" or not _is_changed(rc) or (full and _is_unreadable_env(rc)):
+        if rc.get("mode", "managed") != "managed" or not _is_changed(rc):
+            continue
+        if full and _is_unreadable_env(rc):
+            print(f"- {rc['address']}: 환경 변수 차이는 판정하지 못해 제외함. 바꾼 PR이 있으면 관리자가 적용해야 함", file=sys.stderr)
             continue
         address = rc.get("address", "?")
         parts = address.split(".")
@@ -91,8 +94,11 @@ def main(argv: list[str]) -> int:
         return 2
     try:
         with open(argv[-1], encoding="utf-8") as f:
-            groups, admin = evaluate(json.load(f), full)
-    except (OSError, ValueError, AttributeError) as exc:
+            plan = json.load(f)
+        if "format_version" not in plan:
+            raise ValueError("terraform show -json 형식이 아님")
+        groups, admin = evaluate(plan, full)
+    except (OSError, ValueError, AttributeError, TypeError) as exc:
         # 예외 메시지에 plan 값이 섞일 수 있어 종류만 출력
         print(f"plan JSON을 읽지 못함({type(exc).__name__})", file=sys.stderr)
         return 2

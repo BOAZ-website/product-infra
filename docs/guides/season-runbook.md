@@ -23,6 +23,7 @@ Terraform 전환 이후에는 이 런북이 기본 절차입니다. `scripts/sea
 - 전환 중 backend `main` 머지와 수동 배포 금지. `cd.yml`이 `main` CI 완료 시 자동 배포하므로, 전환 중 새 배포가 끼면 3단계 게이트가 실패합니다. 금지 방법은 백엔드 리드와 확정해야 합니다. [결정 기록](../records/decisions.md)의 「EC2-B 기동·재배포 연동」 참조
 - 전환 전 이 런북과 `docs/guides/operations.md`가 현재 코드·설정과 맞는지 확인합니다. 어긋나면 전환 전에 문서만 담은 PR로 고칩니다(README "문서 반영 시점")
 - **전환 중 `envs/prod` apply 금지**(SEA-02-04). 1~3단계 동안 Terraform 목표값은 `season_capacity = off`입니다. compute 그룹 import 뒤에 이 사이 apply를 하면 EC2-B `app` 태그가 지워지고 EC2-B가 다시 중지됩니다
+- 시즌 전환과 시즌 종료(7절)를 시작하기 전에 `operations.md` 2절 "콘솔·런북으로 먼저 바꿀 때"에 따라 `APPLY_AUTO_START`를 끄고, 진행 중이거나 승인을 기다리는 apply가 없는지 확인합니다. 켜 두면 전환 중 다른 인프라 PR을 머지했을 때 EC2-B를 중지하는 변경이 승인 요청에 들어갑니다. 모든 단계를 마치고 전체 plan에 변경이 없으면 원래 값으로 되돌립니다
 - 설정 값 불러오기. `/boaz/infra/*`는 String 파라미터라 복호화하지 않습니다(`season-up.sh` 0단계와 같음)
 
 ```bash
@@ -173,7 +174,7 @@ aws cloudwatch describe-alarms --query 'MetricAlarms[].AlarmName' \
 ALLOW_FROZEN_GROUP=1 scripts/apply-group.sh cdn
 ```
 
-- 승인 후 apply workflow를 켠 뒤에는 위 명령 대신 workflow에서 `cdn` 그룹을 `allow_frozen_group`을 켜고 실행합니다(`operations.md` 2절). 자동 시작을 켰고 동결 기간이 아니면 `api_origin` PR을 머지할 때 시작된 실행을 승인합니다
+- 승인 후 apply workflow를 켠 뒤에는 위 명령 대신 workflow에서 `cdn` 그룹을 `allow_frozen_group`을 켜고 수동으로 실행합니다(`operations.md` 2절). 동결 기간이면 `freeze_approval`도 넣습니다
 
 - 대상이나 포트가 다르거나 한 대라도 `healthy`가 아니면 시간 초과 시 exit 1을 반환합니다. 조회 실패는 exit 2를 반환합니다. 두 경우 모두 origin 교체를 중단합니다
 

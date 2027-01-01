@@ -48,6 +48,9 @@ def test_state_only_changes_count():
         rc("module.storage.aws_s3_bucket.b", "aws_s3_bucket", ["create"]),
         rc("module.cdn.aws_cloudfront_distribution.d", "aws_cloudfront_distribution", ["create"]),
         rc("module.cdn.aws_cloudfront_function.f", "aws_cloudfront_function", ["create"]),
+        rc("module.cdn.aws_cloudfront_origin_access_control.o", "aws_cloudfront_origin_access_control", ["create"]),
+        rc("module.cdn.aws_cloudfront_response_headers_policy.p", "aws_cloudfront_response_headers_policy", ["create"]),
+        rc("module.compute.aws_instance.sg", "aws_instance", before={"vpc_security_group_ids": []}, after={"vpc_security_group_ids": ["x"]}),
         rc("module.compute.aws_instance.a", "aws_instance", before={"instance_type": "a"}, after={"instance_type": "b"}),
     ],
     ids=lambda c: c["address"],
@@ -77,14 +80,16 @@ def test_lambda_env_noise_ignored_only_in_full_plan():
 
 def test_cli_exit_codes_and_redaction(tmp_path, capsys):
     path = tmp_path / "p.json"
-    path.write_text(json.dumps({"resource_changes": [rc("module.cdn.a.b"), NOISE]}), encoding="utf-8")
+    path.write_text(json.dumps({"format_version": "1.2", "resource_changes": [rc("module.cdn.a.b"), NOISE]}), encoding="utf-8")
     assert main(["x", "--full", str(path)]) == 0
-    assert capsys.readouterr().out == "cdn\n"
+    captured = capsys.readouterr()
+    assert captured.out == "cdn\n" and NOISE["address"] in captured.err, "제외한 자원은 알려야 함"
     assert main(["x", str(path)]) == 3
-    path.write_text(json.dumps({"resource_changes": [rc('module.iam.a.b["' + "1" * 12 + '"]')]}), encoding="utf-8")
+    path.write_text(json.dumps({"format_version": "1.2", "resource_changes": [rc('module.iam.a.b["' + "1" * 12 + '"]')]}), encoding="utf-8")
     assert main(["x", str(path)]) == 3
     captured = capsys.readouterr()
     assert "1" * 12 not in captured.err and captured.out == ""
-    path.write_text("not json", encoding="utf-8")
-    assert main(["x", str(path)]) == 2
+    for broken in ("not json", "{}", "[]", "null"):
+        path.write_text(broken, encoding="utf-8")
+        assert main(["x", str(path)]) == 2
     assert main(["x"]) == 2
