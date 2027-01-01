@@ -171,7 +171,7 @@
 
 | 규모 | 선행 | 차단 결정 | Phase | tasks.md | GitHub 이슈 |
 | --- | --- | --- | --- | --- | --- |
-| 하루이틀 | STA-08, DEP-02 | 없음 | Phase 3 | 7.3, 8.5 | 없음 |
+| 하루이틀 | STA-08, DEP-02 | 없음 | Phase 3 | 7.3, 8.5 | #211 |
 
 | 기능 ID | 기능 | 완료 확인 방법 |
 | --- | --- | --- |
@@ -195,7 +195,7 @@
 - 실행: Actions의 `Terraform Apply (Approved)`를 `dev`에서 실행하고 그룹과 사유를 넣습니다. `2nd-PMO` 팀원이 실행 요약의 plan을 보고 승인합니다.
   - 실행하는 사람은 사유에 PR 번호를 적습니다.
   - 승인자는 사유에 적힌 PR의 코드 변경과 실행 요약의 자원·속성을 대조하고 PR에 없는 변경이 있으면 거부합니다. 요약에는 속성 이름만 나오고 값은 나오지 않기 때문입니다. 예를 들어 CloudFront 원본 주소가 바뀌어도 `origin`으로만 표시되며 `plan_gate.py`도 이를 막지 못합니다.
-- 대상 그룹: `network`, `params`, `storage`, `compute`, `cdn`, `deploy`입니다. `iam`, `obs`, `database` 그룹과 일부 변경(인스턴스 타입, 보안 그룹 연결, 지원서 버킷 설정, WAF 로그 버킷의 공개 차단, #351의 출결 버킷 같은 새 버킷 생성, #352의 이미지 배포 같은 새 CloudFront 배포 생성 등)은 관리자가 `scripts/apply-group.sh`로 apply합니다(이유: decisions.md "Terraform 실행 세션의 SSM 복호화 거부"). state 맞추기(`plan -refresh-only` 결과 apply)도 관리자가 로컬에서 합니다(`operations.md` 4절).
+- 대상 그룹: `network`, `params`, `storage`, `compute`, `cdn`, `deploy`입니다. `iam`, `obs`, `database` 그룹과 일부 변경(인스턴스 타입, 보안 그룹 연결, 지원서 버킷 설정, WAF 로그 버킷의 공개 차단, #351의 출결 버킷 설정 변경, 새 버킷 생성, #352의 이미지 배포 같은 새 CloudFront 배포 생성 등)은 관리자가 `scripts/apply-group.sh`로 apply합니다(이유: decisions.md "Terraform 실행 세션의 SSM 복호화 거부"). state 맞추기(`plan -refresh-only` 결과 apply)도 관리자가 로컬에서 합니다(`operations.md` 4절).
 - 쓰기 권한: `bootstrap/ci_apply_write.tf`에 적은 자원의 수정만 허용하고 삭제는 허용하지 않습니다. 새 자원을 추가하는 PR은 이 파일도 함께 고칩니다.
 - 처음 켤 때(관리자): `bootstrap` apply → environment secret `AWS_APPLY_ROLE_ARN` 등록 → 저장소 변수 `APPLY_FREEZE_PERIOD` 설정(동결 기간이 없으면 `none`) → `production` environment 배포 브랜치를 `dev`로 변경 순서로 진행합니다.
 - 동결 변수: `APPLY_FREEZE_PERIOD`는 평시에 `none`입니다. 동결 시작 전에 `YYYY-MM-DD..YYYY-MM-DD`(KST, 양 끝 포함)로 바꾸고 기간이 바뀌거나 동결이 끝나면 다시 갱신합니다. 갱신하지 않으면 검사가 그대로 통과합니다.
@@ -244,5 +244,4 @@
 
 - property 테스트 범위: 판정 로직은 고정 입력 테스트로 하고 hypothesis는 P1·P6만 적용하기로 확정했습니다(결정 레지스터 "property 테스트 범위")
 - AWS provider 6.x 사용 여부: 6.x로 확정(결정 레지스터 "AWS provider 버전", #24)
-- apply 승인자 1~2명 [확인 필요]
 - 안전 게이트 G1·G2 차단 경로의 실제 plan 확인(STA-07): G3·G4는 실제 CI plan으로 확인했습니다(#195). G1(`prevent_destroy`를 함께 지우는 경로)·G2는 실제 plan으로 확인하지 않았습니다 [확인 필요]

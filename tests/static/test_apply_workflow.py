@@ -180,8 +180,8 @@ WRITE_ACTIONS = {
     "BucketPublicAccessBlock": "s3:PutBucketPublicAccessBlock",
     "BucketPolicy": "s3:PutBucketPolicy",
     "WafLogBucket": "s3:PutLifecycleConfiguration s3:PutBucketOwnershipControls",
-    "CloudFront": "cloudfront:UpdateDistribution cloudfront:UpdateOriginAccessControl cloudfront:UpdateFunction "
-    "cloudfront:PublishFunction cloudfront:TagResource cloudfront:UntagResource",
+    "CloudFront": "cloudfront:UpdateDistribution cloudfront:UpdateOriginAccessControl "
+    "cloudfront:UpdateResponseHeadersPolicy cloudfront:UpdateFunction cloudfront:PublishFunction cloudfront:TagResource cloudfront:UntagResource",
     "DnsRecords": "route53:ChangeResourceRecordSets",
     "DnsZoneSettings": "route53:ChangeTagsForResource route53:UpdateHostedZoneComment",
     "Certificate": "acm:UpdateCertificateOptions acm:AddTagsToCertificate acm:RemoveTagsFromCertificate",
@@ -216,7 +216,12 @@ def test_apply_write_policy_limits_sensitive_resources():
     assert "boaz-recruitment" not in st["BucketPolicy"] + st["WafLogBucket"]
     assert "local." not in st["BucketPolicy"] + st["WafLogBucket"]
     values = [re.findall(r'"([^"]+)"', v) for v in re.findall(r"values\s*=\s*\[(.*?)\]", st["DnsRecords"])]
-    assert values == [["CREATE", "UPSERT"], [f"{h}.bigdataboaz.com" for h in ("api", "www", "admin")], ["A"]]
+    # 배포를 추가하면 레코드 허용 목록도 함께 고쳐야 함
+    dns = (ROOT / "modules" / "cdn" / "dns.tf").read_text(encoding="utf-8")
+    hosts = re.findall(r"^    (\w+)\s*=\s*aws_cloudfront_distribution\.", dns, re.M)
+    assert "static" in hosts
+    assert values == [["CREATE", "UPSERT"], [f"{h}.bigdataboaz.com" for h in hosts], ["A"]]
+    assert "response-headers-policy/*" in st["CloudFront"]
     pass_role = st["PassCodeDeployServiceRole"]
     assert re.findall(r"role/[^\"]+", pass_role) == ["role/role-prod-codedeploy"]
     assert re.findall(r'values\s*=\s*\["([^"]+)"\]', pass_role) == ["codedeploy.amazonaws.com"]
@@ -277,3 +282,11 @@ def test_apply_workflow_pins_same_actions_as_ci_and_one_hour_apply_session():
     pattern = r"uses: (\S+@\S+ # \S+)"
     assert set(re.findall(pattern, apply_yml)) <= set(re.findall(pattern, ci))
     assert re.findall(r"role-duration-seconds: (\d+)", apply_yml) == ["1800", "3600"]
+
+
+def test_apply_workflow_name_matches_plan_gate():
+    """plan_gate.py가 workflow 이름으로 시즌 종료 예외를 막으므로 두 이름이 같아야 한다."""
+    gate = (ROOT / "scripts" / "plan_gate.py").read_text(encoding="utf-8")
+    name = re.search(r'^_APPLY_WORKFLOW = "(.+)"$', gate, re.M)
+    assert name
+    assert APPLY_YML.read_text(encoding="utf-8").startswith(f"name: {name.group(1)}\n")

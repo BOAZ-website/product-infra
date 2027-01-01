@@ -10,6 +10,7 @@
   - `season-runbook.md`: 시즌 전환(season-up/down) 실행 단계. 동결의 정의와 기간은 engineering-playbook `products/infra.md` "동결", 동결 중 예외 처리는 이 문서 3절이 기준입니다
 - 9절은 평시(시즌 밖)에 EC2-A를 쓸 수 없을 때 예비 서버(EC2-B)를 투입하는 절차입니다(검증 전 초안)
 - 10절은 서버 보안 업데이트를 앱과 커널에 반영하는 절차입니다(검증 전 초안)
+- 11절은 서버, 공인 IP, CloudFront 배포를 없앨 때 DNS 레코드를 먼저 지우는 절차입니다
 - 실행 주체: apply 권한자(Admin 그룹 운영진 중 apply를 맡은 사람). apply 권한자는 2명이며 실행과 확인은 서로 다른 사람이 맡습니다
 - 계정 ID·자원 ID·ARN·IP는 `docs/records/` 밖에 적지 않습니다
 
@@ -461,3 +462,35 @@ sudo needrestart -r l -v 2>&1 | grep 50-boaz
 
 - 첫 명령은 `$nrconf{override_rc}{qr(^boaz\.service$)} = 0;` 한 줄, 둘째 명령은 `eval /etc/needrestart/conf.d/50-boaz.conf`가 나와야 합니다
 - 파일이 없으면 위 한 줄로 만든 뒤 다시 확인합니다
+
+## 11. 서버·IP·배포를 없앨 때 DNS 정리
+
+반납한 공인 IP는 다른 AWS 고객에게 다시 배정될 수 있습니다. 그 IP를 가리키는 레코드가 남아 있으면 서비스 도메인이 외부 서버로 연결되므로 레코드를 먼저 지우고 자원을 없앱니다.
+
+- 대상: EC2 종료, 공인 IP 반납, ALB 삭제, CloudFront 배포 삭제
+- 서버를 중지하면 자동 할당된 공인 IP도 반납됩니다. 고정 IP(EIP)가 없는 서버는 중지할 때도 이 절차를 따릅니다
+- 나중에 다시 쓸 주소여도 레코드를 남겨 두지 않습니다. 자원을 새로 만들 때 레코드도 새로 만듭니다
+
+| 순서 | 작업 |
+| --- | --- |
+| 1 | 아래 명령으로 레코드를 저장하고, 없앨 자원의 IP나 DNS 이름을 가리키는 레코드를 모두 찾습니다. CloudFront 원본도 조회해 없앨 자원을 원본으로 쓰는 배포를 찾습니다. CloudFront 원본으로만 쓰여 지울 레코드가 없으면 2~4번을 건너뛰고 5번으로 갑니다 |
+| 2 | 1번에서 저장한 `dns-before.json`을 백업으로 두고 PM에게 레코드 삭제를 승인받습니다. 이 파일은 저장소에 커밋하지 않습니다 |
+| 3 | 레코드를 지웁니다. Terraform이 관리하는 레코드는 아래 기준을 따르고, 그 밖의 레코드는 콘솔에서 지웁니다 |
+| 4 | 삭제한 레코드의 TTL이 지난 뒤 레코드 유형별로 `dig <주소> <유형> @dns.google +noall +comments +answer`를 실행합니다. 상태가 NOERROR 또는 NXDOMAIN이고 그 유형의 응답이 없으면 통과입니다. SERVFAIL이나 시간 초과는 통과가 아니므로 다시 확인합니다 |
+| 5 | 없앨 자원을 원본으로 쓰는 배포가 있으면 원본을 교체하거나 배포를 비활성화하고, 배포 상태가 Deployed인지 확인합니다. 그 뒤 자원을 없앱니다 |
+| 6 | 백엔드의 CORS와 로그인 이동 허용 목록에 그 주소가 남아 있으면 제거 PR을 올립니다 |
+
+```bash
+AWS_PROFILE=boaz aws route53 list-hosted-zones --query 'HostedZones[].[Id,Name]' --output text
+AWS_PROFILE=boaz aws route53 list-resource-record-sets --hosted-zone-id <호스팅 영역 ID> \
+  --output json > <저장소 밖 로컬 경로>/dns-before.json
+AWS_PROFILE=boaz aws cloudfront list-distributions \
+  --query 'DistributionList.Items[].[Aliases.Items[0],Status,Origins.Items[].DomainName]' --output json
+```
+
+- Windows에는 `dig`가 기본으로 없으므로 4번에서 PowerShell의 `Resolve-DnsName <주소> -Type <유형> -Server dns.google -DnsOnly`를 씁니다. 이름이 없다는 오류(DNS name does not exist)가 나오거나 그 유형의 레코드 없이 SOA만 나오면 통과입니다. 시간 초과 같은 다른 오류는 통과가 아닙니다
+- 시즌 종료 때 지우는 ALB는 `season-runbook.md`의 시즌 종료 절차를 따릅니다
+- api 배포는 평시에 EC2-A 고정 IP의 퍼블릭 DNS를, 시즌에는 ALB DNS 이름을 원본으로 씁니다. 이 참조는 Route53 조회에 나오지 않습니다
+- Terraform이 관리하는 레코드(api·www·admin·static)는 `prevent_destroy`와 안전 게이트 G1이 삭제를 막으므로 코드 PR과 apply만으로 지울 수 없습니다. 지울 일이 생기면 PM 승인을 받아 보호 해제와 게이트 예외 절차를 `docs/records/decisions.md`에 먼저 정합니다. 정하기 전에는 레코드와 자원을 모두 그대로 둡니다. 콘솔로 우회해서 지우지 않습니다
+- 조회 결과에는 IP와 자원 정보가 있으므로 공개 이슈나 PR에 붙이지 않습니다
+- 프로젝트 자원이 아닌 곳을 가리키는 레코드를 발견하면 PM에게 바로 알리고, 승인받아 레코드를 지운 뒤 engineering-playbook `process/incident.md`에 따라 보안 문제로 기록합니다

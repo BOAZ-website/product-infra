@@ -5,10 +5,13 @@
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
 from scripts import plan_gate
+
+ROOT = Path(__file__).resolve().parents[2]
 
 # 명세(STA-07-01) 기준 보호 자원 목록. 구현의 PROTECTED_TYPES에서 빠지면 테스트가 실패해야 함
 REQUIRED_PROTECTED = [
@@ -138,6 +141,80 @@ def test_G4_obs_exception_does_not_cover_other_obs_resources():
     change["address"] = "module.obs.aws_sns_topic.alerts"
     change["action_reason"] = "delete_because_each_key"
     assert rules(plan_gate.evaluate(plan(change))) == ["G4"]
+
+
+def season_alb(rtype="aws_lb", actions=None, reason="delete_because_count_index", address=None):
+    change = rc(rtype, actions or ["delete"], name="api[0]")
+    change["address"] = address or f"module.compute.{rtype}.api[0]"
+    change["action_reason"] = reason
+    return change
+
+
+def season_plan(*changes, capacity="off", origin="ec2"):
+    p = plan(*changes)
+    p["variables"] = {"season_capacity": {"value": capacity}, "api_origin": {"value": origin}}
+    return p
+
+
+def season_off_delete(address, reason):
+    return season_alb(address.split(".")[2], reason=reason, address=address)
+
+
+def test_G4_season_off_deletes_pass():
+    # SEA-03 2단계: off·ec2 최종 상태에서 ALB·리스너·EC2-B 등록과 시즌 경보만 지우는 plan은 통과
+    # 기대값은 구현의 표를 쓰지 않고 직접 적음(표의 주소·사유가 틀리면 실패해야 함)
+    count, each = "delete_because_count_index", "delete_because_each_key"
+    deletes = [
+        season_off_delete("module.compute.aws_lb.api[0]", count),
+        season_off_delete("module.compute.aws_lb_listener.http[0]", count),
+        season_off_delete('module.compute.aws_lb_target_group_attachment.api["ec2_b"]', each),
+        season_off_delete("module.obs.aws_cloudwatch_metric_alarm.alb_healthy_hosts_low[0]", count),
+        season_off_delete("module.obs.aws_cloudwatch_metric_alarm.alb_5xx_count[0]", count),
+        season_off_delete("module.obs.aws_cloudwatch_metric_alarm.ec2_b_agent_data_missing[0]", count),
+    ]
+    assert len(plan_gate._SEASON_OFF_DELETES) == len(deletes)
+    assert plan_gate.evaluate(season_plan(*deletes)) == []
+
+
+def test_G4_season_off_addresses_exist_in_code():
+    # 자원 이름이 바뀌면 예외가 조용히 어긋나므로 코드와 대조
+    for address in plan_gate._SEASON_OFF_DELETES:
+        _, module, rtype, name = address.split("[")[0].split(".")
+        code = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "modules" / module).glob("*.tf"))
+        assert f'resource "{rtype}" "{name}"' in code, address
+
+
+@pytest.mark.parametrize(
+    "p",
+    [
+        season_plan(season_alb(), capacity="on"),  # 시즌 중
+        season_plan(season_alb(), origin="alb"),  # origin이 아직 ALB
+        plan(season_alb()),  # 변수 정보 없음
+        season_plan(season_alb(actions=["delete", "create"])),  # 교체
+        season_plan(season_alb(reason="delete_because_no_resource_config")),  # 다른 사유
+        season_plan(season_alb(address="module.net.aws_lb.api[0]")),  # 다른 모듈
+        season_plan(season_alb("aws_lb_target_group")),  # Target Group은 예외 아님
+        season_plan(season_off_delete("module.compute.aws_lb_target_group.api", None)),  # 사유 없음
+        season_plan(  # EC2-A 등록 해제
+            season_off_delete('module.compute.aws_lb_target_group_attachment.api["ec2_a"]', "delete_because_each_key")
+        ),
+        season_plan(  # 시즌 전용이 아닌 경보
+            season_off_delete("module.obs.aws_cloudwatch_metric_alarm.ec2_a_agent_data_missing", "delete_because_count_index")
+        ),
+    ],
+)
+def test_G4_season_alb_exception_is_narrow(p):
+    assert rules(plan_gate.evaluate(p)) == ["G4"]
+
+
+@pytest.mark.parametrize("workflow,expected", [("Terraform Apply (Approved)", ["G4"]), ("CI", []), (None, [])])
+def test_G4_season_off_exception_is_not_given_in_apply_workflow(monkeypatch, workflow, expected):
+    # apply workflow에는 CloudFront 확인이 없어 예외를 주지 않음. PR plan 검사(CI)와 로컬은 통과
+    if workflow is None:
+        monkeypatch.delenv("GITHUB_WORKFLOW", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_WORKFLOW", workflow)
+    assert rules(plan_gate.evaluate(season_plan(season_alb()))) == expected
 
 
 def test_G1_data_source_ignored():
