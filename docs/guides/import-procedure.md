@@ -526,6 +526,7 @@ module "cdn" {
 | iam | `distribution_ids` | map(string), 키 `www`·`dev`·`admin` | 프론트 배포 정책의 CloudFront 무효화 대상 ARN 조립. `dev`는 이미 삭제된 배포이며 현행 정책 그대로 import합니다. 롤·정책·인라인 정책·인스턴스 프로파일은 이름 기반 import, ARN의 계정 ID는 `var.expected_account_id`로 조립합니다 |
 | params | 없음 | - | 파라미터 이름이 import `id` |
 | storage | `frontend_distribution_ids` | map(string), 키 `www`·`admin` | 버킷 정책용 CloudFront 배포 조회(STO-01-05) |
+| storage | `archive_distribution_id` | string | 아카이브 버킷 정책용 이미지 CloudFront 배포 조회(#246) |
 | compute | `instance_ids` | map(string), 키 `ec2_a`·`ec2_b` | 인스턴스 import |
 | compute | `eip_allocation_id`, `eip_association_id` | string | EIP import |
 | compute | `target_group_arn` | string | 대상 그룹 import |

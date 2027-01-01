@@ -12,7 +12,7 @@
 # | admin       | AES256 | 전체 true   | OAC 읽기      | 없음        | 없음      |
 # | recruitment | AES256 | 전체 true   | 없음          | 30일 만료   | 없음      |
 # | bundle      | AES256 | 전체 true   | 없음          | 없음        | 없음      |
-# | archiving   | AES256 | 전체 false  | 공개 읽기     | 없음        | 없음      |
+# | archiving   | AES256 | 전체 false  | 공개·OAC 읽기 | 없음        | 없음      |
 #
 # - 버전 관리: 5개 모두 켠 적 없음(None)이라 aws_s3_bucket_versioning을 두지 않음
 # - 정책은 policies.tf, 수명 주기는 lifecycle.tf

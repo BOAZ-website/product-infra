@@ -50,7 +50,7 @@
 | CDN-02-03 | 각 배포의 캐시 정책을 그대로 유지. www는 2026-12-07에 403/404 → `/index.html` 오류 응답 대체를 지웠으므로 오류 응답 없이 import하고, SPA 경로는 기본 동작에 연결한 CloudFront Function `boaz-prod-www-spa-rewrite`로 처리합니다(decisions.md "시즌 중 홈페이지 CDN 오류 응답 대체 제거(#160)"). admin은 조사 당시 오류 응답 설정이 없었으나, 2026-11-27에 콘솔로 SPA 오류 응답(403·404 → `/index.html`, 응답 코드 200, CDN-03-03)과 보안 헤더 정책(CDN-03-02)을 적용했습니다. import 직전 실제 설정을 다시 조회해 그 값 그대로 import합니다("시즌 전 콘솔 변경") | plan에 캐시 정책·오류 응답 변경 없음 |
 | CDN-02-04 | 레거시 OAI 4개와 대응 자원 없는 인증서 검증 CNAME의 처리 방침 기록(이번엔 관리 제외) | decisions.md에 방침·사유 존재 |
 
-> 별도 작업(#245, apply 전): 아카이브 이미지 전용 배포 `static.bigdataboaz.com`은 CDN-02에 포함하지 않습니다. 원본은 `boaz-archiving`(OAC)이고 응답 헤더 정책 `boaz-prod-static-image-headers`를 연결하며 웹 ACL은 두지 않습니다. 순서와 완료 확인 방법은 `docs/records/archive-public-block.md` 3절을 따릅니다.
+> 별도 작업(#245, 2026-12-31 apply): 아카이브 이미지 전용 배포 `static.bigdataboaz.com`은 CDN-02에 포함하지 않습니다. 원본은 `boaz-archiving`(OAC)이고 응답 헤더 정책 `boaz-prod-static-image-headers`를 연결하며 웹 ACL은 두지 않습니다. 순서와 완료 확인 방법은 `docs/records/archive-public-block.md` 3절을 따릅니다.
 
 ## CDN-03 관리자 CloudFront 보안·SPA 설정
 
