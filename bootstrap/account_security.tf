@@ -280,3 +280,21 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "archive" {
     }
   }
 }
+
+# --- 계정 수준 S3 퍼블릭 액세스 차단(#282, 상위 #242) ---
+# 계정 전체 버킷에 공개 정책·공개 ACL이 효력을 갖지 못하게 막음. 새로 만든 계정 단위 설정이라 import 없음
+# 적용은 #283(boaz-archiving 공개 읽기 제거) 뒤에 함. 그 전에 apply하면 아카이브 이미지가 403이 됨
+# 순서와 되돌리기: docs/records/archive-public-block.md
+
+resource "aws_s3_account_public_access_block" "this" {
+  account_id = var.expected_account_id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
