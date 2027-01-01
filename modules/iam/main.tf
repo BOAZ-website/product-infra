@@ -1,11 +1,11 @@
 # iam 모듈
 # 담당 명세서: IAM (docs/wbs/22-iam.md) · 이슈: #51 IAM-02
-# 관리 자원: GitHub OIDC provider, 롤 5개, 고객 관리형 정책 4개, 정책 연결 8개, 인라인 정책 4개, EC2 인스턴스 프로파일
+# 관리 자원: GitHub OIDC provider, 롤 5개, 고객 관리형 정책 5개, 정책 연결 9개, 인라인 정책 4개, EC2 인스턴스 프로파일
 # (CI plan 역할은 bootstrap 관리라 제외)
 #
 # - 정책 연결은 롤마다 aws_iam_role_policy_attachment로만 관리함
 #   aws_iam_role의 managed_policy_arns·inline_policy, *_exclusive, aws_iam_policy_attachment는 쓰지 않음
-#   이유: 목록에 없는 연결을 떼는 변경이 update로 나와 안전 게이트(G4)를 통과함. boaz-ec2-s3-archiving-policy는 IAM 사용자에게도 연결돼 있음
+#   이유: 목록에 없는 연결을 떼는 변경이 update로 나와 안전 게이트(G4)를 통과함. boaz-ec2-s3-archiving-policy는 2026-12-22까지 IAM 사용자에게도 연결돼 있었음
 # - 롤·고객 관리형 정책·OIDC provider·인스턴스 프로파일은 prevent_destroy. 배포·EC2 권한이 끊기면 운영 배포와 앱 동작이 바로 멈추기 때문
 # - 정책 문서·설명은 실제 값과 같게 적음(다르면 update 또는 교체가 생김)
 

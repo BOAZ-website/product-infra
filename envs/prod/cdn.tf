@@ -38,18 +38,27 @@ module "cdn" {
   }
 
   distribution_tags = {
-    api   = { Environment = "prod", Name = "boaz-prod-api" }
-    www   = { Environment = "prod", Name = "boaz-prod-web" }
-    admin = { Name = "boaz-prod-web-admin" }
+    api    = { Environment = "prod", Name = "boaz-prod-api" }
+    www    = { Environment = "prod", Name = "boaz-prod-web" }
+    admin  = { Name = "boaz-prod-web-admin" }
+    static = { Environment = "prod", Name = "boaz-prod-static" }
   }
 
   origin_access_controls = {
-    www   = { name = "oac-boaz-prod-frontend.s3.ap-northeast-2.amazonaws.com", description = "" }
-    admin = { name = "oac-boaz-prod-frontend-admin.s3.ap-northeast-2.amazo-mqpakz7qhg6", description = "Created by CloudFront" }
+    www    = { name = "oac-boaz-prod-frontend.s3.ap-northeast-2.amazonaws.com", description = "" }
+    admin  = { name = "oac-boaz-prod-frontend-admin.s3.ap-northeast-2.amazo-mqpakz7qhg6", description = "Created by CloudFront" }
+    static = { name = "oac-boaz-archiving", description = "" }
   }
+
+  static_response_headers_policy_name = "boaz-prod-static-image-headers"
 
   www_spa_rewrite_function = {
     name    = "boaz-prod-www-spa-rewrite"
-    comment = "www SPA rewrite (#160)"
+    comment = "www SPA rewrite (#160) + dot-path log (#191)"
+  }
+
+  admin_spa_rewrite_function = {
+    name    = "boaz-prod-admin-spa-rewrite"
+    comment = "admin SPA rewrite (#160)"
   }
 }

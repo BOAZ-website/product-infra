@@ -102,15 +102,29 @@ def test_alarm_message_layout():
     ]
 
 
-WWW_DOWN = "장애 · 홈페이지가 열리지 않음(1분 점검 3번 연속 실패 또는 점검 데이터 끊김)"
-WWW_4XX = "확인 필요 · 홈페이지 오류 응답 증가(장애 또는 봇). 방화벽이 차단한 요청은 빼고 셈"
+WWW_DOWN = "장애 · 홈페이지가 열리지 않음 (영향 확인 필요, 심각도 높음)"
+WWW_4XX = "참고 · 홈페이지 4xx 오류 응답 증가 (영향 확인 필요, 심각도 낮음)"
+API_502_504 = "확인 필요 · API 서버가 502·504로 응답함 (영향 확인 필요, 심각도 중간)"
+RESPONDER_NOTE = "대응하는 사람은 이 메시지에 ✅ 반응을 남깁니다"
+# 수식 경보: Trigger에 MetricName이 없고 Metrics 배열이 있음. 실제 수신 메시지로 바꾸는 일은 2026-12-29 수신 시험 뒤 후속 커밋에서 함
+FORMULA_TRIGGER = {
+    "Metrics": [
+        {"Id": "count", "Expression": "(rate502 + rate504) / 100 * requests", "Label": "502·504 건수", "ReturnData": True},
+        {"Id": "requests", "MetricStat": {"Metric": {"Namespace": "AWS/CloudFront", "MetricName": "Requests"}, "Period": 60, "Stat": "Sum"}, "ReturnData": False},
+    ],
+    "EvaluationPeriods": 5,
+    "DatapointsToAlarm": 1,
+    "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+    "Threshold": 0.5,
+}
 
 
 @pytest.mark.parametrize(
     ("description", "title", "summary"),
     [
         (WWW_DOWN, "### 🔴 장애 · 홈페이지가 열리지 않음", WWW_DOWN.removeprefix("장애 · ")),
-        (WWW_4XX, "### 🟡 확인 필요 · 홈페이지 오류 응답 증가", WWW_4XX.removeprefix("확인 필요 · ")),
+        (WWW_4XX, "### 🔵 참고 · 홈페이지 4xx 오류 응답 증가", WWW_4XX.removeprefix("참고 · ")),
+        (API_502_504, "### 🟡 확인 필요 · API 서버가 502·504로 응답함", API_502_504.removeprefix("확인 필요 · ")),
     ],
 )
 def test_severity_line_becomes_title(description, title, summary):
@@ -131,9 +145,71 @@ def test_severity_line_is_not_title_without_alarm(state):
     assert text.splitlines()[0].endswith(" · EC2-A-CPU 과부하")
 
 
-def test_www_health_description_matches_title_format():
-    tf = (_PATH.parents[2] / "health_check.tf").read_text(encoding="utf-8")
-    assert f'"{WWW_DOWN}"' in tf
+@pytest.mark.parametrize(("file", "first_line"), [("health_check.tf", WWW_DOWN), ("www_cdn.tf", WWW_4XX), ("alarms.tf", API_502_504)])
+def test_description_matches_title_format(file, first_line):
+    tf = (_PATH.parents[2] / file).read_text(encoding="utf-8")
+    assert f'"{first_line}"' in tf
+
+
+def test_responder_note_only_for_alarm_of_incident():
+    # 장애 경보에만 끝줄이 붙음. 복구·참고·확인 필요·데이터 부족·구분 없는 설명에는 없음
+    assert _format(AlarmDescription=WWW_DOWN).splitlines()[-1] == RESPONDER_NOTE
+    for overrides in (
+        {"AlarmDescription": WWW_4XX},
+        {"AlarmDescription": API_502_504},
+        {"AlarmDescription": WWW_DOWN, "NewStateValue": "OK", "OldStateValue": "ALARM"},
+        {"AlarmDescription": WWW_DOWN, "NewStateValue": "INSUFFICIENT_DATA"},
+        {"AlarmDescription": "EC2-A 서버 CPU 사용률이 높음"},
+    ):
+        assert RESPONDER_NOTE not in _format(**overrides), overrides
+
+
+@pytest.mark.parametrize("tail", ["(메모)", "(영향 확인 필요)", "(메모, 심각도 낮음)", "(영향 확인 필요, 심각도 모름)"])
+def test_other_parentheses_are_not_severity_line(tail):
+    # 접두어와 괄호가 우연히 같은 콘솔 경보는 영문 이름을 제목에 씀
+    text = _format(AlarmDescription=f"참고 · 콘솔에서 만든 경보 {tail}")
+    assert text.splitlines()[0] == "### 🔴 경보 · EC2-A-CPU 과부하"
+
+
+def test_responder_note_survives_truncation():
+    # 마크다운 이스케이프로 본문이 2000자를 넘어도 대응 안내는 남음
+    text = _format(AlarmDescription=WWW_DOWN + "\n" + "*" * 950)
+    assert len(text) == handler.DISCORD_CONTENT_LIMIT
+    assert text.endswith(f"...\n\n{RESPONDER_NOTE}")
+
+
+def test_responder_note_follows_link_without_region():
+    # 리전이 없어 링크가 없어도 끝줄이 붙음
+    text = _format(AlarmDescription=WWW_DOWN, AlarmArn="", Region="")
+    assert "경보 보기" not in text and text.splitlines()[-1] == RESPONDER_NOTE
+
+
+def test_insufficient_data_summary_drops_severity_prefix():
+    text = _format(NewStateValue="INSUFFICIENT_DATA", OldStateValue="OK", AlarmDescription=WWW_DOWN)
+    assert text.splitlines()[:2] == ["### ⚪ 데이터 부족 · EC2-A-CPU 과부하", "홈페이지가 열리지 않음 (영향 확인 필요, 심각도 높음)"]
+
+
+def test_description_without_prefix_keeps_summary_in_insufficient_data():
+    text = _format(NewStateValue="INSUFFICIENT_DATA", AlarmDescription="EC2-A 서버 CPU 사용률이 높음")
+    assert text.splitlines()[1] == "EC2-A 서버 CPU 사용률이 높음"
+
+
+@pytest.mark.parametrize("state", ["ALARM", "INSUFFICIENT_DATA"])
+def test_formula_alarm_omits_value_reason_and_condition(state):
+    text = _format(
+        AlarmDescription=API_502_504,
+        NewStateValue=state,
+        NewStateReason="Threshold Crossed: 1 datapoint [1.0 (25/11/25 03:00:00)] was greater than or equal to the threshold (0.5).",
+        Trigger=FORMULA_TRIGGER,
+    )
+    assert "현재 값" not in text and "사유" not in text and "조건" not in text
+    assert "- 상태 변화: 정상 → " in text
+
+
+def test_metric_alarm_keeps_value_and_reason():
+    # Trigger가 아예 없는 경보(수식으로 판별할 수 없음)는 예전처럼 사유를 보임
+    text = _format(Trigger={}, NewStateReason="Threshold Crossed: no value")
+    assert "- 사유: Threshold Crossed: no value" in text
 
 
 def test_ok_message_is_short():
@@ -171,6 +247,22 @@ def test_missing_optional_fields_still_formats():
     alarm = {"AlarmName": "x", "NewStateValue": "ALARM", "NewStateReason": "사유"}
     text = handler.format_message({"Message": json.dumps(alarm)})
     assert text == "### 🔴 경보 · x\n- 사유: 사유"
+
+
+@pytest.mark.parametrize(
+    ("statistic", "name", "threshold", "current"),
+    [
+        ("SAMPLE_COUNT", "개수", "1", "0"),
+        ("SampleCount", "개수", "1", "0"),
+        ("AVERAGE", "평균", "1%", "0%"),
+    ],
+)
+def test_sample_count_has_no_metric_unit(statistic, name, threshold, current):
+    trigger = {"MetricName": "mem_used_percent", "Statistic": statistic, "Period": 300, "EvaluationPeriods": 2,
+               "ComparisonOperator": "LessThanThreshold", "Threshold": 1.0}
+    text = _format(Trigger=trigger, NewStateReason="Threshold Crossed: 1 datapoint [0.0 (25/11/25 02:55:00)]")
+    assert f"- 조건: 5분 {name} mem_used_percent < {threshold}, 2번 연속" in text
+    assert f"- 현재 값: {current}\n" in text
 
 
 @pytest.mark.parametrize(
@@ -448,3 +540,101 @@ def test_alarm_with_unexpected_field_types_falls_back_to_plain_message(overrides
     sns = event["Records"][0]["Sns"]
     text = handler.format_message(sns)
     assert text.startswith("**ALARM**\n")
+
+
+def test_first_line_without_trailing_parentheses_is_not_severity_line():
+    # "참고 · "로 시작해도 끝에 "(…)"가 없으면 구분 줄이 아님(콘솔에서 만든 경보 오인 방지)
+    text = _format(AlarmDescription="참고 · 콘솔에서 만든 경보\n확인")
+    assert text.splitlines()[0] == "### 🔴 경보 · EC2-A-CPU 과부하"
+    assert RESPONDER_NOTE not in text
+
+
+# --- 비용 알림(Budgets·Cost Anomaly Detection) ---
+
+ACCOUNT_ID = "1" * 12  # 가짜 값(12자리 숫자를 소스에 적지 않음)
+
+
+def _budget_sns(kind="ACTUAL", threshold="> 80.00%", drop=None):
+    lines = [
+        "AWS Budget Notification December 25, 2026",
+        f"AWS Account {ACCOUNT_ID}",
+        "Dear AWS Customer,",
+        f"You requested that we alert you when the {kind} costs associated with your boaz_monthly budget are greater than $64.00.",
+        "Budget Name: boaz_monthly",
+        "Budget Type: Cost",
+        "Budgeted Amount: $80.00",
+        f"Alert Type: {kind}",
+        f"Alert Threshold: {threshold}",
+        f"{kind} Amount: $65.10",
+    ]
+    text = "\n".join(line for line in lines if not (drop and line.startswith(drop)))
+    return {"Subject": "AWS Budgets: boaz_monthly has exceeded your alert threshold", "Message": text}
+
+
+def _anomaly_sns(**overrides):
+    obj = {
+        "accountId": ACCOUNT_ID,
+        "anomalyId": "anomaly-test-1",
+        "anomalyStartDate": "2026-12-24T00:00:00Z",
+        "monitorName": "boaz-services",
+        "impact": {"maxImpact": 51.2, "totalImpact": 1234.5, "totalImpactPercentage": 333.67},
+        "rootCauses": [
+            {"linkedAccount": ACCOUNT_ID, "region": "ap-northeast-2", "service": "Amazon EC2", "usageType": "BoxUsage"},
+            {"linkedAccount": ACCOUNT_ID, "region": "us-east-1", "service": "Amazon S3"},
+            {"linkedAccount": ACCOUNT_ID, "service": "AWS Lambda"},
+            {"linkedAccount": ACCOUNT_ID, "region": "ap-northeast-2", "service": "Amazon RDS"},
+        ],
+        "anomalyDetailsLink": "https://console.aws.amazon.com/cost-management/home#/anomaly-detection/monitors/m/anomalies/a",
+    }
+    obj.update(overrides)
+    return {"Subject": "AWS Cost Anomaly Detection Alert", "Message": json.dumps(obj)}
+
+
+def test_budget_actual_is_formatted():
+    text = handler.format_message(_budget_sns())
+    assert text.splitlines() == [
+        "### 🔵 참고 · 비용 예산(boaz\\_monthly)",
+        "- 알림 종류: 실제 비용",
+        "- 기준: > 80.00%",
+        "- 예산 금액: $80.00",
+        "- 실제 금액: $65.10",
+    ]
+    assert ACCOUNT_ID not in text
+
+
+def test_budget_forecasted_is_formatted():
+    text = handler.format_message(_budget_sns("FORECASTED", "> 100.00%"))
+    assert "- 알림 종류: 예측 비용" in text and "- 예측 금액: $65.10" in text
+
+
+@pytest.mark.parametrize("drop", ["Budget Name", "Alert Type", "ACTUAL Amount"])
+def test_budget_missing_field_falls_back_to_plain_message(drop):
+    text = handler.format_message(_budget_sns(drop=drop))
+    assert text.startswith("**AWS Budgets: boaz\\_monthly has exceeded")
+
+
+def test_anomaly_is_formatted_without_account_id():
+    text = handler.format_message(_anomaly_sns())
+    lines = text.splitlines()
+    assert lines[0] == "### 🔵 참고 · 비용 이상(boaz-services)"
+    assert "- 영향 금액: $1,234.50 (+333.7%)" in lines
+    assert "- 원인: Amazon EC2 · 서울" in lines
+    assert "- 원인: Amazon S3 · 버지니아 북부(us-east-1)" in lines
+    assert "- 원인: AWS Lambda" in lines
+    assert "- 원인 외 1건" in lines and "Amazon RDS" not in text
+    assert "- 시작일: 2026-12-24" in lines
+    assert lines[-1].startswith("[이상 비용 보기](https://console.aws.amazon.com/cost-management/")
+    assert ACCOUNT_ID not in text
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"impact": {}}, {"impact": "x"}, {"monitorName": None}, {"anomalyId": 1}, {"impact": {"totalImpact": "abc"}}, {"rootCauses": [1]},
+     # 유한하지 않은 수치·불리언·범위를 넘는 정수는 $nan·$inf로 쓰거나 전송을 멈추지 않고 원문으로 대체함
+     {"impact": {"totalImpact": float("nan")}}, {"impact": {"totalImpact": "Infinity"}}, {"impact": {"totalImpact": True}},
+     {"impact": {"totalImpact": 10**309}}, {"impact": {"totalImpact": 1.0, "totalImpactPercentage": float("inf")}},
+     {"impact": {"totalImpact": 1.0, "totalImpactPercentage": False}}, {"impact": {"totalImpact": 1.0, "totalImpactPercentage": 10**309}}],
+)
+def test_anomaly_missing_or_bad_field_falls_back_to_plain_message(overrides):
+    text = handler.format_message(_anomaly_sns(**overrides))
+    assert text.startswith("**AWS Cost Anomaly Detection Alert**\n")

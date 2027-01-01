@@ -21,7 +21,7 @@
 
 1. `requirements.md`를 source of truth로 사용하고, 이 문서의 예시 placeholder를 실제 AWS 식별자로 오인하지 않는다.
 2. 모든 AWS 사전 조사는 `--profile boaz --region ap-northeast-2`를 사용한다(로컬은 환경 변수 `AWS_PROFILE=boaz`, CI는 GitHub OIDC 읽기 전용 역할). CloudFront 전역 API는 profile만 사용하고, CloudFront ACM은 `us-east-1` provider alias로 조회한다.
-3. Terraform은 `>= 1.11.0, < 2.0.0`으로 고정한다(S3 backend 자체 잠금 `use_lockfile`은 1.10에서 도입, 1.11에서 정식 지원). AWS provider는 `>= 6.0.0, < 7.0.0`으로 고정한다(`docs/records/decisions.md` "AWS provider 버전"). `.terraform.lock.hcl`을 커밋한다.
+3. Terraform은 root(`envs/prod`, `bootstrap`)를 `>= 1.15.0, < 2.0.0`, 모듈을 `>= 1.11.0, < 2.0.0`으로 고정한다(root의 1.15.0은 `aws login` 자격 증명으로 S3 backend를 쓰는 버전. S3 backend 자체 잠금 `use_lockfile`은 1.10에서 도입, 1.11에서 정식 지원). AWS provider는 `>= 6.0.0, < 7.0.0`으로 고정한다(`docs/records/decisions.md` "AWS provider 버전"). `.terraform.lock.hcl`을 커밋한다.
 4. 운영 리소스의 `destroy`·`replace`, Secret_Parameter 값 노출, 미확정 식별자 사용, backend/lock 실패는 apply 전에 차단한다.
 5. 기존 배포 workflow가 기대하는 이름·버킷·배포 ID·role ARN을 output과 계약 검사로 보존한다.
 
@@ -76,7 +76,7 @@ flowchart TB
 
 ```hcl
 terraform {
-  required_version = ">= 1.11.0, < 2.0.0"
+  required_version = ">= 1.15.0, < 2.0.0"
 
   required_providers {
     aws = {
@@ -140,6 +140,7 @@ BOAZ-website/product-infra/
 │   ├── guides/                   (import-procedure, operations, season-runbook)
 │   ├── records/                  (decisions, inventory, import-log, 시즌 점검 기록)
 │   └── wbs/                      (WBS·명세서, 정본)
+├── AGENTS.md
 ├── CLAUDE.md
 ├── README.md
 └── .gitignore
@@ -263,7 +264,7 @@ AMI와 `user_data`는 항상 `lifecycle.ignore_changes`에 넣는다(CMP-01-03).
 
 출력: 배포 번들 버킷 이름(`bundle_bucket_name`)과 버킷 regional domain name 등. 다른 그룹이 쓰는 버킷 값은 그룹 값 계약을 따른다.
 
-관리 대상은 서비스 버킷 5개(운영 프론트·관리자 프론트·지원서·배포 번들·아카이빙)이고, 나머지 6개는 관리 제외(삭제·설정 변경 없음)로 기록한다(결정 "관리 대상 버킷·레코드"). WAF 로그 버킷은 `waf_logs.tf`에서 만들지만 api 웹 ACL 로깅은 켜지 않는다(결정 "api WAF 로그 S3 전송 보류"). 공개 읽기 정책과 프론트 버킷 퍼블릭 차단 해제는 현행 그대로 import하고 변경은 별도 PR로 한다. 기존 이름은 변경하지 않는다. `deploy-bundle-<sha>.zip` lifecycle은 보존 기간과 삭제 승인자가 `decisions.md`에 확정된 뒤에만 적용한다. 모든 bucket은 protected resource로 `prevent_destroy=true`를 적용한다.
+관리 대상은 서비스 버킷 5개(운영 프론트·관리자 프론트·지원서·배포 번들·아카이빙)이고, 나머지 6개는 관리 제외(삭제·설정 변경 없음)로 기록한다(결정 "관리 대상 버킷·레코드"). WAF 로그 버킷은 `waf_logs.tf`에서 만들지만 api 웹 ACL 로깅은 켜지 않는다(결정 "api WAF 로그 S3 전송 보류"). 출결 증빙 버킷은 `attendance.tf`에서 만든다(결정 "출결 증빙 버킷과 버킷 이름 파라미터(#348)"). 공개 읽기 정책과 프론트 버킷 퍼블릭 차단 해제는 현행 그대로 import하고 변경은 별도 PR로 한다. 기존 이름은 변경하지 않는다. `deploy-bundle-<sha>.zip` lifecycle은 보존 기간과 삭제 승인자가 `decisions.md`에 확정된 뒤에만 적용한다. 모든 bucket은 protected resource로 `prevent_destroy=true`를 적용한다.
 
 #### `modules/cdn`
 
@@ -280,7 +281,7 @@ AMI와 `user_data`는 항상 `lifecycle.ignore_changes`에 넣는다(CMP-01-03).
 
 출력: `api_distribution_id`, `api_origin_domain`, `api_origin_port`, `www_distribution_id`, `admin_distribution_id`, `route53_zone_id`, `acm_certificate_arn`, `workflow_distribution_contract`.
 
-API distribution의 `Origins.Quantity == 1`을 plan 전 검증한다. 1개가 아니거나 현재 설정을 읽을 수 없으면 plan/apply를 실패시킨다. `api_origin=alb`에서는 `aws_lb` resource attribute의 DNS와 port 80, `ec2`에서는 EC2-A resource attribute와 port 8080을 사용한다. EC2-A domain은 SSM literal을 source로 삼지 않는다. www는 오류 응답 대체(403·404 → 200 `/index.html`)를 쓰지 않고 viewer-request CloudFront Function이 SPA 경로에 `/index.html`을 준다(결정 "시즌 중 홈페이지 CDN 오류 응답 대체 제거(#160)"). admin은 보안 헤더 정책과 SPA 오류 응답을 쓴다(CDN-03). cache policy, aliases, viewer certificate를 import 후 보존한다. 각 배포에 연결된 WAF WebACL은 참조만 하고 import하지 않는다(결정 "WAF WebACL 관리 방식"). RDB·CDN 전체 import·apply는 2026-12 시즌 뒤로 미룬다(결정 "RDB·CDN import 시즌 뒤 연기"). 그 사이 콘솔로 바꾼 값은 import 때 코드에 맞춘다.
+API distribution의 `Origins.Quantity == 1`을 plan 전 검증한다. 1개가 아니거나 현재 설정을 읽을 수 없으면 plan/apply를 실패시킨다. `api_origin=alb`에서는 `aws_lb` resource attribute의 DNS와 port 80, `ec2`에서는 EC2-A resource attribute와 port 8080을 사용한다. EC2-A domain은 SSM literal을 source로 삼지 않는다. www는 오류 응답 대체(403·404 → 200 `/index.html`)를 쓰지 않고 viewer-request CloudFront Function이 SPA 경로에 `/index.html`을 준다(결정 "시즌 중 홈페이지 CDN 오류 응답 대체 제거(#160)"). admin은 보안 헤더 정책을 쓰고, SPA 경로는 www와 같은 규칙의 전용 함수로 처리한다(CDN-03, 결정 "관리자 CDN 오류 응답 대체 제거(#160)"). cache policy, aliases, viewer certificate를 import 후 보존한다. 각 배포에 연결된 WAF WebACL은 참조만 하고 import하지 않는다(결정 "WAF WebACL 관리 방식"). RDB·CDN 전체 import·apply는 2026-12 시즌 뒤로 미룬다(결정 "RDB·CDN import 시즌 뒤 연기"). 그 사이 콘솔로 바꾼 값은 import 때 코드에 맞춘다.
 
 ACM 인증서가 CloudFront viewer certificate이면 `aws.us_east_1` provider로 조회/관리한다. certificate ARN과 region을 AWS CLI로 확인하지 못하면 import·plan·apply를 진행하지 않는다.
 
@@ -352,7 +353,7 @@ EC2 role에는 SSM `GetParameter`/`GetParameters` with decryption, 배포 bundle
 - 시즌 값(`season_capacity`, `api_origin`)은 커밋하는 `envs/prod/season.auto.tfvars`가 가지며 변수 기본값은 없다. 기본값이 실제 상태와 다르면 plan에 ALB 삭제·EC2-B 중지·Multi-AZ 해제가 생기기 때문이다(결정 "시즌 값 관리 위치"). 그룹 모듈에는 변수 대신 `local.season`을 넘긴다.
 - storage와 cdn은 cdn이 storage output을 참조하고 storage 버킷 정책의 CloudFront 배포 ARN은 data source로 조회한다. 양방향 output 참조는 순환이 되기 때문이다(결정 "storage·cdn 참조 방향").
 - `envs/prod/tests/season.tftest.hcl`은 mock provider로 그룹 값을 가짜 JSON으로 바꿔 실행한다. 그룹 담당은 자기 그룹의 가짜 값과 `override_resource`를 같은 PR에서 추가한다(결정 "그룹 값 키 규칙·테스트 갱신 담당").
-- apply는 한 번에 한 그룹만 하며 `-target=module.<그룹>`으로 범위를 좁힌다. 시즌 전환 스크립트가 Terraform 밖에서 바꾸는 자원을 가진 compute·database·cdn은 동결 그룹이라, 동결 종료 전에는 apply하지 않는다(`ALLOW_FROZEN_GROUP=1` 없이는 `scripts/apply-group.sh`가 중단함). 동결 종료(season-down 후 3일, 이번 시즌은 2026-12-29부터) 뒤 OPS-02 전체 plan 확인을 통과한 다음에만 착수한다(결정 "Phase 2 2차 동결 후 착수 시점"). `ALLOW_FROZEN_GROUP=1`은 스크립트가 날짜나 OPS-02를 확인하지 않는 수동 허용이라, 운영자가 이 선행 조건을 확인한 뒤에만 붙인다.
+- apply는 한 번에 한 그룹만 하며 `-target=module.<그룹>`으로 범위를 좁힌다. 시즌 전환 스크립트가 Terraform 밖에서 바꾸는 자원을 가진 compute·database·cdn은 동결 그룹이라, 동결 종료 전에는 apply하지 않는다(`ALLOW_FROZEN_GROUP=1` 없이는 `scripts/apply-group.sh`가 중단함). 동결 종료(운영진의 서류 평가 종료. 이번 시즌 착수일은 2026-12-29부터) 뒤 OPS-02 전체 plan 확인을 통과한 다음에만 착수한다(결정 "Phase 2 2차 동결 후 착수 시점"). `ALLOW_FROZEN_GROUP=1`은 스크립트가 날짜나 OPS-02를 확인하지 않는 수동 허용이라, 운영자가 이 선행 조건을 확인한 뒤에만 붙인다.
 
 ### 시즌 상태 모델: `season_capacity` + `api_origin`
 
@@ -465,7 +466,7 @@ frontend_www_distribution_id
 frontend_admin_distribution_id
 ```
 
-(frontend dev 배포는 `deploy-dev.yml`이 없고 dev CloudFront가 삭제돼 계약에서 뺀다. 결정 "dev 프론트 배포 워크플로".) output과 기존 workflow의 literal/secret reference 비교는 STA-10에서 구현하며 아직 대기 상태라, 현재 CI는 이 계약을 검사하지 않는다. 현재 backend workflow에서 확인된 이름은 `boaz-backend`, `codedeploy-prod`, `boaz-codedeploy-bucket`, region `ap-northeast-2`이며, role ARN은 저장소 파일의 현행 참조값으로만 기록하고 AWS 조사 전에는 확정하지 않는다. frontend secret의 실제 값은 조회·기록하지 않고 secret 이름과 실행 결과로만 계약을 검증한다.
+(frontend dev 배포는 `deploy-dev.yml`이 없고 dev CloudFront가 삭제돼 계약에서 뺀다. 결정 "dev 프론트 배포 워크플로".) backend `cd.yml`의 참조 값은 STA-10의 `deploy-contract.yml`이 PR과 주 1회 Terraform 구성과 비교한다(#211, PR #222). frontend workflow는 버킷·역할을 secret으로 참조해 문자열 비교 대상이 아니다. 현재 backend workflow에서 확인된 이름은 `boaz-backend`, `codedeploy-prod`, `boaz-codedeploy-bucket`, region `ap-northeast-2`이며, role ARN은 저장소 파일의 현행 참조값으로만 기록하고 AWS 조사 전에는 확정하지 않는다. frontend secret의 실제 값은 조회·기록하지 않고 secret 이름과 실행 결과로만 계약을 검증한다.
 
 ## Declarative Import 및 운영 절차
 
@@ -796,7 +797,7 @@ Terraform configuration validation, 단순 CRUD/import, AWS API 호출, CloudFro
 
 ### PR 검사(`.github/workflows/ci.yml`)
 
-PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. 외부 액션은 커밋 SHA로 고정하고 `pull_request_target`은 쓰지 않는다(STA-05-04).
+PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. 외부 액션은 커밋 SHA로 고정하고 PR 코드를 받아 실행하므로 `pull_request_target`은 쓰지 않는다(STA-05-04).
 
 | 잡 | 내용 | AWS 자격 증명 |
 |---|---|---|
@@ -811,7 +812,7 @@ PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. �
 
 ### 머지 게이트
 
-브랜치 전략은 `dev → main`이다(결정 "브랜치 전략"). 리뷰 룰셋(승인 1명, code owner 리뷰)과 plan 게이트 룰셋(필수 검사 `Apply Ready`, 우회 없음)으로 나눈다. `master` 팀은 승인 없이 머지할 수 있으나 `Apply Ready`는 반드시 통과해야 한다(결정 "룰셋 분리"). 상세는 `docs/guides/operations.md` 1절이 기준이다.
+브랜치 전략은 `dev → main`이다(결정 "브랜치 전략"). 리뷰 룰셋(승인 1명, code owner 리뷰)과 plan 게이트 룰셋(필수 검사 `Apply Ready`, 우회 없음)으로 나눈다. 두 룰셋 모두 우회 주체가 없어 `master` 팀도 승인과 `Apply Ready` 통과가 필요하다. 상세는 `docs/guides/operations.md` 1절이 기준이다.
 
 ### apply
 
@@ -833,7 +834,7 @@ GitHub Environment 수동 승인과 OIDC apply 역할을 쓰는 apply workflow(S
 
 ### Drift
 
-주 1회(월요일)와 시즌 시작 전·종료 후 각 1회, 마지막으로 apply한 커밋 기준으로 `terraform plan -refresh-only -detailed-exitcode`를 실행한다(종료 코드 2 = drift). 설계 초안의 "24시간 이내"는 4인 팀 규모에 맞춰 완화했다(`docs/guides/operations.md` 4절). 별도 workflow(STA-12)는 구현 전이라 당번이 같은 기준으로 수동 점검한다. drift plan은 자동 apply하지 않는다.
+주 1회(월요일)와 시즌 시작 전·종료 후 각 1회, 마지막으로 apply한 커밋 기준으로 `terraform plan -refresh-only -detailed-exitcode`를 실행한다(종료 코드 2 = drift, 자원 변화가 없거나 알려진 차이만 있는 경우는 제외). 설계 초안의 "24시간 이내"는 4인 팀 규모에 맞춰 완화했다(`docs/guides/operations.md` 4절). 별도 workflow(STA-12)는 구현 전이라 당번이 같은 기준으로 수동 점검한다. drift plan은 자동 apply하지 않는다.
 
 ## 한국어 문서·런북·폐기 계획
 

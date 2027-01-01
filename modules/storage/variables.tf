@@ -43,11 +43,22 @@ variable "waf_log_bucket_tags" {
   type        = map(string)
 }
 
+variable "attendance_bucket_name" {
+  description = "출결 증빙 버킷 이름(STO-01-07). iam 모듈의 ec2_s3_attendance 정책 ARN과 같아야 함"
+  type        = string
+}
+
+variable "attendance_bucket_tags" {
+  description = "출결 증빙 버킷 태그"
+  type        = map(string)
+}
+
 # 모듈이 쓰는 키만 타입에 적음
 variable "group_vars" {
   description = "storage 그룹 값(local.group_vars.storage)"
   type = object({
     frontend_distribution_ids = map(string) # 역할 키(www, admin) → CloudFront 배포 ID(STO-01-05)
+    archive_distribution_id   = string      # 아카이브 이미지 전용 CloudFront 배포 ID(#246)
   })
 
   validation {

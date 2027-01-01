@@ -35,7 +35,7 @@ mock_provider "aws" {
           # CIDR 형식이 필요해 사설 대역 값을 씀(공인 IP 금지)
           ssh_allowed_cidrs = { ops_1 = "10.255.0.1/32" }
         }
-        storage = { frontend_distribution_ids = { www = "fake-www", admin = "fake-admin" } }
+        storage = { frontend_distribution_ids = { www = "fake-www", admin = "fake-admin" }, archive_distribution_id = "fake-archive" }
         compute = {
           instance_ids       = { ec2_a = "fake-ec2-a", ec2_b = "fake-ec2-b" }
           eip_allocation_id  = "fake-eip-alloc"
@@ -209,7 +209,7 @@ mock_provider "aws" {
   override_resource {
     target = module.compute.aws_lb_target_group.api
     # 등록·listener가 ARN 형식을 검사하므로 가짜 ARN을 줌(계정 ID 자리는 aws)
-    values = { arn = "arn:aws:elasticloadbalancing:ap-northeast-2:aws:targetgroup/fake-tg/0" }
+    values = { arn = "arn:aws:elasticloadbalancing:ap-northeast-2:aws:targetgroup/fake-tg/0", arn_suffix = "targetgroup/fake-tg/0" }
   }
   override_resource {
     target = module.compute.aws_lb_target_group_attachment.api
@@ -220,7 +220,7 @@ mock_provider "aws" {
   override_resource {
     target          = module.compute.aws_lb.api
     override_during = plan
-    values          = { dns_name = "fake-alb.example.invalid", arn = "arn:aws:elasticloadbalancing:ap-northeast-2:aws:loadbalancer/app/fake-alb/0" }
+    values          = { dns_name = "fake-alb.example.invalid", arn = "arn:aws:elasticloadbalancing:ap-northeast-2:aws:loadbalancer/app/fake-alb/0", arn_suffix = "app/fake-alb/0" }
   }
   override_resource {
     target = module.cdn.aws_cloudfront_distribution.api
@@ -235,15 +235,43 @@ mock_provider "aws" {
     target = module.cdn.aws_cloudfront_origin_access_control.frontend
   }
   override_resource {
+    target = module.cdn.aws_cloudfront_distribution.static
+  }
+  override_resource {
+    target = module.cdn.aws_cloudfront_response_headers_policy.static
+  }
+  override_resource {
     target = module.cdn.aws_cloudfront_function.www_spa_rewrite
     # 배포의 함수 연결이 ARN 형식을 검사하므로 가짜 ARN을 줌(계정 ID 자리는 aws)
     values = { arn = "arn:aws:cloudfront::aws:function/fake-function" }
+  }
+  override_resource {
+    # 새로 만드는 함수라 plan 때 ARN이 없음. 가짜 배포가 미정 값을 받지 못하므로 plan부터 값을 줌
+    target          = module.cdn.aws_cloudfront_function.admin_spa_rewrite
+    override_during = plan
+    values          = { arn = "arn:aws:cloudfront::aws:function/fake-admin-function" }
   }
   override_resource {
     target = module.cdn.aws_route53_zone.main
   }
   override_resource {
     target = module.cdn.aws_route53_record.distribution
+  }
+
+  # database: 이름 기반 import라 그룹 값 키 없음
+  # 인스턴스의 kms_key_id가 ARN 형식을 검사하므로 가짜 ARN을 줌(계정 ID 자리는 aws)
+  override_data {
+    target = module.database.data.aws_kms_alias.rds
+    values = { target_key_arn = "arn:aws:kms:ap-northeast-2:aws:key/fake-rds-key" }
+  }
+  override_resource {
+    target = module.database.aws_db_subnet_group.main
+  }
+  override_resource {
+    target = module.database.aws_db_parameter_group.main
+  }
+  override_resource {
+    target = module.database.aws_db_instance.main
   }
 
   # params: 경로 조회 결과를 관리 대상 12개(모두 String)로 대체함. 이름 목록은 envs/prod/params.tf와 같게 유지
@@ -304,6 +332,10 @@ run "off_ec2_is_offseason" {
     error_message = "평시에는 ALB가 없고 EC2-B가 중지 상태여야 합니다."
   }
   assert {
+    condition     = local.storage_buckets.www.block_public_access && local.storage_buckets.admin.block_public_access
+    error_message = "홈페이지·관리자 프론트 버킷은 퍼블릭 액세스 차단을 켜야 합니다(#229)."
+  }
+  assert {
     condition     = module.compute.alb_dns_name == null
     error_message = "평시에는 ALB DNS가 없어야 합니다."
   }
@@ -331,6 +363,12 @@ run "off_ec2_is_offseason" {
     condition     = local.obs_monthly_budget_usd[local.obs_budget_season] == 80
     error_message = "평시 월 비용 예산은 80달러여야 합니다(#243)."
   }
+  assert {
+    condition = length(module.obs.season_alarms) == 0 && !anytrue([
+      for t in ["6. ALB", "boaz-prod-alb-", "ec2-b-agent-data-missing"] : strcontains(nonsensitive(module.obs.dashboard_body), t)
+    ])
+    error_message = "평시에는 시즌 경보가 없고 대시보드에도 ALB 구역과 시즌 경보가 없어야 합니다."
+  }
 }
 
 run "on_ec2_is_transition" {
@@ -352,6 +390,28 @@ run "on_ec2_is_transition" {
   assert {
     condition     = local.season.api_origin.target == "ec2_a" && local.season.api_origin.port == 8080
     error_message = "전환 중(on + ec2)에는 origin이 아직 EC2-A:8080이어야 합니다."
+  }
+  assert {
+    condition = { for k, v in module.obs.season_alarms : k => "${v.metric} ${v.condition}" } == {
+      boaz-prod-alb-healthy-hosts-low    = "HealthyHostCount Minimum LessThanThreshold 2 60s 3/3 breaching"
+      boaz-prod-alb-5xx-count            = "HTTPCode_ELB_5XX_Count Sum GreaterThanOrEqualToThreshold 1 300s 1/1 notBreaching"
+      boaz-prod-ec2-b-agent-data-missing = "mem_used_percent SampleCount LessThanThreshold 1 300s 2/2 breaching"
+    }
+    error_message = "season_capacity = on이면 정해진 조건의 시즌 경보 3개가 있어야 합니다."
+  }
+  assert {
+    condition = (
+      module.obs.season_alarms["boaz-prod-alb-healthy-hosts-low"].dimensions == tomap({ TargetGroup = "targetgroup/fake-tg/0", LoadBalancer = "app/fake-alb/0" }) &&
+      module.obs.season_alarms["boaz-prod-alb-5xx-count"].dimensions == tomap({ LoadBalancer = "app/fake-alb/0" })
+    )
+    error_message = "ALB 경보 차원에는 compute가 넘긴 ALB·대상 그룹 ARN 접미사가 각각 맞게 들어가야 합니다."
+  }
+  assert {
+    condition = alltrue([
+      for s in concat(["6. ALB", "app/fake-alb/0", "targetgroup/fake-tg/0"], [for n in keys(module.obs.season_alarms) : ":alarm:${n}\""]) :
+      strcontains(nonsensitive(module.obs.dashboard_body), s)
+    ])
+    error_message = "시즌 대시보드에 ALB 구역, compute가 넘긴 ARN 접미사, 시즌 경보 3개가 모두 있어야 합니다."
   }
 }
 
@@ -515,7 +575,7 @@ run "storage_outputs_match_contract" {
   }
 
   assert {
-    condition     = keys(module.storage.bucket_regional_domain_names) == ["admin", "www"]
-    error_message = "bucket_regional_domain_names의 키는 admin, www여야 합니다."
+    condition     = keys(module.storage.bucket_regional_domain_names) == ["admin", "archiving", "www"]
+    error_message = "bucket_regional_domain_names의 키는 admin, archiving, www여야 합니다."
   }
 }

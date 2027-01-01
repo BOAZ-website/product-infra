@@ -27,7 +27,7 @@ BOAZ 공식 홈페이지(`www.bigdataboaz.com`)와 API 서버의 운영 AWS 인�
 ## Glossary
 
 - **Infra_Repository**: `BOAZ-website/product-infra` 신규 저장소.
-- **Terraform_Configuration**: Terraform ≥ 1.11과 AWS Provider(버전 범위는 `docs/records/decisions.md` "AWS provider 버전" 결정)로 작성된 `bootstrap/`, `modules/`, `envs/prod/` 구성. `envs/prod` 변수는 `expected_account_id`, `season_capacity`, `api_origin`이다.
+- **Terraform_Configuration**: Terraform(root ≥ 1.15, 모듈 ≥ 1.11)과 AWS Provider(버전 범위는 `docs/records/decisions.md` "AWS provider 버전" 결정)로 작성된 `bootstrap/`, `modules/`, `envs/prod/` 구성. `envs/prod` 변수는 `expected_account_id`, `season_capacity`, `api_origin`이다.
 - **Import_Procedure**: 운영 리소스의 실제 식별자와 설정을 조사하고 Terraform `import` 블록으로 state에 편입한 뒤 plan을 수렴시키는 절차.
 - **Protected_Resource**: EC2, RDS, CloudFront, Route53, S3 등 운영 중 삭제·교체 시 중단 또는 데이터 손실을 일으킬 수 있어 삭제와 교체를 차단해야 하는 리소스.
 - **Season_Controller**: `season_capacity`·`api_origin` 변수와 조건식·리소스 의존성으로 평시와 모집 시즌 상태를 제어하는 Terraform 구성.
@@ -58,7 +58,7 @@ BOAZ 공식 홈페이지(`www.bigdataboaz.com`)와 API 서버의 운영 AWS 인�
 3. **[Ubiquitous]** THE Terraform_Configuration SHALL 환경별 진입점을 `envs/prod/`에 두고, 동일 규칙의 `envs/<env>/` 추가로 환경 확장이 가능한 구조를 제공한다.
 4. **[Ubiquitous]** THE Terraform_Configuration SHALL 계정 ID·리전·리소스 ID를 모듈 코드에 하드코딩하지 않고 변수·provider 설정·관리 리소스 attribute 참조로만 공급한다.
 5. **[Unwanted-event]** IF 모듈 코드에 계정 ID·리전·리소스 ID의 리터럴이 존재하거나 필수 구조 검증에 실패하면, THEN THE Terraform_Configuration SHALL plan·apply를 허용하지 않고 실패 원인과 조치 결과를 CI 결과 또는 Import_Log에 기록한다.
-6. **[Ubiquitous]** THE Terraform_Configuration SHALL `required_version`으로 Terraform 버전을 `>= 1.11.0, < 2.0.0`으로 제한하고 AWS Provider 버전을 `>= 6.0.0, < 7.0.0`으로 제한한다(`docs/records/decisions.md` "AWS provider 버전").
+6. **[Ubiquitous]** THE Terraform_Configuration SHALL `required_version`으로 Terraform 버전을 root는 `>= 1.15.0, < 2.0.0`, 모듈은 `>= 1.11.0, < 2.0.0`으로 제한하고 AWS Provider 버전을 `>= 6.0.0, < 7.0.0`으로 제한한다(`docs/records/decisions.md` "AWS provider 버전").
 7. **[Ubiquitous]** THE Infra_Repository SHALL `.terraform.lock.hcl`을 버전 관리 대상으로 커밋하고 provider 무결성 검증에 사용한다.
 
 ### Requirement 2: State 저장·동시성·부트스트랩 보호
@@ -146,7 +146,7 @@ BOAZ 공식 홈페이지(`www.bigdataboaz.com`)와 API 서버의 운영 AWS 인�
 5. **[Unwanted-event]** IF API CloudFront의 origin 수가 정확히 1개가 아니거나 현재 설정을 확인할 수 없으면, THEN THE Terraform_Configuration SHALL 검증 오류를 발생시켜 plan·apply를 차단한다.
 6. **[Event-driven]** WHEN Season_Mode가 `on`이고 ALB DNS·리스너 포트가 사전 조사 및 plan에서 유효하면, THE Season_Controller SHALL API CloudFront origin을 Terraform ALB resource attribute의 DNS와 포트 80으로 계획한다.
 7. **[Event-driven]** WHEN Season_Mode가 `off`이고 EC2-A origin이 사전 조사로 확정되면, THE Season_Controller SHALL API CloudFront origin을 EC2-A resource attribute의 origin과 포트 8080으로 계획한다.
-8. **[Ubiquitous]** THE Terraform_Configuration SHALL 프론트 CloudFront의 SPA 라우팅(www는 viewer-request CloudFront Function, admin은 403/404 오류 응답)과 현행 캐시 정책·보안 헤더 정책을 보존하고 plan에서 변경 여부를 검증한다(결정 "시즌 중 홈페이지 CDN 오류 응답 대체 제거(#160)").
+8. **[Ubiquitous]** THE Terraform_Configuration SHALL 프론트 CloudFront의 SPA 라우팅(www·admin 모두 viewer-request CloudFront Function)과 현행 캐시 정책·보안 헤더 정책을 보존하고 plan에서 변경 여부를 검증한다(결정 "시즌 중 홈페이지 CDN 오류 응답 대체 제거(#160)").
 9. **[Ubiquitous]** THE Terraform_Configuration SHALL CloudFront용 ACM provider를 인증서 리전에 맞게 분리하고, 인증서 리전·ARN이 AWS CLI 사전 조사로 확정되지 않으면 import·plan·apply를 진행하지 않는다.
 10. **[Ubiquitous]** THE Terraform_Configuration SHALL 각 CloudFront 배포에 연결된 WAF WebACL을 참조만 하고 import하지 않는다(결정 "WAF WebACL 관리 방식").
 11. **[Unwanted-event]** IF S3 버킷·CloudFront 배포·Route53 레코드·ACM 인증서 중 하나라도 실제 식별자 또는 현재 설정을 확정할 수 없거나 origin·인증서 변경이 교체를 유발하면, THEN THE Terraform_Configuration SHALL 해당 변경을 차단하고 조사 결과와 조치 필요성을 기록한다.

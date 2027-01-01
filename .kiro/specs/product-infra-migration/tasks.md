@@ -134,7 +134,7 @@
     - 대상 영역: `modules/cdn/{main,variables,outputs}.tf`
     - API/www/dev CloudFront, Route53 zone/record, ACM certificate를 확정 ID/ARN/region으로 import·관리할 수 있게 한다.
     - API origin 수가 정확히 1개가 아니거나 현재 설정·ACM region/ARN이 미확정이면 plan/apply를 실패시키는 validation/precondition을 추가한다.
-    - `season_mode=off`는 EC2-A resource attribute:8080, `on`은 ALB resource attribute DNS:80을 사용하고, SPA 403/404 → `/index.html`, cache policy, aliases, viewer certificate를 보존한다. CloudFront·Route53에 `prevent_destroy = true`를 적용한다.
+    - `season_mode=off`는 EC2-A resource attribute:8080, `on`은 ALB resource attribute DNS:80을 사용하고, SPA 경로 처리(www·admin 모두 viewer-request 함수), cache policy, aliases, viewer certificate를 보존한다. CloudFront·Route53에 `prevent_destroy = true`를 적용한다.
     - 선행 작업: 2.1, 2.2, 4.5, 1.1~1.3
     - _관련 Requirement: 3.7, 7.4~7.10, 10.2~10.3, 10.9_
     - _관련 Property: P1, P3, P5_
@@ -362,7 +362,7 @@
 
   - [ ] 8.9 Property 9 OIDC·CI 안전 정적 검사 작성
     - 대상 영역: `tests/static/test_ci_security.py`, `.github/workflows/*.yml`
-    - 장기 access key reference 0, AWS job의 `id-token: write`, PR fmt/validate/plan/comment, protected apply gate, daily drift 조건을 YAML 정적으로 검증한다.
+    - 장기 access key reference 0, AWS job의 `id-token: write`, PR fmt/validate/plan/comment, protected apply gate, 주 1회 drift 조건을 YAML 정적으로 검증한다.
     - **Property 9: OIDC·CI 안전 게이트**
     - **Validates: Requirements 8.2, 12.1~12.5**
     - 선행 작업: 7.4~7.6

@@ -44,9 +44,14 @@ STATE_TITLES = {
     "INSUFFICIENT_DATA": "⚪ 데이터 부족",
 }
 RECOVERED_TITLE = "🟢 복구"
-# 경보 설명 첫 줄이 "장애 · 신호" 또는 "확인 필요 · 신호"면 제목에 씀(#271, #206). 신호는 첫 괄호 앞까지. 그 밖의 경보는 영문 이름을 제목에 씀
-SEVERITY_ICONS = {"장애": "🔴", "확인 필요": "🟡"}
-SEVERITY_LINE = re.compile(r"(장애|확인 필요) · (([^(]+).*)")
+# 경보 설명 첫 줄이 "장애·확인 필요·참고 · 신호 (...)"면 제목에 씀(#271, #206). 신호는 첫 괄호 앞까지. 그 밖의 경보는 영문 이름을 제목에 씀
+# 참고는 🔵. ⚪는 "데이터 부족"과 겹쳐 쓰지 않음
+SEVERITY_ICONS = {"장애": "🔴", "확인 필요": "🟡", "참고": "🔵"}
+# 끝에 괄호 형식 "(사용자 영향…, 심각도 …)"이 있는 줄만 인정함. 우연히 같은 접두어로 시작하는 콘솔 경보를 오인하지 않게 함
+# 형식은 tests/static/test_alarm_descriptions.py의 FIRST_LINE과 같음
+SEVERITY_LINE = re.compile(r"(장애|확인 필요|참고) · (([^(]+) \((?:사용자 영향 있음|사용자 영향 없음|영향 확인 필요), 심각도 (?:높음|중간|낮음)\))")
+# 장애 경보가 울렸을 때만 메시지 끝에 붙임(복구·참고·확인 필요에는 붙이지 않음)
+RESPONDER_NOTE = "대응하는 사람은 이 메시지에 ✅ 반응을 남깁니다"
 STATE_NAMES = {"ALARM": "경보", "OK": "정상", "INSUFFICIENT_DATA": "데이터 부족"}
 REGION_NAMES = {"ap-northeast-2": "서울", "us-east-1": "버지니아 북부(us-east-1)"}
 # SNS 경보 메시지의 Statistic은 대문자(AVERAGE)로 옴. 대문자로 맞춰 찾음
@@ -134,6 +139,16 @@ def _number(value, metric: str) -> str:
     return text + ("%" if metric in PERCENT_METRICS else "")
 
 
+def _is_sample_count(trigger: dict) -> bool:
+    # SNS 메시지의 표기를 공식 문서에서 확인하지 못해 SAMPLE_COUNT·SampleCount·SAMPLECOUNT를 모두 받음
+    return str(trigger.get("Statistic")).replace("_", "").upper() == "SAMPLECOUNT"
+
+
+def _unit_metric(trigger: dict) -> str:
+    """값에 단위를 붙일 때 쓸 지표 이름. 샘플 수는 개수라 지표 단위(%, GiB)를 붙이지 않음."""
+    return "" if _is_sample_count(trigger) else trigger.get("MetricName", "")
+
+
 def _condition(trigger: dict) -> str | None:
     """Trigger를 '5분 평균 CPUUtilization ≥ 80%, 2번 연속' 같은 문장으로 바꿈."""
     metric = trigger.get("MetricName")
@@ -145,9 +160,11 @@ def _condition(trigger: dict) -> str | None:
     if isinstance(period, (int, float)) and period > 0:
         parts.append(f"{int(period) // 60}분" if period % 60 == 0 else f"{int(period)}초")
     statistic = trigger.get("Statistic") or trigger.get("ExtendedStatistic")
-    if statistic:
+    if _is_sample_count(trigger):
+        parts.append(STATISTIC_NAMES["SAMPLECOUNT"])
+    elif statistic:
         parts.append(STATISTIC_NAMES.get(str(statistic).upper(), statistic))
-    text = " ".join(parts + [f"{metric} {operator} {_number(trigger['Threshold'], metric)}"])
+    text = " ".join(parts + [f"{metric} {operator} {_number(trigger['Threshold'], _unit_metric(trigger))}"])
     evaluations = trigger.get("EvaluationPeriods")
     datapoints = trigger.get("DatapointsToAlarm") or evaluations
     if isinstance(evaluations, int) and evaluations > 1:
@@ -159,6 +176,15 @@ def _current_value(reason: str, metric: str) -> str | None:
     """NewStateReason의 '[85.2 (25/11/25 03:00:00)]'에서 가장 최근 값을 꺼냄."""
     match = re.search(r"\[(-?[0-9][0-9.]*(?:[eE][-+]?[0-9]+)?) \(", reason or "")
     return _number(match.group(1), metric) if match else None
+
+
+def _is_formula(trigger: dict) -> bool:
+    """수식(metric math) 경보인지. Trigger에 MetricName이 없고 Metrics 배열이 있음.
+
+    - 수식 경보는 NewStateReason의 값이 수식 결과가 아니라 개별 지표 값일 수 있어 '현재 값'을 믿을 수 없음
+    - 사유 문장도 지표 ID 나열이라 읽기 어려워 함께 생략함
+    """
+    return not trigger.get("MetricName") and bool(trigger.get("Metrics"))
 
 
 def _region(alarm: dict) -> str | None:
@@ -175,16 +201,15 @@ def _kst(value) -> str:
     return moment.astimezone(KST).strftime("%Y-%m-%d %H:%M KST")
 
 
-def _truncate(text: str) -> str:
-    if len(text) > DISCORD_CONTENT_LIMIT:
-        return text[: DISCORD_CONTENT_LIMIT - 3] + "..."
+def _truncate(text: str, limit: int = DISCORD_CONTENT_LIMIT) -> str:
+    if len(text) > limit:
+        return text[: limit - 3] + "..."
     return text
 
 
 def _format_alarm(alarm: dict) -> str:
     state = alarm.get("NewStateValue", "")
     trigger = alarm.get("Trigger") if isinstance(alarm.get("Trigger"), dict) else {}
-    metric = trigger.get("MetricName", "")
     region = _region(alarm)
     description = [line.strip() for line in str(alarm.get("AlarmDescription") or "").splitlines() if line.strip()]
 
@@ -193,6 +218,9 @@ def _format_alarm(alarm: dict) -> str:
     summary = description[0] if description else ""
     severity = SEVERITY_LINE.fullmatch(summary)
     fields = []
+    if severity and state == "INSUFFICIENT_DATA":
+        # 제목이 "데이터 부족"이므로 요약 줄의 "<구분> · " 접두어는 떼어 충돌을 피함
+        summary = severity.group(2)
     if severity and (state == "ALARM" or label == RECOVERED_TITLE):
         level, summary, signal = severity.groups()
         signal = signal.strip()
@@ -205,11 +233,12 @@ def _format_alarm(alarm: dict) -> str:
     if state != "OK" and summary:
         lines.append(_escape(summary))
 
-    value = _current_value(alarm.get("NewStateReason", ""), metric)
-    if value is not None:
-        fields.append(("현재 값", value))
-    elif state != "OK" and alarm.get("NewStateReason"):
-        fields.append(("사유", _escape(alarm["NewStateReason"])))
+    if not _is_formula(trigger):
+        value = _current_value(alarm.get("NewStateReason", ""), _unit_metric(trigger))
+        if value is not None:
+            fields.append(("현재 값", value))
+        elif state != "OK" and alarm.get("NewStateReason"):
+            fields.append(("사유", _escape(alarm["NewStateReason"])))
     condition = _condition(trigger)
     if state != "OK" and condition:
         fields.append(("조건", condition))
@@ -235,6 +264,10 @@ def _format_alarm(alarm: dict) -> str:
         name = urllib.parse.quote(alarm["AlarmName"], safe="")
         url = f"https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#alarmsV2:alarm/{name}"
         lines += ["", f"[경보 보기]({url})"]
+    if severity and state == "ALARM" and level == "장애":
+        # 본문이 길어 잘려도 대응 안내는 남도록 자리를 먼저 뺌
+        note = f"\n\n{RESPONDER_NOTE}"
+        return _truncate("\n".join(lines), DISCORD_CONTENT_LIMIT - len(note)) + note
     return "\n".join(lines)
 
 
@@ -248,6 +281,74 @@ def _is_alarm(alarm) -> bool:
         and isinstance(alarm.get("NewStateValue"), str)
         and (old is None or isinstance(old, str))
     )
+
+
+BUDGET_LINE = re.compile(r"^(Budget Name|Alert Type|Alert Threshold|Budgeted Amount|(?:ACTUAL|FORECASTED) Amount):[ \t]*(.+?)[ \t]*$", re.MULTILINE)
+BUDGET_ALERT_NAMES = {"ACTUAL": "실제 비용", "FORECASTED": "예측 비용"}
+# 비용 알림은 기본 심각도 낮음(engineering-playbook process/incident.md 판정표)이라 "참고"로 씀
+COST_LABEL = "🔵 참고"
+ANOMALY_MAX_CAUSES = 3
+
+
+def _format_budget(raw: str) -> str | None:
+    """Budgets 알림(평문의 'Budget Name: ...' 줄들)을 풀어 씀. 필수 줄이 없으면 None."""
+    fields = {key: value for key, value in BUDGET_LINE.findall(raw)}
+    kind = fields.get("Alert Type")
+    amount_key = f"{kind} Amount"
+    if kind not in BUDGET_ALERT_NAMES or "Budget Name" not in fields or amount_key not in fields:
+        return None
+    lines = [TITLE_FORMAT.format(label=COST_LABEL, name=f"비용 예산({_escape(fields['Budget Name'])})")]
+    lines.append(f"- 알림 종류: {BUDGET_ALERT_NAMES[kind]}")
+    for label, key in (("기준", "Alert Threshold"), ("예산 금액", "Budgeted Amount"), ("실제 금액" if kind == "ACTUAL" else "예측 금액", amount_key)):
+        if key in fields:
+            lines.append(f"- {label}: {_escape(fields[key])}")
+    return "\n".join(lines)
+
+
+def _finite(value) -> float:
+    """금액·비율을 유한한 수로 바꿈. 불리언·NaN·무한대·범위를 넘는 정수는 ValueError(원문 대체)."""
+    if isinstance(value, bool):
+        raise ValueError("불리언은 수치가 아님")
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError("범위를 넘는 수치") from exc
+    if not math.isfinite(number):
+        raise ValueError("유한한 수치가 아님")
+    return number
+
+
+def _money(value) -> str:
+    return f"${_finite(value):,.2f}"
+
+
+def _format_anomaly(obj) -> str | None:
+    """Cost Anomaly Detection 알림(JSON)을 풀어 씀. 필수 필드가 없거나 형식이 다르면 None. 계정 ID는 쓰지 않음."""
+    try:
+        impact = obj["impact"]
+        monitor, total = obj["monitorName"], impact["totalImpact"]
+        if not isinstance(monitor, str) or not isinstance(obj["anomalyId"], str):
+            return None
+        total_text = _money(total)
+        if impact.get("totalImpactPercentage") is not None:
+            total_text += f" (+{_finite(impact['totalImpactPercentage']):.1f}%)"
+        lines = [TITLE_FORMAT.format(label=COST_LABEL, name=f"비용 이상({_escape(monitor)})"), f"- 영향 금액: {total_text}"]
+        causes = obj.get("rootCauses") if isinstance(obj.get("rootCauses"), list) else []
+        for cause in causes[:ANOMALY_MAX_CAUSES]:
+            region = cause.get("region")
+            where = f" · {REGION_NAMES.get(region, _escape(region))}" if region else ""
+            lines.append(f"- 원인: {_escape(cause.get('service') or '알 수 없음')}{where}")
+        if len(causes) > ANOMALY_MAX_CAUSES:
+            lines.append(f"- 원인 외 {len(causes) - ANOMALY_MAX_CAUSES}건")
+        if obj.get("anomalyStartDate"):
+            # 이상 비용 날짜는 일 단위(자정 UTC)라 KST로 바꾸지 않고 날짜만 씀
+            lines.append(f"- 시작일: {_escape(str(obj['anomalyStartDate'])[:10])}")
+        link = obj.get("anomalyDetailsLink")
+        if isinstance(link, str) and link.startswith("https://"):
+            lines += ["", f"[이상 비용 보기]({link})"]
+        return "\n".join(lines)
+    except (TypeError, AttributeError, KeyError, ValueError):
+        return None
 
 
 def format_message(sns: dict) -> str:
@@ -264,6 +365,9 @@ def format_message(sns: dict) -> str:
         except (TypeError, AttributeError, KeyError, ValueError):
             # 경보처럼 보이지만 다른 필드(Trigger, AlarmArn 등) 형식이 다르면 Lambda 실패 대신 일반 메시지로 보냄
             pass
+    cost = _format_budget(raw) if alarm is None else _format_anomaly(alarm)
+    if cost:
+        return _truncate(cost)
     subject = sns.get("Subject") or "SNS 알림"
     return _truncate(f"**{_escape(subject)}**\n{_escape(raw)}")
 
