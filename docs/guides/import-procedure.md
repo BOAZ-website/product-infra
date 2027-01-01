@@ -615,7 +615,7 @@ locals {
 
 ## 2. apply 순서 규칙
 
-state 파일이 하나라서 한 번에 한 그룹만 apply합니다. apply는 관리자만 수행합니다(decisions.md "apply 실행 주체", "Phase 2 게이트 범위")
+import는 한 번에 한 그룹만 apply하며 관리자만 수행합니다. PR을 머지하기 전에 `APPLY_AUTO_START`가 꺼져 있는지 확인합니다. 켜져 있으면 머지할 때 apply workflow가 시작되어 아래 순서와 겹칩니다(decisions.md "apply 실행 주체", "Phase 2 게이트 범위")
 
 - `import-log.md`의 그룹 상태는 `대기` → `작업 중` → `apply 중` → `완료` 네 단계입니다
   - `작업 중`: 재조사·코드 작성·plan 맞추기·PR 리뷰. 여러 그룹이 동시에 있어도 됩니다

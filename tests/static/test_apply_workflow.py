@@ -9,13 +9,17 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
 import pytest
+
+from scripts.apply_targets import CD_GROUPS
 
 ROOT = Path(__file__).resolve().parents[2]
 APPLY_YML = ROOT / ".github" / "workflows" / "apply.yml"
@@ -28,10 +32,8 @@ def test_apply_workflow_requires_environment_approval_and_separate_role():
     text = APPLY_YML.read_text(encoding="utf-8")
     assert re.search(r"environment:\s*production\b", text)
     assert "secrets.AWS_APPLY_ROLE_ARN" in text
-    # plan·drift와 그룹을 나눠 대기 중 실행이 서로 취소되지 않게 함
-    assert "group: terraform-apply-envs-prod" in text
-    assert "group: terraform-plan-envs-prod" not in text
-    assert "cancel-in-progress: false" in text
+    # 승인 대기 실행이 새 실행을 막거나, 적용 중인 실행이 취소되지 않도록 concurrency를 두지 않음
+    assert "concurrency:" not in _code(text)
     assert re.search(r"id-token:\s*write", text)
     assert re.search(r"mask-aws-account-id:\s*true", text)
     assert "pull_request_target" not in text
@@ -75,7 +77,9 @@ def test_apply_workflow_enforces_main_branch_group_and_freeze():
     script = (APPLY_YML.parents[2] / "scripts" / "apply-group.sh").read_text(encoding="utf-8")
     assert '"$(git branch --show-current)" == "main"' in script and "origin/dev" not in script
     assert "APPLY_GROUP_CHECK_ONLY=1 bash scripts/apply-group.sh" in code
-    assert code.count('"-target=module.${GROUP}"') == 3, "plan 잡·apply 잡·사후 plan 모두 같은 대상"
+    assert code.count('targets+=("-target=module.${g}")') == 2
+    assert code.count('"${targets[@]}"') == 3, "plan 잡·apply 잡·사후 plan 모두 같은 대상"
+    assert code.count("GROUPS_TO_APPLY: ${{ needs.plan.outputs.groups }}") == 1
     # 승인 대기 중 동결이 시작될 수 있어 precheck와 승인 뒤 apply 잡에서 모두 확인
     step = (
         "          FREEZE_PERIOD: ${{ vars.APPLY_FREEZE_PERIOD }}\n"
@@ -140,10 +144,16 @@ def test_ci_apply_role_pins_production_environment_without_wildcard():
 def test_apply_workflow_rejects_stale_revision_and_unconverged_post_plan():
     """승인 뒤 최신 커밋 재확인, 사후 plan 0 외 실패 처리, 실패 로그 마스킹 요약을 확인한다."""
     text = APPLY_YML.read_text(encoding="utf-8")
-    assert '"${tip}" != "${GITHUB_SHA}"' in text, "승인 뒤 최신 커밋 재확인 누락"
-    assert text.find("승인 시점 최신 커밋 확인") < text.find("AWS 자격 증명(OIDC apply 전용 역할)"), "최신 커밋 확인은 자격 증명 전에 있어야 함"
+    code = _code(text)
+    assert code.index("- name: 승인 시점 최신 커밋 확인") < code.index("- name: AWS 자격 증명(OIDC apply 전용 역할)")
     assert "적용 후에도 변경이 남음" in text and "exit 1 ;;" in text, "사후 plan 종료 코드 2 실패 처리 누락"
-    assert "if: failure()" in text and "plan_summary.py redact" in text, "실패 로그 마스킹 요약 누락"
+    assert apply_warns_after_post_plan(text), "적용 중 머지된 인프라 변경 경고 누락"
+    assert text.count("if: failure() || cancelled()") == 2 and "plan_summary.py redact" in text, "실패 로그 마스킹 요약 누락"
+
+
+def apply_warns_after_post_plan(text: str) -> bool:
+    step = text.split("- name: 적용 중 머지된 인프라 변경 확인\n")[1].split("- name:")[0]
+    return "if: always()" in step and text.find("사후 plan 점검 실패") < text.find(step)
 
 
 def test_apply_role_can_plan_and_denies_data_plane_like_plan_role():
@@ -241,7 +251,139 @@ def test_apply_write_policy_covers_storage_buckets_except_state():
 def test_apply_workflow_excludes_admin_only_groups():
     """apply 역할에 쓰기 권한이 없는 iam·obs·database 그룹은 선택 항목에 없어야 한다."""
     options = re.search(r"options: \[(.*?)\]", APPLY_YML.read_text(encoding="utf-8"))[1].split(", ")
-    assert set(options) == {"network", "params", "storage", "compute", "cdn", "deploy"}
+    assert tuple(options) == CD_GROUPS
+
+
+def _run_step(name: str) -> str:
+    """apply.yml에서 이름이 같은 첫 단계의 run 스크립트."""
+    step = APPLY_YML.read_text(encoding="utf-8").split(f"- name: {name}\n")[1].split("\n      - name:")[0]
+    return textwrap.dedent(step.split("run: |\n")[1].split("\n\n      #")[0])
+
+
+def test_auto_start_only_for_infra_merge_and_when_enabled():
+    """main에 인프라 코드가 머지될 때만, 저장소 변수를 켠 뒤에만 자동 시작하고, 바뀌는 것이 없으면 승인 요청이 없다."""
+    code = _code(APPLY_YML.read_text(encoding="utf-8"))
+    paths = re.search(r"  push:\n    branches: \[main\]\n    paths: \[(.*?)\]\n", code)[1]
+    started = [p.removesuffix("/**") for p in re.findall(r'"([^"]+)"', paths)]
+    compared = re.search(r'git diff --quiet "\$\{GITHUB_SHA\}" FETCH_HEAD -- (.*?); then', code)[1].split()
+    assert started == compared == ["envs/prod", "modules", "scripts", ".github/workflows/apply.yml"]
+    precheck, apply_job = code[: code.index("\n  plan:")], code[code.index("\n  apply:"):]
+    assert "if: github.event_name == 'workflow_dispatch' || vars.APPLY_AUTO_START == 'true'" in precheck
+    assert "if: needs.plan.outputs.groups != ''" in apply_job
+    assert "always()" not in apply_job[: apply_job.index("steps:")]
+
+
+@pytest.mark.parametrize(
+    ("path", "ok"),
+    [("docs/a.md", True), ("envs/prod/a.tf", False), ("modules/cdn/a.tf", False), ("scripts/plan_gate.py", False)],
+)
+def test_latest_commit_check_ignores_docs_only_merge(path, ok, tmp_path):
+    """승인 대기 중 문서만 머지되면 통과하고, 인프라·게이트 코드가 머지되면 멈춘다."""
+    git = lambda *a, cwd: subprocess.run(  # noqa: E731
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null", *a],
+        cwd=cwd, check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    origin, clone = tmp_path / "origin", tmp_path / "clone"
+    origin.mkdir()
+    git("init", "-q", "-b", "main", cwd=origin)
+    git("commit", "-q", "--allow-empty", "-m", "a", cwd=origin)
+    git("clone", "-q", "--depth=1", origin.as_uri(), str(clone), cwd=tmp_path)
+    sha = git("rev-parse", "HEAD", cwd=clone)
+    (origin / path).parent.mkdir(parents=True, exist_ok=True)
+    (origin / path).write_text("x", encoding="utf-8")
+    git("add", "-A", cwd=origin)
+    git("commit", "-q", "-m", "b", cwd=origin)
+    result = subprocess.run(
+        ["bash", "-e", "-c", _run_step("승인 시점 최신 커밋 확인")],
+        cwd=clone, env={**os.environ, "GITHUB_SHA": sha}, capture_output=True, text=True,
+    )
+    assert (result.returncode == 0) is ok, result.stdout + result.stderr
+
+
+FAKE_TERRAFORM = """#!/bin/sh
+case "$*" in
+  *" plan "*) echo LEAK; echo "$*" >> "$LOG"; case "$*" in *-detailed-exitcode*) exit "$POST_RC";; esac; for a; do case $a in -out=*) case "$*" in *-target=*) echo target;; *) echo full;; esac > "${a#-out=}";; esac; done ;;
+  *" apply "*) echo LEAK; echo "$*" >> "$LOG" ;;
+  *" show "*) for last; do :; done; cat "$PLANS/$(cat "$last").json" ;;
+esac
+"""
+
+
+def _change(address, rtype="x", actions=("update",)):
+    return {"address": address, "type": rtype, "mode": "managed", "change": {"actions": list(actions), "before": {}, "after": {}}}
+
+
+@pytest.mark.parametrize(
+    ("group", "full", "target", "rc", "out", "summary"),
+    [
+        ("", ["module.cdn.a.b", "module.network.a.b"], None, 0, "groups=network cdn", "승인 대상 plan: `network cdn`"),
+        ("", [], None, 0, "", "승인 요청 없이 끝냄"),
+        ("", ["module.cdn.a.b", "module.iam.a.b"], None, 1, "", "관리자 적용 필요"),
+        ("cdn", None, ["module.cdn.a.b"], 0, "groups=cdn", "승인 대상 plan: `cdn`"),
+        ("cdn", None, [], 0, "", "승인 요청 없이 끝냄"),
+        ("cdn", None, ["module.cdn.a.b", "module.storage.a.b"], 1, "", ""),
+    ],
+    ids=["auto-two-groups", "auto-none", "auto-admin", "manual", "manual-none", "manual-other-group"],
+)
+def test_plan_step_picks_groups(group, full, target, rc, out, summary, tmp_path):
+    """가짜 terraform으로 plan 단계를 실행해 대상 그룹, 승인 요청 여부, 중단을 확인한다."""
+    fake = tmp_path / "terraform"
+    fake.write_text(FAKE_TERRAFORM, encoding="utf-8")
+    fake.chmod(0o755)
+    for name, addresses in {"full": full or [], "target": full if target is None else target}.items():
+        (tmp_path / f"{name}.json").write_text(json.dumps({"format_version": "1.2", "resource_changes": [_change(a) for a in addresses]}), encoding="utf-8")
+    files = {k: tmp_path / k for k in ("out", "summary", "log")}
+    for f in files.values():
+        f.touch()
+    (tmp_path / "tf").mkdir()
+    env = {
+        **os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "PLANS": str(tmp_path), "LOG": str(files["log"]),
+        "RUNNER_TEMP": str(tmp_path), "TF_DIR": str(tmp_path / "tf"), "STATE_BUCKET": "b", "ACCOUNT_ID": "1", "GROUP": group,
+        "REASON": "r", "LAST_APPLIED_SHA": "", "GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": "a" * 40,
+        "GITHUB_OUTPUT": str(files["out"]), "GITHUB_STEP_SUMMARY": str(files["summary"]),
+    }
+    result = subprocess.run(["bash", "-e", "-c", _run_step("plan · 요약 · 안전 게이트 · 지문")], cwd=ROOT, env=env, capture_output=True, text=True)
+    assert result.returncode == rc, result.stdout + result.stderr
+    output = files["out"].read_text(encoding="utf-8")
+    assert output.splitlines()[:1] == ([out] if out else [])
+    assert ("fingerprint=" in output) is bool(out)
+    assert "LEAK" not in result.stdout + result.stderr + files["summary"].read_text(encoding="utf-8"), "plan 원문이 공개 로그에 나옴"
+    assert not (tmp_path / "tfapply" / "plan.log").exists(), "성공한 plan 원문이 실패 로그 요약에 섞이지 않아야 함"
+    assert summary in files["summary"].read_text(encoding="utf-8")
+    plans = files["log"].read_text(encoding="utf-8").splitlines()
+    assert ("-target=" not in plans[0]) is (group == ""), "자동 시작만 전체 plan으로 그룹을 정함"
+    if out:
+        assert re.findall(r"-target=module\.(\w+)", plans[-1]) == out.removeprefix("groups=").split()
+
+
+@pytest.mark.parametrize(
+    ("actions", "approved", "post_rc", "applied", "ok"),
+    [("update", True, 0, True, True), ("update", False, 0, False, False), ("delete", True, 0, False, False), ("update", True, 2, True, False)],
+    ids=["approved", "fingerprint-differs", "gate-blocks", "not-converged"],
+)
+def test_apply_step_applies_only_approved_plan(actions, approved, post_rc, applied, ok, tmp_path):
+    """가짜 terraform으로 apply 단계를 실행해 승인한 plan만 적용하고, plan 원문이 로그에 나오지 않는지 확인한다."""
+    fake = tmp_path / "terraform"
+    fake.write_text(FAKE_TERRAFORM, encoding="utf-8")
+    fake.chmod(0o755)
+    plan, log, summary = (tmp_path / n for n in ("target.json", "log", "summary"))
+    plan.write_text(json.dumps({"format_version": "1.2", "resource_changes": [_change("module.cdn.a.b", actions=(actions,))]}), encoding="utf-8")
+    summary.touch()
+    (tmp_path / "tf").mkdir()
+    fingerprint = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "plan_fingerprint.py"), str(plan)], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    env = {
+        **os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "PLANS": str(tmp_path), "LOG": str(log), "POST_RC": str(post_rc),
+        "RUNNER_TEMP": str(tmp_path), "TF_DIR": str(tmp_path / "tf"), "STATE_BUCKET": "b", "ACCOUNT_ID": "1", "GROUPS_TO_APPLY": "cdn",
+        "APPROVED_FINGERPRINT": fingerprint if approved else "0", "FREEZE_PERIOD": "none", "FREEZE_APPROVAL": "",
+        "GITHUB_SHA": "a" * 40, "GITHUB_STEP_SUMMARY": str(summary),
+    }
+    script = _run_step("재plan · 지문 비교 · 안전 게이트 · 저장 plan 적용")
+    result = subprocess.run(["bash", "-e", "-c", script], cwd=ROOT, env=env, capture_output=True, text=True)
+    assert (result.returncode == 0) is ok, result.stdout + result.stderr
+    assert (" apply " in log.read_text(encoding="utf-8")) is applied
+    assert "LEAK" not in result.stdout + result.stderr + summary.read_text(encoding="utf-8"), "plan 원문이 공개 로그에 나옴"
 
 
 @pytest.mark.parametrize("job", [0, 1], ids=["plan", "apply"])

@@ -192,16 +192,29 @@
 | STA-11-02 | plan용 읽기 롤과 apply용 쓰기 롤 분리 | 두 workflow가 서로 다른 롤을 사용(실제 ARN은 비공개 변수) |
 | STA-11-03 | 롤 신뢰 조건(OIDC `sub`)을 이 저장소의 `production` environment 하나로 정확히 고정(와일드카드 금지, decisions.md "배포 롤 신뢰 조건 공통 규칙"). apply 기준 브랜치는 `main`(`scripts/apply-group.sh`) | 다른 브랜치·PR에서 apply 롤을 요청하면 거부됩니다 |
 
-- 실행: Actions의 `Terraform Apply (Approved)`를 `main`에서 실행하고 그룹과 사유를 넣습니다. `2nd-PMO` 팀원이 실행 요약의 plan을 보고 승인합니다.
-  - 실행하는 사람은 사유에 PR 번호를 적습니다.
-  - 승인자는 사유에 적힌 PR의 코드 변경과 실행 요약의 자원·속성을 대조하고 PR에 없는 변경이 있으면 거부합니다. 요약에는 속성 이름만 나오고 값은 나오지 않기 때문입니다. 예를 들어 CloudFront 원본 주소가 바뀌어도 `origin`으로만 표시되며 `plan_gate.py`도 이를 막지 못합니다.
+- 자동 시작(#387): `main`에 인프라 코드(`envs/prod`, `modules`, `scripts`, `apply.yml`) 변경이 머지되면 workflow가 시작됩니다. 머지가 운영 변경의 시작입니다.
+  - 저장소 변수 `APPLY_AUTO_START`가 `true`일 때만 동작합니다. 첫 수동 apply가 성공한 뒤(#373) 저장소 관리자가 `gh variable set APPLY_AUTO_START --body true`로 켭니다. 끌 때는 `false`로 바꿉니다.
+  - 전체 plan에서 바뀌는 그룹을 모두 찾아 한 plan으로 만들고 승인을 기다립니다. 그룹 사이의 순서는 Terraform이 정합니다.
+  - 바뀌는 것이 없으면 승인 요청 없이 끝납니다.
+  - 관리자가 직접 적용하는 그룹의 변경, ALB·listener 변경, 새 버킷·CloudFront 자원 생성, 인스턴스 타입·보안 그룹 연결 변경이 하나라도 있으면 승인 전에 실패하고 실행 요약에 "관리자 적용 필요"와 자원 주소를 표시합니다. 관리자가 최신 `main`에서 `scripts/apply-group.sh <그룹>`으로 그 변경을 적용한 뒤(`compute`·`database`·`cdn`은 `ALLOW_FROZEN_GROUP=1`을 붙이고, 동결 기간이면 `operations.md` 3절 승인이 필요합니다) 실행을 전체 다시 실행(Re-run all jobs)합니다. 그사이 인프라 PR이 더 머지됐으면 이전 실행은 승인해도 실패하므로 최신 `main`의 실행을 다시 실행합니다.
+  - 동결 기간에는 자동 실행이 실패합니다. `compute`와 `cdn`도 자동 실행에서는 `APPLY_FREEZE_PERIOD`로만 막습니다. 승인받은 긴급 수정은 `freeze_approval`을 넣어 수동으로 실행합니다.
+  - obs Lambda 2개의 환경 변수는 plan 역할이 읽지 못해 항상 차이로 나오므로 자동 실행이 제외하고 실행 요약에 주소를 표시합니다. 이 환경 변수를 바꾼 PR은 관리자가 로컬에서 적용합니다.
+- 수동 실행: Actions의 `Terraform Apply (Approved)`를 `main`에서 실행하고 그룹과 사유(PR 번호 포함)를 넣습니다. `compute`와 `cdn`은 평시에도 `allow_frozen_group`을 켜고, 동결 기간에는 `freeze_approval`도 넣습니다. 자동 시작을 켜기 전, 거절·실패 뒤 재시도, 동결 중 긴급 수정에 씁니다.
+- 승인: `2nd-PMO` 팀원이 실행 요약의 plan을 보고 승인합니다. 실행을 시작한 사람(자동 실행은 머지한 사람)은 승인할 수 없습니다.
+  - 실행 요약에는 `LAST_APPLIED_SHA` 뒤에 머지된 인프라 PR 링크가 나옵니다. 모르는 PR이나 변경이 있으면 거절합니다.
+  - 승인을 기다리는 동안 인프라 코드가 더 머지되면 새 실행이 따로 시작됩니다. 이전 실행은 거절하고 새 실행을 승인합니다. 이전 실행을 승인해도 적용 전에 실패합니다. 문서만 머지된 경우에는 그대로 승인할 수 있습니다.
+  - 승인자는 요약에 나온 PR의 코드 변경과 실행 요약의 자원·속성을 대조하고 PR에 없는 변경이 있으면 거부합니다. 요약에는 속성 이름만 나오고 값은 나오지 않기 때문입니다. 예를 들어 CloudFront 원본 주소가 바뀌어도 `origin`으로만 표시되며 `plan_gate.py`도 이를 막지 못합니다.
+  - 지원서 버킷 설정, WAF 로그 버킷의 공개 차단, #351의 출결 버킷 설정 변경은 workflow가 걸러내지 못합니다. plan에 있으면 거절하고 관리자가 적용합니다. 승인하면 권한이 부족해 중간에 실패합니다.
 - 대상 그룹: `network`, `params`, `storage`, `compute`, `cdn`, `deploy`입니다. `iam`, `obs`, `database` 그룹과 일부 변경(인스턴스 타입, 보안 그룹 연결, 지원서 버킷 설정, WAF 로그 버킷의 공개 차단, #351의 출결 버킷 설정 변경, 새 버킷 생성, #352의 이미지 배포 같은 새 CloudFront 배포 생성 등)은 관리자가 `scripts/apply-group.sh`로 apply합니다(이유: decisions.md "Terraform 실행 세션의 SSM 복호화 거부"). state 맞추기(`plan -refresh-only` 결과 apply)도 관리자가 로컬에서 합니다(`operations.md` 4절).
 - 쓰기 권한: `bootstrap/ci_apply_write.tf`에 적은 자원의 수정만 허용하고 삭제는 허용하지 않습니다. 새 자원을 추가하는 PR은 이 파일도 함께 고칩니다.
 - 처음 켤 때(관리자): `bootstrap` apply → environment secret `AWS_APPLY_ROLE_ARN` 등록 → 저장소 변수 `APPLY_FREEZE_PERIOD` 설정(동결 기간이 없으면 `none`) → `production` environment 배포 브랜치를 `main`으로 변경 순서로 진행합니다.
 - 동결 변수: `APPLY_FREEZE_PERIOD`는 평시에 `none`입니다. 동결 시작 전에 `YYYY-MM-DD..YYYY-MM-DD`(KST, 양 끝 포함)로 바꾸고 기간이 바뀌거나 동결이 끝나면 다시 갱신합니다. 갱신하지 않으면 검사가 그대로 통과합니다.
   - 바꾸는 사람은 저장소 관리자이고 명령은 `gh variable set APPLY_FREEZE_PERIOD --body <값>`입니다.
   - 값을 바꾸면 승인 대기 중인 실행은 거부하고 새로 실행합니다. 이미 시작한 실행에는 바뀐 값이 반영되지 않을 수 있습니다.
-- 실패 처리: apply 실행 중에는 workflow를 취소하지 않습니다.
+- 실패 처리: apply 실행 중에는 workflow를 취소하지 않습니다. 새로 머지해도 적용 중인 실행은 취소되지 않습니다.
+  - 적용 중에 시작된 다른 실행은 state 잠금을 5분까지 기다리다 실패할 수 있습니다. 적용이 끝난 뒤 다시 실행합니다.
+  - 실행 결과에 "적용하는 동안 main에 인프라 변경이 머지됐거나 확인하지 못함" 경고가 나오면(실패한 실행 포함) 최신 `main`의 실행을 다시 실행해 남은 변경을 확인합니다.
+  - 적용하지 않기로 한 변경은 `main`에서 되돌리는 PR을 올립니다. 새 실행이나 관리자 apply로 적용할 변경은 되돌리지 않습니다. 되돌리지도 적용하지도 않으면 다음 실행의 plan에 함께 나옵니다.
   - 실패하면 새로 실행하기 전에 state 잠금과 실제 자원 상태를 확인하고 `operations.md` 5절(잠금 해제)·6절(state 복구)을 따릅니다.
   - state 저장에 실패하면 Terraform이 만드는 `errored.tfstate`는 러너와 함께 사라지므로 state와 실제 자원이 다를 수 있습니다.
 - 거부 확인: 설정을 마친 뒤 `main`이 아닌 브랜치에서 workflow를 실행해 `precheck`가 실패하는지 봅니다. 롤의 `sub`는 정적 테스트(`tests/static/test_apply_workflow.py`)가 검사합니다.
