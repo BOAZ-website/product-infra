@@ -58,6 +58,7 @@ variable "group_vars" {
   description = "storage 그룹 값(local.group_vars.storage)"
   type = object({
     frontend_distribution_ids = map(string) # 역할 키(www, admin) → CloudFront 배포 ID(STO-01-05)
+    archive_distribution_id   = string      # 아카이브 이미지 전용 CloudFront 배포 ID(#246)
   })
 
   validation {

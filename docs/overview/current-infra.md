@@ -119,7 +119,7 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 | `boaz-codedeploy-bucket` | 백엔드 CodeDeploy 배포 번들 |
 | `boaz-recruitment` | 지원서 업로드(30일 후 자동 삭제) |
 | `boaz-archiving` | 아카이빙(공개 읽기) |
-| `boaz-prod-attendance` | 출결 증빙(비공개, 조회는 백엔드가 발급하는 5분짜리 주소로만 함). 코드만 추가했고 아직 만들지 않음(apply 전, #348) |
+| `boaz-prod-attendance` | 출결 증빙(비공개, 조회는 백엔드가 발급하는 5분짜리 주소로만 함) |
 | 기타 레거시 버킷 | 용도 확인 필요, 관리 대상 여부 미결정(`docs/records/decisions.md`) |
 
 - 모든 버킷의 버전 관리가 꺼져 있습니다. 버킷별 암호화·퍼블릭 차단·정책은 `docs/records/inventory.md`에 있습니다.
@@ -133,7 +133,7 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 | api | `api.bigdataboaz.com` | EC2-A 퍼블릭 DNS, port 8080 | 캐시 끔, WAF 연결 |
 | www | `www.bigdataboaz.com` | `boaz-prod-frontend` S3 | SPA 경로는 CloudFront Function `boaz-prod-www-spa-rewrite`로 처리(2026-12-07 오류 응답 제거), WAF 연결 |
 | admin | `admin.bigdataboaz.com` | `boaz-prod-frontend-admin` S3 | SPA 경로는 CloudFront Function `boaz-prod-admin-spa-rewrite`로 처리(2026-12-29 오류 응답 제거), 보안 헤더 정책(2026-11-27 추가), WAF 연결 |
-| static (apply 전, #245) | `static.bigdataboaz.com` | `boaz-archiving` S3(OAC) | 아카이브 이미지 전용. 응답 헤더 정책 `boaz-prod-static-image-headers`, 웹 ACL 없음, 종량제 |
+| static | `static.bigdataboaz.com` | `boaz-archiving` S3(OAC) | 아카이브 이미지 전용. 응답 헤더 정책 `boaz-prod-static-image-headers`, 웹 ACL 없음, 종량제 |
 
 - api 배포는 origin이 하나이며 평시 EC2-A ↔ 시즌 ALB로 교체됩니다.
 - 접근 로그는 꺼져 있습니다.
@@ -145,7 +145,7 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 | 항목 | 값 |
 |---|---|
 | Hosted Zone | `bigdataboaz.com`, 레코드 15개 |
-| 주요 레코드 | `api`·`www`·`admin` → 각 CloudFront. `static`은 apply 전(#245) |
+| 주요 레코드 | `api`·`www`·`admin`·`static` → 각 CloudFront |
 | ACM | CloudFront용 인증서는 `us-east-1` |
 
 ---
@@ -181,7 +181,7 @@ BOAZ 홈페이지(`www.bigdataboaz.com`)와 API 서버(`api.bigdataboaz.com`)의
 | `role-prod-github-actions-frontend` | 프론트 GitHub Actions OIDC(배포) |
 | `role-prod-github-actions-frontend-admin` | 관리자 버킷 GitHub Actions OIDC(배포). frontend_admin·frontend_recruiting_admin `production` environment 허용 |
 | `role-prod-codedeploy` | CodeDeploy 서비스 롤 |
-| `role-prod-ec2` | EC2 instance profile. 관리형 정책 5개(`AmazonS3ReadOnlyAccess`, `AmazonSSMManagedInstanceCore`, `CloudWatchAgentServerPolicy`, 아카이빙·지원서 버킷 접근 정책 2개. 출결 증빙 버킷 정책은 apply 전, #348) + 인라인 정책 3개(CodeDeploy 읽기, SSM 파라미터 읽기, CloudWatch 지표 조회) |
+| `role-prod-ec2` | EC2 instance profile. 관리형 정책 6개(`AmazonS3ReadOnlyAccess`, `AmazonSSMManagedInstanceCore`, `CloudWatchAgentServerPolicy`, 아카이빙·지원서·출결 증빙 버킷 접근 정책 3개) + 인라인 정책 3개(CodeDeploy 읽기, SSM 파라미터 읽기, CloudWatch 지표 조회) |
 | GitHub OIDC Provider | `token.actions.githubusercontent.com` |
 
 ---
