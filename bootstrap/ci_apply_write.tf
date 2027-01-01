@@ -5,7 +5,7 @@
 # - iam·obs 그룹은 제외함. 두 그룹은 IAM 역할·정책을 바꾸므로, 허용하면 이 역할이 스스로 권한을 늘릴 수 있음.
 #   obs는 Lambda 환경 변수 조회에 kms:Decrypt도 필요해 거부 정책과 맞지 않음. 제외한 세 그룹은 관리자가 scripts/apply-group.sh로 apply함
 # - 자원 삭제 동작은 넣지 않음(plan_gate.py G1·G4와 같은 기준). 태그 제거와 DeleteNetworkAclEntry는 제자리 수정에 필요함
-# - 시즌 ALB 생성·삭제 권한은 SEA-02·SEA-03에서 추가함
+# - 시즌 ALB 생성·삭제 권한은 넣지 않음. 시즌 전환의 compute 그룹은 관리자가 apply-group.sh로 apply함(docs/guides/season-runbook.md)
 # - 새 자원 종류나 이름을 envs/prod에 추가하면 이 파일도 함께 고침. 빠지면 apply가 AccessDenied로 실패함
 
 locals {
@@ -125,13 +125,14 @@ data "aws_iam_policy_document" "terraform_apply_write" {
 }
 
 data "aws_iam_policy_document" "terraform_apply_write_edge" {
-  # cdn. 새 배포·함수 생성은 허용하지 않음(지금 함수 2개는 이미 있음). 새로 만들 때는 관리자가 apply-group.sh로 실행함
+  # cdn. 새 배포·함수·응답 헤더 정책 생성은 허용하지 않음(지금 함수 2개는 이미 있음). 새로 만들 때는 관리자가 apply-group.sh로 실행함
   statement {
     sid    = "CloudFront"
     effect = "Allow"
     actions = [
       "cloudfront:UpdateDistribution",
       "cloudfront:UpdateOriginAccessControl",
+      "cloudfront:UpdateResponseHeadersPolicy",
       "cloudfront:UpdateFunction",
       "cloudfront:PublishFunction",
       "cloudfront:TagResource",
@@ -140,11 +141,12 @@ data "aws_iam_policy_document" "terraform_apply_write_edge" {
     resources = [
       "${local.apply_cf_arn}:distribution/*",
       "${local.apply_cf_arn}:origin-access-control/*",
+      "${local.apply_cf_arn}:response-headers-policy/*",
       "${local.apply_cf_arn}:function/boaz-prod-*",
     ]
   }
 
-  # 배포 3개의 A 레코드만 허용함. 레코드 삭제(DELETE)와 메일·인증서 검증 레코드 변경은 허용하지 않음
+  # 배포 4개의 A 레코드만 허용함. 레코드 삭제(DELETE)와 메일·인증서 검증 레코드 변경은 허용하지 않음
   statement {
     sid       = "DnsRecords"
     effect    = "Allow"
@@ -160,7 +162,7 @@ data "aws_iam_policy_document" "terraform_apply_write_edge" {
     condition {
       test     = "ForAllValues:StringEquals"
       variable = "route53:ChangeResourceRecordSetsNormalizedRecordNames"
-      values   = ["api.bigdataboaz.com", "www.bigdataboaz.com", "admin.bigdataboaz.com"]
+      values   = ["api.bigdataboaz.com", "www.bigdataboaz.com", "admin.bigdataboaz.com", "static.bigdataboaz.com"]
     }
 
     condition {

@@ -830,7 +830,7 @@ PR(base `dev`·`main`)과 `dev`·`main` push에서 다음 잡을 실행한다. �
 
 `terraform apply`를 직접 실행하지 않는다. 브랜치에서 apply하고 나중에 머지하면 그 사이 다른 그룹 plan에 이 그룹 자원이 코드에 없어 삭제로 나오기 때문에 머지 뒤 `dev`에서 실행한다.
 
-GitHub Environment 수동 승인과 OIDC apply 역할을 쓰는 apply workflow(STA-11)는 구현 전이다. apply 승인자 결정(2명 이상 reviewer)이 대기 중이라 활성화하지 않는다. 구현 시 plan 역할과 apply 역할은 분리한다. 현행 plan 역할(`bootstrap/ci_plan_role.tf`)은 이 저장소의 `pull_request` 토큰만 허용하고, apply 역할의 신뢰 조건은 `production` environment 하나로 고정한다. 장기 access key는 저장·참조하지 않고 `id-token: write`를 명시한다.
+GitHub Environment 수동 승인과 OIDC apply 역할을 쓰는 apply workflow(STA-11, `.github/workflows/apply.yml`)는 구현했고 아직 켜지 않았다(#373). 승인은 `2nd-PMO` 팀원 1명이 한다(결정 "apply 승인자"). plan 역할과 apply 역할은 분리한다. plan 역할(`bootstrap/ci_plan_role.tf`)은 이 저장소의 `pull_request`와 `dev` 브랜치 토큰만 허용하고, apply 역할의 신뢰 조건은 `production` environment 하나로 고정한다. 장기 access key는 저장·참조하지 않고 `id-token: write`를 명시한다.
 
 ### Drift
 
@@ -879,9 +879,9 @@ GitHub Environment 수동 승인과 OIDC apply 역할을 쓰는 apply workflow(S
 | 2 | EC2-B 상태 제어 | 확정 | `aws_ec2_instance_state` 유지, ASG 전환 안 함(결정 "EC2-B 제어 방식") |
 | 3 | 앱 시크릿 SecureString 통일 | 확정 | 비밀값 8개 모두 SecureString. `DB_URL`·`DB_USERNAME`은 2026-11-08 전환 완료(결정 "앱 시크릿 SecureString 범위") |
 | 4 | 브랜치 전략 | 확정 | `dev → main`(결정 "브랜치 전략") |
-| 5 | apply Environment reviewer | 대기 | 2명 이상, 기한 2027-01-31(결정 "apply 승인자") |
+| 5 | apply Environment reviewer | 확정 | `2nd-PMO` 팀, 1명 승인(결정 "apply 승인자") |
 | 6 | 배포 번들 S3 lifecycle 보존 기간 | 대기 | 결정 행 없음. 배포 번들 버킷은 현행(lifecycle 없음) 그대로 import 완료. 지원서 버킷의 30일 만료는 현행 그대로 반영 |
 | 7 | 기존 state bucket 재사용 여부 | 확정 | 전용 신규 버킷, 키 `envs/prod/terraform.tfstate`(결정 "state 버킷·키") |
 | 8 | health preflight 증적 형식 | 대기 | 결정 행 없음. 확인 방식(15초 간격, 최대 900초, 미달 시 origin 교체 중단)은 SEA-02-02로 정해졌고 현재는 런북에서 `scripts/check_ec2b_redeploy.py --wait-target-health`로 확인함. 증적의 형식·보관·freshness 기준은 SEA-02 구현 때 정함 |
 
-대기 항목이 보류하는 범위는 항목마다 다르다. 5번은 STA-11 apply workflow 활성화, 6번은 배포 번들 버킷 lifecycle 규칙 신규 적용, 8번은 health 증적 자동 검증 구현을 보류한다. 이미 완료한 그룹 import·apply(`docs/records/import-log.md`)는 보류 대상이 아니다.
+대기 항목이 보류하는 범위는 항목마다 다르다. 6번은 배포 번들 버킷 lifecycle 규칙 신규 적용, 8번은 health 증적 자동 검증 구현을 보류한다. 이미 완료한 그룹 import·apply(`docs/records/import-log.md`)는 보류 대상이 아니다.
