@@ -8,6 +8,7 @@ updates:
   - package-ecosystem: terraform
     directories:
       - /bootstrap
+      - /envs/dev
       - /envs/prod
     # provider major 업데이트는 versions.tf 제약(< 7.0.0)을 바꾸는 결정 사항이라 제외(docs/records/decisions.md)
     ignore:
