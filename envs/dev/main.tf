@@ -11,6 +11,9 @@ resource "aws_lightsail_instance" "dev" {
   # 기본값(dualstack)이면 IPv6 주소와 IPv6 방화벽이 따로 생겨 IPv4만 씀
   ip_address_type = "ipv4"
 
+  # 스왑, Docker, 로그 크기 제한, 자동 보안 업데이트. 첫 apply 전에 연결돼 있어야 함(나중에 추가하면 아래 ignore_changes 때문에 무시됨)
+  user_data = file("${path.module}/user_data.sh")
+
   lifecycle {
     # 초기 설정 스크립트는 서버를 처음 만들 때 한 번만 실행됨. 나중에 고쳐도 서버를 교체하지 않음(기존 서버에는 직접 반영)
     ignore_changes = [user_data]
