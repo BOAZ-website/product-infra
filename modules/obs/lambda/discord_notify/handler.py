@@ -283,7 +283,7 @@ def _is_alarm(alarm) -> bool:
     )
 
 
-BUDGET_LINE = re.compile(r"^(Budget Name|Alert Type|Alert Threshold|Budgeted Amount|(?:ACTUAL|FORECASTED) Amount):[ \t]*(.+?)[ \t]*$", re.MULTILINE)
+BUDGET_LINE = re.compile(r"^(Budget Name|Alert Type|Alert Threshold|Budgeted Amount|(?:ACTUAL|FORECASTED) Amount):[ \t]*(.+?)[ \t\r]*$", re.MULTILINE)
 BUDGET_ALERT_NAMES = {"ACTUAL": "실제 비용", "FORECASTED": "예측 비용"}
 # 비용 알림은 기본 심각도 낮음(engineering-playbook process/incident.md 판정표)이라 "참고"로 씀
 COST_LABEL = "🔵 참고"
@@ -351,8 +351,16 @@ def _format_anomaly(obj) -> str | None:
         return None
 
 
+# 원문을 그대로 보낼 때 가릴 AWS 계정 ID(12자리 숫자). 앞뒤에 숫자가 더 있으면 다른 값이라 가리지 않음
+ACCOUNT_ID_PATTERN = re.compile(r"(?<![0-9])[0-9]{12}(?![0-9])")
+
+
+def _mask_account_id(text: str) -> str:
+    return ACCOUNT_ID_PATTERN.sub("(계정 ID)", text)
+
+
 def format_message(sns: dict) -> str:
-    """CloudWatch 경보 메시지면 항목별로 풀어 쓰고, 아니면 제목과 본문을 그대로 씀."""
+    """CloudWatch 경보·비용 알림이면 항목별로 풀어 쓰고, 아니면 계정 ID만 가리고 제목과 본문을 그대로 씀."""
     raw = sns["Message"]
     try:
         alarm = json.loads(raw)
@@ -369,7 +377,7 @@ def format_message(sns: dict) -> str:
     if cost:
         return _truncate(cost)
     subject = sns.get("Subject") or "SNS 알림"
-    return _truncate(f"**{_escape(subject)}**\n{_escape(raw)}")
+    return _truncate(_mask_account_id(f"**{_escape(subject)}**\n{_escape(raw)}"))
 
 
 def _post(url: str, content: str) -> tuple[int, float | None]:
