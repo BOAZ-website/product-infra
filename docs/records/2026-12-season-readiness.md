@@ -136,7 +136,7 @@ A13 항목
 
 - Lambda `discord_notify`의 `environment` 차이는 CI plan에만 나오고 로컬 plan에는 없습니다(#207 본문). `health_check`는 #272에서 환경 변수를 더해 로컬 plan에도 나옵니다
 - apply 결과(2026-12-28): 위 표와 일치합니다. import 18, 생성 8, 수정 23, 교체·삭제 0, 다시 plan No changes
-- 수신 시험 결과(2026-12-28, `set-alarm-state`): 모두 통과. 비용 알림의 Discord 수신은 시험하지 않았습니다
+- 수신 시험 결과(2026-12-28, `set-alarm-state`): 모두 통과. 비용 알림은 이때 제외했고 2027-01-02에 따로 시험했습니다(#395). 예산·이상 비용 샘플과 AWS Budgets가 보낸 실제 예산 알림 1건이 Discord에 항목별로 표시되었습니다. 이상 비용과 예측 비용의 실제 알림은 아직 받은 적이 없어 확인하지 못했습니다
   - 서울 `boaz-prod-www-health-check-failed`: 14:06 KST 경보, 14:07 복구 수신. 새 제목 형식과 ✅ 안내 확인
   - us-east-1 `boaz-prod-cloudfront-api-502-504-count`: 14:07 KST 경보와 이후 복구 수신. 수식 경보라 현재 값·사유 줄이 생략됩니다(#206 미확인 항목)
   - 점검 Lambda 로그: `target: "www"`의 `healthy: true` 확인
