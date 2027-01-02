@@ -31,3 +31,38 @@ resource "aws_lightsail_static_ip_attachment" "dev" {
     replace_triggered_by = [aws_lightsail_instance.dev.created_at]
   }
 }
+
+# 아래에 적은 포트만 열림. 적지 않은 포트는 Lightsail 기본 규칙(22·80 전체 공개)까지 모두 닫힘
+# 규칙을 하나라도 바꾸면 전체가 교체되어, 적용하는 동안 세 포트가 잠시 닫힘
+resource "aws_lightsail_instance_public_ports" "dev" {
+  instance_name = aws_lightsail_instance.dev.name
+
+  # HTTP. Caddy가 HTTPS 인증서를 발급·갱신할 때 필요해 전체 공개
+  port_info {
+    protocol  = "tcp"
+    from_port = 80
+    to_port   = 80
+    cidrs     = ["0.0.0.0/0"]
+  }
+
+  # HTTPS. 허용 범위는 커밋하지 않는 terraform.tfvars에서 정함
+  port_info {
+    protocol  = "tcp"
+    from_port = 443
+    to_port   = 443
+    cidrs     = var.https_allowed_cidrs
+  }
+
+  # SSH. Lightsail 콘솔의 브라우저 SSH만 허용. cidrs를 적으면 그 IP에도 열리므로 적지 않음
+  port_info {
+    protocol          = "tcp"
+    from_port         = 22
+    to_port           = 22
+    cidr_list_aliases = ["lightsail-connect"]
+  }
+
+  lifecycle {
+    # 새 서버는 Lightsail 기본 규칙으로 시작하므로 서버를 교체하면 방화벽도 다시 적용함
+    replace_triggered_by = [aws_lightsail_instance.dev.created_at]
+  }
+}
