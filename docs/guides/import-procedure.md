@@ -155,7 +155,7 @@
 | 값의 출처 | 환경마다 다른 값(자원 ID, CIDR, 시즌 상태)을 정해 모듈에 넘깁니다 | 값을 정하지 않고 입력으로 받습니다 |
 | 수정 담당 | 공통 파일은 STA 담당, `<그룹>.tf`·`imports_<그룹>.tf`는 그룹 담당 | 그룹 담당 |
 
-- 같은 모듈을 다른 환경에서 다른 입력으로 쓰기 위한 구조입니다. 일회용 dev 환경을 채택하면(decisions.md "dev 환경 신설", 대기) `envs/dev/`가 같은 모듈을 호출합니다
+- 같은 모듈을 다른 환경에서 다른 입력으로 쓰기 위한 구조입니다. dev 서버(`envs/dev/`)는 운영과 구성이 달라 이 모듈을 호출하지 않고 자원을 직접 정의합니다([dev-server.md](dev-server.md))
 - 그룹 파일(`envs/prod/<그룹>.tf`)에는 `module "<그룹>"` 호출과 그룹 전용 variable·locals만 둡니다
 - 모듈 입력으로 넘기는 값: 그룹 값, 시즌 값, 다른 그룹 output
 - import 블록은 root에만 둘 수 있습니다. 모듈 안 자원은 `to = module.<그룹>.<자원>`으로 가리킵니다
@@ -188,7 +188,7 @@ product-infra/
 - 입력 이름: 시즌은 `season`(compute·database·cdn), 그룹 값은 `group_vars`(자기 그룹 부분만), 다른 그룹 값은 상대 모듈 output
 - output 이름: 각 이슈 "착수 전 확인 사항"의 제안을 따릅니다. 바꿀 때는 사용하는 그룹 담당과 합의합니다
 - 태그: 지금은 넣지 않습니다. `default_tags`는 STA-09 뒤 태그 전용 PR로 적용합니다(기준은 2-1절, 시점은 decisions.md "default_tags 적용 시점")
-- 보호: 명세서가 정한 보호 대상 자원에 `prevent_destroy`를 둡니다. `prevent_destroy`는 변수로 바꿀 수 없습니다. dev 환경 재사용 방식은 "dev 환경 신설" 결정 때 다시 정합니다
+- 보호: 명세서가 정한 보호 대상 자원에 `prevent_destroy`를 둡니다. `prevent_destroy`는 변수로 바꿀 수 없습니다. `envs/dev/`는 이 모듈을 쓰지 않아 영향을 받지 않습니다
 - 새 provider(예: obs의 `archive`): 실제로 쓰는 PR에서 모듈 `versions.tf`에 추가합니다. root 잠금 파일 갱신은 STA 담당에게 요청합니다
 
 ### 1-0-2. 코드 예시

@@ -4,3 +4,5 @@ modules/obs/lambda/** text eol=lf
 modules/cdn/functions/** text eol=lf
 # 시즌 전환 스크립트는 OS와 관계없이 LF로 체크아웃함. CRLF면 bash 실행이 실패함
 scripts/season/** text eol=lf
+# dev 서버 초기 설정 스크립트도 LF로 체크아웃함. CRLF면 서버에서 sh 실행이 실패함
+envs/dev/user_data.sh text eol=lf

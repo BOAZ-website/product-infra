@@ -1,0 +1,9 @@
+# terraform.tfvars로 복사해 값을 채움(terraform.tfvars는 gitignore 대상)
+# 계정 ID는 docs/records/inventory.md에 있음. 팀원 IP는 저장소 어디에도 적지 않음(docs/records/ 포함)
+
+expected_account_id = "<AWS 계정 ID 12자리>"
+
+# 443 허용 범위. 2027-01-08까지 팀원 IP만 적고, 2027-01-09부터 ["0.0.0.0/0"]으로 바꿈
+https_allowed_cidrs = [
+  "<팀원 공인 IP>/32",
+]

@@ -18,7 +18,7 @@
 ### 비목표
 
 - 관리자 콘솔 신규 환경 구성. 단, **이미 있는 admin S3·CloudFront·Route53 자원의 import는 범위 안**입니다.
-- 백엔드 dev 환경 신설
+- 백엔드 dev 환경 신설. 이전 작업과 별개로 `envs/dev`에서 진행합니다(#379).
 - 구조 변경(ECS·EKS·ASG, Blue-Green 등). 이번 작업은 현행 구조를 그대로 코드로 옮기는 데 한정합니다.
 - 애플리케이션 코드, CodeDeploy 훅, Spring 설정, 기존 배포 workflow 변경. infra 저장소가 앱 workflow를 바꾸지 않습니다.
 
@@ -147,6 +147,6 @@ Phase 단위로 일정을 관리하고 팀원에게 일을 나눕니다. 기간�
 ## 9. 후속 작업(범위 밖)
 
 1. 관리자 콘솔 신규 환경 구성(개발 완료 후)
-2. 백엔드 dev 환경 코드화
+2. 백엔드 dev 환경 코드화. `envs/dev`에서 진행합니다(#379, `docs/guides/dev-server.md`).
 3. SSM 앱 시크릿 경로 이관(`/boaz/app/*`), `load-ssm-env.sh` 동시 변경이 필요합니다.
 4. 경보 확장(기본 경보는 OBS-01에서 이번 범위에 포함)
